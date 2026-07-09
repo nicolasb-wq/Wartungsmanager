@@ -1,88 +1,134 @@
-# NEXT.md — Session-Übergabe (Stand: 2026-07-07)
+# NEXT.md — Roadmap bis zur arbeitsfähigen Software (Stand: 2026-07-09)
 
-## Verifiziert lauffähig (Stand letzte Session)
-- ✅ 182 .NET · 5 SQL-Suiten · 47 Vitest · Build grün
-- ✅ IcsFeedService (AP 5.3): Kalender-Feed OHNE Login über signierten Token. Trägt die komplette Sicherheitslast (Endpoint läuft außerhalb der Auth-Middleware): HMAC-Prüfung, tokenVersion-Widerruf-Abgleich, Tenant-Scope NUR aus validiertem Token-User, einheitliche Denied-Antwort (keine User-Enumeration). 9 Tests inkl. Fremdzugriff-Schutz + Widerruf; 2 Sicherheits-Mutationstests bestanden.
-- 📌 PORT-VERTRAG ergänzt: IIcsFeedPort.GetFeedUserAsync darf org-übergreifend suchen (Feed ohne Tenant-Kontext), muss danach aber ausschließlich Daten dieses Users liefern.
-- 📌 Offen (pure Logik ohne Service): WeeklyDigest → WeeklyDigestService als nächster Kandidat
-- ✅ 173 .NET · 5 SQL-Suiten · 47 Vitest · Build grün
-- 🔍 BESTANDSANALYSE-KORREKTUR: Frontend war weiter als angenommen (Heute.tsx, Protokoll.tsx, Verkaufschancen.tsx existieren bereits). Meine begonnene mockDefects-Dublette erkannt und vollständig zurückgenommen, BEVOR sie Schaden anrichtete.
-- 🔧 ECHTER BEFUND behoben: Frontend listDefects() sortierte NUR nach Status und divergierte damit von der getesteten Backend-Priorisierung (DefectService: Schweregrad → Reparaturempfehlung). Angeglichen + Schweregrad-Badge in Verkaufschancen-UI ergänzt (war unsichtbar). 2 Regressionstests, per Rückbau verifiziert.
-- 📌 VOLLSTÄNDIGE Frontend-Bestandsaufnahme jetzt in diesem Block: Seiten = Dashboard, Kunden, KundenDetail, Aufgaben, Heute, Protokoll, Verkaufschancen. Mocks = Store(Kunden), Assets, Tasks, Protocols.
-- ✅ 173 .NET · 5 SQL-Suiten · 45 Vitest · Build grün
-- ✅ 2 Application-Slices fertiggestellt+verifiziert: BulkSchedulingService (AP 5.2, nur Erfolge in 1 Transaktion) + DefectService/DefectStateMachine (AP 7.4, priorisierte Verkaufschancen-Pipeline)
-- 🔧 WIEDERAUFGENOMMENE WIP: beim Sessionstart lag uncommitteter, NICHT kompilierender Code vor (Bug: current.Value statt current in DefectService). Committeter Stand 71ca245 war sauber (156 grün) — WIP gesichert, Bug gefixt, fehlende Defect-Tests ergänzt, alle 3 neuen Services mutationsgetestet
-- 📌 DefectStatus/DefectSeverity folgen ADR-0005 (open/quoted/done/dismissed, low/medium/high)
-- ✅ 156 .NET · 5 SQL-Suiten · 45 Vitest · Build grün
-- ✅ 3 Application-Slices: ReminderPlanningService+ReminderSendService (AP 6.2, Planen≠Senden), ProtocolCompletionService (AP 7.3, lesende Idempotenz gegen Freeze-Trigger), Objekt-Edit-UI
-- ✅ GESAMT-REVIEW nach 3 Phasen (9 Prüfpunkte): 1 echter Befund (Enum↔text-Mapping) → ADR-0005 + Port-Vertrag; Abbildung gegen alle DB-CHECKs verifiziert. Entwarnt: Decimal-Extremwerte (kein Exponent), HTML-Escaping vollständig (alle Nutzertextfelder via Esc/MetaRow), Ampel-Regel Frontend≡Backend, Template-Konstante zentral, keine Fake-Namespace-Kollision
-- 🔍 2 Testlücken per Mutation gefunden+geschlossen: Testmodus-Mails-gegen-Limit (Reminder), Anker-Verschiebung (schon Runde 8)
-- ✅ 139 .NET · 5 SQL-Suiten · 42 Vitest · Build grün
-- ✅ ARCHITEKTUR: Application-Schicht als framework-freie Domänen-Services eingeführt (Clean Architecture / Ports & Adapters). NuGet ist in dieser Umgebung nachweislich geblockt (403) → Anwendungslogik gegen Interface-Ports statt EF, dadurch OHNE NuGet baubar+testbar. Der spätere EF-Adapter implementiert nur die Ports.
-- ✅ MaintenancePlanService (AP 4.1-4.3): GenerateForPlan (idempotent), RecalculateAfterPlanChange (Regel 6: unterminierte Zukunft löschen, terminierte behalten), OnTaskCompleted (last_completed_on → Folgezyklus). TaskStatusService (AP 5.1).
-- ✅ In-Memory-Fakes bilden DB-Invarianten nach (Unique-Index, Lösch-Filter) — Service-Tests prüfen dieselbe Semantik wie PostgreSQL.
-- ✅ Frontend: Wartungsplan-Karte an der Anlage (AP 4.1) mit Katalog-Intervall-Vorschlag, Deaktivierung; Mock-Validierung spiegelt DB-CHECKs (Intervall 1-120, Monat 1-12).
-- 🔍 SELBSTKORREKTUR: (1) FAIL war fehlerhafte Test-ERWARTUNG (12M-Folgetermin lag außerhalb Horizont) — Arithmetik verifiziert, Test korrigiert. (2) Mutationstest deckte auf, dass der Abschluss-Test auch OHNE SetLastCompletedOn grün blieb — gezielten Anker-Verschiebungs-Test ergänzt, Mutation danach korrekt rot.
+> Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
-## PORT-VERTRAG für den späteren EF-Adapter (Infrastructure, sobald NuGet)
-- ⚠️ PFLICHT (ADR-0005): ALLE Enums per .HasConversion<string>() mappen — DB-Spalten
-  sind text+CHECK, EF-Default (int) würde brechen. Abbildungstabelle in ADR-0005.
-- IMaintenancePlanRepository / IMaintenanceTaskRepository / IClock in Wm.Domain/Maintenance/Application/Ports.cs
-- InsertTasksAsync MUSS ux_task_plan_duefrom_open respektieren (Konflikt = überspringen)
-- DeleteUnscheduledFutureTasksAsync: nur status=due mit due_from > referenceDate
-- Alle Aufrufe laufen im Tenant-Scope (RLS); Ports führen KEINE organization_id
-- ✅ Frontend: Anlagenakte-Vertikale (AP 3.2/3.3) — Kunden-Detailseite mit Objekt-Karten, Räumen (Inline-Add), Anlagen inkl. Katalog-Picker (Umlaut-tolerante Suche, Intervall-Vorschlag). CustomersApi um get(id) erweitert. 25/25 Vitest (4 Dateien)
-- ⚠️ Bewusste Deckungslücke: Property/Asset-UPDATE nicht verdrahtet (nur Create) — updateProperty/updateAsset existieren im Mock, aber ohne UI-Formular; im Unterschied zu Kunden.tsx (dort vollständig). Nachtrag, falls als Nächstes gebraucht.
-- ⚠️ TECHNISCHE SCHULD dokumentiert im Code (mockAssets.ts): Katalogliste ist Handkopie aus Migration 004 — entfällt automatisch mit echtem Backend-Endpoint, bis dahin manuell synchron halten
-- 🔍 Mutationstest deckte echte Testlücke auf: ß-Normalisierung war ungetestet (kein Katalogname enthält ß) — Test ergänzt, Mutation danach korrekt rot
-- ✅ 126/126 .NET-Tests: + Protokoll-HTML-Renderer (AP 8.1 Schritt 3) im Documents-Modul
-- ✅ Renderer-Garantien getestet: Hash-Konsistenz by design (View-Model = ProtocolHash.ProtocolItemContent, Fußzeilen-Hash echt, deutsche Messwert-Anzeige ≡ Kanonik), Dokumentfälschungs-Escaping (Mutation verifiziert), SSRF-Härtung (nur data:-URIs, SVG abgelehnt, 2-MB-Wächter), Graustufen-Symbole, „Kunde nicht anwesend"-Logik
-- ✅ Demo: dotnet run --project tests/Wm.Tests -- demo <pfad> erzeugt Beispiel-Protokoll mit echtem Hash; Struktur per HTML-Parser verifiziert
-- 📌 Offen für Phase 8 (braucht NuGet/Docker): Playwright-Anbindung, print-CSS auf echtem Chromium prüfen (bes. footer position:fixed je Seite), Umlaute/Fonts im Container
-- ✅ 115/115 .NET · 5 SQL-Suiten grün (Migrationen 001–009) · 14 Vitest · Build grün
-- ✅ Migration 009: Race-Condition im Freeze-Trigger gefixt (FOR SHARE) — Race zuvor LIVE bewiesen (paralleler Autosave überschrieb Messwert nach complete), danach permanenter Zwei-Sessions-Test db/tests/protocol_race_test.sh mit harten Assertions (Exit-Code, Blockierdauer ≥1s, Endwert)
-- ✅ Review-Fixes: BulkScheduler-Duplikat-TaskIds (rot→grün), CsvReader-Datenverlust-Warnung bei überzähligen Spalten, DROP DATABASE WITH (FORCE), Frontend (OFFEN-Konstante, deutsche Fehlertexte, Pagination-Klemmung)
-- ✅ Entity-Nachzug: Notification, ChecklistTemplate/Item, Protocol/ProtocolItem (mit ToContent()-Brücke zur Hash-Kanonisierung), Defect + DbSets — SQL↔EF-Lücke geschlossen
-- ✅ NEU: CSV-Export (AP 10.1) mit UTF-8-BOM, Streaming (lazy, 1-Mio-Test), RFC-4180-Roundtrip durch eigenen Reader, FORMEL-INJECTION-Härtung (Sicherheitslücke, die der Plan nicht nennt — ADR-Notiz: Apostroph-Trade-off)
-- ⚠ Bekanntes Sandbox-Verhalten: PostgreSQL stirbt zwischen Tool-Aufrufen — vor jedem SQL-Lauf pg_ctlcluster starten
-- ✅ 104/104 .NET-Tests (Korrektur: hatte zunächst fälschlich 112 notiert): + BulkScheduler (AP 5.2, Teilfehler-Report, Intra-Batch-Konflikte) + WeeklyDigest (AP 6.2 Nr. 6, zentrale Zählregeln)
-- ✅ Frontend: Aufgaben-/Planungsliste (Filter Status/Monat/PLZ, Mehrfachauswahl, Bulk-Zuweisung mit Teilfehler-Anzeige, Ampel-Plakette) + Dashboard-Kacheln „Fällig/Überfällig"; Vitest 14/14; Ampel-Regeln = 1:1 WeeklyDigest-Regeln
-- 📌 Vertrag Frontend↔Backend dokumentiert im Code: tasksApi.bulkAssign spiegelt BulkScheduler.Apply (Teilfehler brechen nie ab; nur due/postponed/scheduled zuweisbar)
-- ✅ 91/91 .NET-Tests + SQL-Suite (Migrationen 001–008, inkl. Freeze-Tests P1–P5, Audit-Härtung T7)
-- ✅ Fable-5-Review-Runde: 4 Befunde gefunden & behoben — (1) PreferredMonth-Validierungslücke, (2) Reminder-Dedup innerhalb eines Laufs, (3) fehlendes using in TenantContext.cs (⚠️ erst mit NuGet-Restore kompilier-verifizierbar), (4) Audit-Log-Org-Spoofing → Migration 007
-- ✅ Neu: ProtocolHash (kanonisches JSON + SHA-256), MeasurementParser (Komma/Punkt), Freeze-Trigger (Migration 008), ScheduleConflicts (halboffene Intervalle)
-- 📌 Design-Entscheidung: complete-Endpoint muss Idempotenz LESEND lösen (Freeze-Trigger blockt jedes UPDATE nach Abschluss); Korrekturen künftig via Storno+Neuprotokoll — nie Entsperren
-- ✅ 71/71 .NET-Tests: + ICS-Feed-Generator (RFC-5545-Folding/Escaping/UTC) + HMAC-Feed-Token mit Versions-Widerruf (AP 5.3)
-- ✅ SQL-Suite erweitert: Migration 006 (Checklisten) + Tests C1–C4 grün — 6 System-Vorlagen mit Katalog-Verknüpfung
-- ✅ Frontend: Kunden-CRUD (Suche/Pagination/Formular/Soft-Delete) gegen Mock-API, Vitest 6/6, Build grün
-- 📝 TODO: Checklisten-Vorlagen für restliche ~9 Katalogtypen; ADR zu Feed-Token-Design (HMAC+Version statt Token-Tabelle) schreiben
-- 📝 Offenes AP-5.3-DoD: ICS-Feed mit echtem Google/Outlook-Abo testen (braucht deployte URL)
+## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **186** .NET-Tests · **5/5** SQL-Suiten (RLS T1–T7, Dedup, Checklisten, Freeze P1–P5, Race R1–R4) · **51** Vitest · Build grün (~322 KB / 97 KB gzip)
+- ✅ Review-Runde 2026-07-09, 3 Befunde gefunden & behoben (Details unten)
 
-## Ältere Stände
-- ✅ 62/62 .NET-Tests grün: TaskGeneration, Zustandsmaschine, CSV-Import (AP 3.4 Kern), Erinnerungs-Engine (AP 6.2 Kern)
-- ✅ SQL-Suite gegen PG 16: RLS-Isolationstest 6/6 + Notification-Dedup-Test 3/3 (Migrationen 001–005)
-- ✅ 9 EF-fähige Entity-Klassen in Wm.Domain, WmDbContext mit DbSets vorbereitet
+## Review-Befunde 2026-07-09 (alle behoben + mutationsgetestet)
+1. **BulkScheduler (ECHT, live-Repro):** Umterminierung einer bereits terminierten
+   Aufgabe schlug fehl („Scheduled → Scheduled nicht erlaubt") — die Zustands-
+   maschine kennt keine Selbstübergänge, aber Umterminierung ist ein
+   Attribut-Update. Fix: explizite Reschedule-Ausnahme NUR für Scheduled;
+   3 neue Tests inkl. Gegenprobe (Confirmed/InProgress/… bleiben gesperrt).
+   Alle 182 Alt-Tests waren grün ⇒ echte Suitelücke, jetzt geschlossen.
+2. **Frontend-Parität Defects:** Mock + UI erlaubten JEDEN Statusübergang
+   (open→done ohne Angebot, Reaktivierung aus done) — gegen das echte Backend
+   409er. Fix: `lib/defectTransitions.ts` spiegelt die DefectStateMachine,
+   Mock wirft, UI bietet nur erlaubte Ziele an (terminal = Badge). +4 Vitest.
+   Zusätzlich Tiebreak-Sortierung localeCompare → Codepoint (Backend: Ordinal).
+3. **ICS-Escaping:** einsames `\r` (ohne `\n`) blieb roh im Output — illegales
+   Steuerzeichen zerstört die ICS-Zeilenstruktur. Fix + Test (inkl. Nachweis,
+   dass `\r\n` durch die Ersetzungskette kein Doppel-Escape bekommt).
 
-## Ältere verifizierte Stände
-- ✅ `db/tests/run_tests.sh` gegen PostgreSQL 16: Migrationen 001–004 + RLS-Isolationstest, 6/6 PASS (T1–T6)
-- ✅ `dotnet run --project backend/tests/Wm.Tests`: 35/35 Tests grün (TaskGeneration AP 4.2 + Zustandsmaschine AP 5.1)
-- ✅ Testsuite per Mutationstest verifiziert (absichtlicher Logikfehler → 13 FAILs, Exit 1)
-- ✅ Frontend `npm run build` grün; Walking Skeleton E2E: /health → Vite-Proxy → UI
+## Bewusst NICHT als Fehler gewertet (geprüft, Entwarnung)
+- WeeklyDigest „unbestätigt" zählt Scheduled-Tasks: korrekt, denn `Confirmed`
+  ist ein eigener Status — Scheduled = terminiert-aber-unbestätigt.
+- ProtocolCompletionService: ECHTER paralleler Doppel-Complete (nicht Retry)
+  liefe in den Freeze-Trigger und erhielte einen Fehler. Akzeptiert:
+  Sicherheit vor Komfort; der EF-Adapter übersetzt den Triggerfehler in 409.
+- CsvExport-Apostroph vor `-`: dokumentierter Injection-Trade-off (ADR-Notiz).
+
+---
+
+# DER PLAN — vom heutigen Stand zur arbeitsfähigen Software
+
+**Definition „arbeitsfähig":** Ein SHK-Betrieb kann sich registrieren, Kunden/
+Objekte/Anlagen anlegen, Wartungspläne führen, Aufgaben terminieren, mobil
+Protokolle mit Unterschrift abschließen, PDFs erhalten, Erinnerungen versenden
+— gegen eine ECHTE Datenbank, hinter echter Auth, deploybar per Docker Compose.
+
+**Lagebild:** Domänen- und Anwendungslogik sind fertig und testhart (186 Tests).
+Was fehlt, ist ausschließlich die VERDRAHTUNG: EF-Adapter für die Ports, API-
+Endpoints, Auth, Frontend-Umstellung Mock→HTTP, Jobs, PDF, Deploy. Nichts davon
+ist fachliches Neuland — es ist Infrastruktur um einen fertigen Kern.
+
+## Phase A — Restarbeiten OHNE NuGet (in dieser Sandbox machbar)
+- [ ] **A1 WeeklyDigestService**: Digest-Logik (fertig, getestet) als Application-
+      Service gegen Port verdrahten (Muster: ReminderPlanningService). ~1 Slice.
+- [ ] **A2 Property/Asset-Edit-UI**: dokumentierte Lücke schließen —
+      updateProperty/updateAsset existieren im Mock, Formulare fehlen.
+- [ ] **A3 API-Vertragsdokument**: `docs/api-contract.md` — alle Endpoints mit
+      Route, DTO, Statuscodes aus den vorhandenen Services ableiten. Das ist die
+      Blaupause für Phase B und verhindert Ad-hoc-Design unter NuGet-Zeitdruck.
+- [ ] **A4 Frontend-API-Schalter**: `src/api/index.ts` bekommt einen ENV-Schalter
+      Mock↔HTTP (`VITE_API=mock|http`), HTTP-Implementierung gegen A3-Vertrag
+      geschrieben (kompiliert & typgeprüft; Integrationstest erst Phase C).
+
+## Phase B — EF-Adapter + API (BRAUCHT NuGet: lokale Maschine oder CI)
+Reihenfolge strikt, jede Nummer endet grün:
+- [ ] **B1 Restore + Pins**: `dotnet restore`; Npgsql.EFCore-, Hangfire-,
+      JWT-Versionen HIER notieren. ADR-0003 entscheiden (EFCore.NamingConventions).
+- [ ] **B2 WmDbContext scharf**: Entities existieren — snake_case-Mapping,
+      **ADR-0005 PFLICHT: alle Enums `.HasConversion<string>()`** (DB = text+CHECK).
+      Tenant-Interceptors in Program.cs einkommentieren.
+- [ ] **B3 Integrationstest-Fundament (AP 1.3)**: xUnit + Testcontainers;
+      Wm.Tests-Fälle portieren (Assert-API ist kompatibel benannt). Erster
+      Integrationstest: RLS-Verhalten über EF (ergänzt die psql-Suite).
+- [ ] **B4 Port-Adapter**: je ein EF-Adapter pro Port-Interface
+      (IMaintenancePlanRepository, ITaskRepository, IReminderDataPort,
+      ISendDataPort, IProtocolPort, IDefectPort, IIcsFeedPort, IBulkSchedulingPort).
+      Vertragspunkte aus dem Archiv beachten: InsertTasks respektiert
+      ux_task_plan_duefrom_open; DeleteUnscheduledFuture nur status=due &
+      due_from > ref; GetFeedUser org-übergreifend, danach strikt user-scoped;
+      Ports führen KEINE organization_id (RLS macht das).
+- [ ] **B5 Auth (AP 2.1)**: Identity, JWT + Refresh-Rotation, Registrierung
+      legt Organization an, Login setzt Tenant-Kontext.
+- [ ] **B6 Endpoints**: Controller/Minimal-APIs exakt nach A3-Vertrag; DTOs,
+      nie Entities serialisieren; Pagination ab Tag 1; 409-Übersetzung für
+      InvalidTransition/InvalidDefectTransition/Freeze-Trigger.
+- [ ] **B7 Hangfire-Jobs**: nächtlich GenerateForPlan (alle aktiven Pläne),
+      ReminderPlanning → ReminderSend (Reihenfolge!), montags WeeklyDigest.
+- [ ] **B8 Mail-Versand**: SMTP-Adapter (dev: Mailpit aus docker-compose),
+      IEmailSender-Port implementieren. Testmodus-Default AN bleibt.
+
+## Phase C — Durchstich & Härtung
+- [ ] **C1 Frontend auf HTTP**: `VITE_API=http`, alle Seiten gegen echte API;
+      Mock bleibt für Vitest bestehen (Parität weiterhin Pflicht).
+- [ ] **C2 PDF (AP 8)**: Playwright/Chromium im Container; ProtocolHtmlDocument
+      rendern → PDF; print-CSS-Punkte aus Archiv prüfen (footer je Seite,
+      Umlaute/Fonts im Container). PDF an Protokoll speichern (Object Storage
+      oder DB-bytea, Entscheidung als ADR-0006).
+- [ ] **C3 ICS-Feed live**: Endpoint außerhalb Auth-Middleware, 404-einheitlich;
+      DoD aus AP 5.3: echtes Google/Outlook-Abo gegen deployte URL testen.
+- [ ] **C4 CSV-Import/Export-Endpoints**: Streaming-Response (Logik fertig).
+- [ ] **C5 E2E-Kernpfad**: 1 Playwright-Test: Registrieren → Kunde → Anlage →
+      Plan → Aufgabe terminieren → Protokoll abschließen → PDF-Download.
+      Dieser eine Test IST die Definition von „arbeitsfähig".
+
+## Phase D — Deploy (Hetzner)
+- [ ] **D1 Docker-Images**: Api + Frontend (Caddy served static + reverse proxy),
+      compose.prod.yml mit PG-Volume, Secrets via .env (nie committen).
+- [ ] **D2 Migrationslauf**: wm_migrator-Rolle im Deploy-Schritt, App läuft als
+      wm_app (Rollen-Trennung ist bereits in den Migrationen angelegt).
+- [ ] **D3 Backups + TLS**: pg_dump-Cron auf Object Storage, Caddy Auto-HTTPS.
+- [ ] **D4 Pilotbetrieb**: 1 echter Betrieb, Testmodus an, Feedbackschleife.
+
+## Meilenstein-Gates (nach jeder Phase, KEIN Weiterschreiten ohne)
+1. Alle Testebenen grün (dann inkl. Integrationstests aus B3)
+2. Gesamt-Review nach je 3 abgeschlossenen Nummern (etablierte Kadenz)
+3. NEXT.md-Statusblock + Commit + Archiv nach /mnt/user-data/outputs/
+
+## Arbeitsteilung Sandbox ↔ lokale Maschine (WICHTIG)
+Phase A läuft hier. **Phase B+ braucht NuGet** — nachweislich geblockt (403).
+Optionen: (a) lokal auf deinem Rechner mit Claude Code, (b) CI-Pipeline baut
+und testet (Workflow existiert), (c) Sandbox-Netzfreigabe für nuget.org.
+Die Architektur (Ports & Adapters) wurde GENAU dafür gewählt: Phase B ist
+mechanische Adapter-Arbeit gegen dokumentierte Verträge, kein Neu-Design.
 
 ## Festgehaltene Versionen (AP-0.1-Regel)
-- .NET SDK 10.0.109 · PostgreSQL 16.14 · Node 22 · React 19.2.7 · Vite 8.1.1 · Tailwind 4.3.2 · react-router-dom + @tanstack/react-query (Stand npm install 2026-07-07)
-
-## Nächster Schritt (Umgebung MIT NuGet-Zugang nötig)
-1. `cd backend && dotnet restore` — Wm.Infrastructure/Wm.Api referenzieren Npgsql.EFCore (Version pinnen, hier notieren!)
-2. WmDbContext: Entities existieren bereits (Wm.Domain, Module Crm/Assets/Identity/Maintenance) — nur noch snake_case-Mapping konfigurieren (ADR-0003) und Interceptors in Program.cs einkommentieren
-3. Integrationstest-Fundament AP 1.3: xunit + Testcontainers nachziehen; Tests aus Wm.Tests nach xUnit portieren (Assert-API ist kompatibel benannt)
-4. Danach AP 2.1 (Identity + JWT + Refresh-Rotation)
+- .NET SDK 10.0.109 · PostgreSQL 16.14 · Node 22 · React 19.2.7 · Vite 8.1.x ·
+  Tailwind 4.3.x · react-router-dom + @tanstack/react-query
+- NuGet-Pins: OFFEN — bei B1 eintragen!
 
 ## Offene Entscheidungen
-- ADR-0003: snake_case via EFCore.NamingConventions vs. explizite Konfiguration (bei Schritt 2 entscheiden)
-- ADR-0004: FluentValidation vs. DataAnnotations (bei AP 3.1)
+- ADR-0003 snake_case-Strategie (bei B2) · ADR-0004 Validierungslib (bei B6)
+- ADR-0006 PDF-Ablage: Object Storage vs. bytea (bei C2)
 
-## Bewusste Abweichungen / Notizen
-- Wm.Tests ist vorerst ein dependency-freier Konsolen-Runner (Sandbox ohne NuGet) — xunit-portabel strukturiert
-- TaskGeneration Regel 5 präzisiert: vergangene Zyklusmonate werden in ganzen Intervallschritten vorgespult (kein Nachholer-Spam); Konsequenz für Bestandsimporte im XML-Doc der Funktion dokumentiert
-- Zustandsmaschine: in_progress→cancelled bewusst verboten, failed→scheduled (Neuanlauf) erlaubt — bei AP 5.1 mit Pilotfeedback prüfen
+## Sandbox-Betriebswissen
+- PostgreSQL stirbt zwischen Tool-Aufrufen: `pg_ctlcluster 16 main start`
+- SQL-Läufe IMMER via `run_tests.sh` (droppt DB) oder frisch migrieren —
+  Tests seeden feste UUIDs und sind gegen eine benutzte DB NICHT idempotent
+  (heutiger Stolperer beim Review, kein Code-Fehler)
+- Alle psql-Schritte mit `timeout 30` wrappen
