@@ -232,8 +232,23 @@ function AnlagenZeile({ asset, rooms, categories }: {
   const qc = useQueryClient()
   const raum = rooms.find((r) => r.id === asset.roomId)?.name
   const [offen, setOffen] = useState(false)
+  const [bearbeiten, setBearbeiten] = useState(false)
   const { data: plan } = useQuery({
     queryKey: ['plan', asset.id], queryFn: () => assetsApi.planByAsset(asset.id),
+  })
+
+  const updateAsset = useMutation({
+    // A2: schließt die dokumentierte Lücke — updateAsset existierte im Mock,
+    // hatte aber kein Formular (Create war verdrahtet, Update nicht).
+    mutationFn: (patch: Partial<Asset>) => assetsApi.updateAsset(asset.id, {
+      propertyId: asset.propertyId, roomId: asset.roomId, categoryId: asset.categoryId,
+      label: asset.label, manufacturer: asset.manufacturer, model: asset.model,
+      serialNumber: asset.serialNumber, installedOn: asset.installedOn, ...patch,
+    }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['assets', asset.propertyId] })
+      setBearbeiten(false)
+    },
   })
 
   return (
@@ -246,15 +261,86 @@ function AnlagenZeile({ asset, rooms, categories }: {
           )}
           {raum && <span className="text-(--color-ink-muted)"> · {raum}</span>}
         </div>
-        <button onClick={() => setOffen(!offen)}
-          className="shrink-0 text-xs text-(--color-accent) hover:underline">
-          {plan ? `Wartung alle ${plan.intervalMonths} Mon.` : 'Wartungsplan +'}
-        </button>
+        <div className="flex shrink-0 items-center gap-3">
+          <button onClick={() => { setBearbeiten(!bearbeiten); setOffen(false) }}
+            className="text-xs text-(--color-ink-muted) hover:underline">Bearbeiten</button>
+          <button onClick={() => { setOffen(!offen); setBearbeiten(false) }}
+            className="text-xs text-(--color-accent) hover:underline">
+            {plan ? `Wartung alle ${plan.intervalMonths} Mon.` : 'Wartungsplan +'}
+          </button>
+        </div>
       </div>
+      {bearbeiten && (
+        <AnlageBearbeitenFormular asset={asset} rooms={rooms} busy={updateAsset.isPending}
+          onCancel={() => setBearbeiten(false)}
+          onSave={(patch) => updateAsset.mutate(patch)} />
+      )}
       {offen && (
         <WartungsplanKarte asset={asset} plan={plan ?? null} categories={categories}
           onSaved={() => { qc.invalidateQueries({ queryKey: ['plan', asset.id] }); setOffen(false) }} />
       )}
+    </div>
+  )
+}
+
+function AnlageBearbeitenFormular(props: {
+  asset: Asset
+  rooms: { id: string; name: string }[]
+  busy: boolean
+  onCancel: () => void
+  onSave: (patch: Partial<Asset>) => void
+}) {
+  const [label, setLabel] = useState(props.asset.label)
+  const [manufacturer, setManufacturer] = useState(props.asset.manufacturer ?? '')
+  const [model, setModel] = useState(props.asset.model ?? '')
+  const [serialNumber, setSerialNumber] = useState(props.asset.serialNumber ?? '')
+  const [installedOn, setInstalledOn] = useState(props.asset.installedOn ?? '')
+  const [roomId, setRoomId] = useState(props.asset.roomId ?? '')
+
+  const feld = 'w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm'
+  const norm = (s: string) => { const t = s.trim(); return t === '' ? null : t }
+
+  return (
+    <div className="mt-2 rounded border border-(--color-accent) p-3">
+      <p className="text-sm font-medium">Anlage bearbeiten</p>
+      <label className="mt-2 block text-sm text-(--color-ink-muted)">Bezeichnung *
+        <input className={feld} value={label} onChange={(e) => setLabel(e.target.value)} />
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="mt-2 block text-sm text-(--color-ink-muted)">Hersteller
+          <input className={feld} value={manufacturer} onChange={(e) => setManufacturer(e.target.value)} />
+        </label>
+        <label className="mt-2 block text-sm text-(--color-ink-muted)">Modell
+          <input className={feld} value={model} onChange={(e) => setModel(e.target.value)} />
+        </label>
+        <label className="mt-2 block text-sm text-(--color-ink-muted)">Seriennummer
+          <input className={feld} value={serialNumber} onChange={(e) => setSerialNumber(e.target.value)} />
+        </label>
+        <label className="mt-2 block text-sm text-(--color-ink-muted)">Einbaudatum
+          <input type="date" className={feld} value={installedOn}
+            onChange={(e) => setInstalledOn(e.target.value)} />
+        </label>
+        <label className="mt-2 block text-sm text-(--color-ink-muted)">Raum
+          <select className={feld} value={roomId} onChange={(e) => setRoomId(e.target.value)}>
+            <option value="">– keiner –</option>
+            {props.rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="mt-3 flex justify-end gap-2">
+        <button onClick={props.onCancel}
+          className="rounded border border-(--color-line) px-3 py-2 text-sm">Abbrechen</button>
+        <button disabled={label.trim() === '' || props.busy}
+          onClick={() => props.onSave({
+            label: label.trim(),
+            manufacturer: norm(manufacturer), model: norm(model),
+            serialNumber: norm(serialNumber), installedOn: norm(installedOn),
+            roomId: roomId || null,
+          })}
+          className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
+          Speichern
+        </button>
+      </div>
     </div>
   )
 }
