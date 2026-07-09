@@ -83,3 +83,48 @@ public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
         return new SendReport(sent, redirected, blocked);
     }
 }
+
+/// <summary>
+/// AP 6.2 Nr. 6 — WOCHEN-DIGEST-Job (montags früh, je Org). Rein orchestrierend:
+/// lädt die Aufgaben, ruft die zentrale Zähl-/Renderlogik (WeeklyDigest) auf und
+/// stellt genau EINE interne Mail zu. Bewusste Regeln:
+///  * Kein Empfänger hinterlegt ⇒ nichts tun (kein Fehler — Org ohne Digest-Adresse).
+///  * Leerer Digest wird DENNOCH gesendet: die beruhigende "alles im grünen
+///    Bereich"-Mail ist Feature, kein Rauschen (Betrieb sieht: Montag, alles ok).
+///    Wer das nicht will, deaktiviert den Digest org-seitig (Adapter liefert dann
+///    keinen Empfänger). Diese Entscheidung ist hier zentral, nicht im Adapter.
+/// Trennung von Senden/Planen wie bei den Reminders ist hier NICHT nötig: der
+/// Digest hat keinen Consent/Kill-Switch, kein Fehlversand-Risiko an Kunden.
+/// </summary>
+public sealed class WeeklyDigestService(IWeeklyDigestDataPort data, IInternalMailSender mail, IClock clock)
+{
+    public const string SubjectPrefix = "Ihr Wartungs-Wochenüberblick";
+
+    public sealed record DigestResult(bool Sent, WeeklyDigest.Digest Digest, string? SkippedReason)
+    {
+        public static DigestResult Skipped(string reason)
+            => new(false, new WeeklyDigest.Digest(0, 0, 0), reason);
+    }
+
+    /// <summary>Erstellt und versendet den Wochen-Digest der aktuellen Org.</summary>
+    public async Task<DigestResult> RunAsync(CancellationToken ct = default)
+    {
+        var recipient = await data.GetRecipientAsync(ct);
+        if (recipient is null)
+            return DigestResult.Skipped("Keine Digest-Adresse hinterlegt.");
+        if (string.IsNullOrWhiteSpace(recipient.Email))
+            return DigestResult.Skipped("Digest-Adresse leer.");
+
+        var tasks = await data.GetTasksAsync(ct);
+        var digest = WeeklyDigest.Compute(tasks, clock.Today);
+        var body = WeeklyDigest.RenderText(digest, recipient.OrgName);
+
+        // Betreff trägt die Kernzahl, damit der Betrieb ohne Öffnen die Lage sieht.
+        var subject = digest.HasContent
+            ? $"{SubjectPrefix}: {digest.Overdue} überfällig, {digest.DueThisMonth} fällig"
+            : $"{SubjectPrefix}: alles im grünen Bereich";
+
+        await mail.SendAsync(recipient.Email, subject, body, ct);
+        return new DigestResult(true, digest, null);
+    }
+}

@@ -58,6 +58,9 @@ foreach (var (name, test) in BulkSchedulerTests.All) Run(name, test);
 Console.WriteLine("\n=== Wochen-Digest (AP 6.2) ===");
 foreach (var (name, test) in WeeklyDigestTests.All) Run(name, test);
 
+Console.WriteLine("\n=== Wochen-Digest-Service (AP 6.2 Nr. 6) ===");
+foreach (var (name, test) in WeeklyDigestServiceTests.All) Run(name, test);
+
 Console.WriteLine("\n=== CSV-Export (AP 10.1) ===");
 foreach (var (name, test) in CsvExportTests.All) Run(name, test);
 

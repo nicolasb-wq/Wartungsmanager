@@ -53,3 +53,33 @@ public interface IEmailSender
 {
     Task SendAsync(string toEmail, string template, bool testModeBanner, CancellationToken ct = default);
 }
+
+/// <summary>
+/// AP 6.2 Nr. 6 — Datenport für den internen Wochen-Digest (montags an Büro/Admin).
+/// Der Digest ist INTERN: kein Kunden-Consent, kein globaler Kill-Switch, keine
+/// Testmodus-Umleitung — er geht immer an die hinterlegte Org-Adresse. Deshalb
+/// ein eigener, schlanker Port statt Mitnutzung von ISendDataPort.
+/// RLS-Vertrag wie sonst: der Job iteriert Orgs, ruft je Org im eigenen Scope auf.
+/// </summary>
+public interface IWeeklyDigestDataPort
+{
+    /// <summary>Empfänger-Kontext der aktuellen Org (Anzeigename + interne Zieladresse).</summary>
+    Task<DigestRecipient?> GetRecipientAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Alle für die Zählregeln relevanten Aufgaben der aktuellen Org. Der Adapter
+    /// darf grob vorfiltern (z. B. terminale Alt-Aufgaben weglassen), MUSS aber
+    /// alles liefern, was WeeklyDigest.Compute braucht — die Zählregeln bleiben
+    /// bewusst zentral im Domänencode, nicht im SQL.
+    /// </summary>
+    Task<IReadOnlyList<WeeklyDigest.TaskInfo>> GetTasksAsync(CancellationToken ct = default);
+}
+
+/// <summary>Interner Digest-Empfänger: Org-Name fürs Rendering, Mailadresse fürs Ziel.</summary>
+public sealed record DigestRecipient(string OrgName, string Email);
+
+/// <summary>Interner Mailversand (Digest). Getrennt von IEmailSender: kein Testmodus-Banner.</summary>
+public interface IInternalMailSender
+{
+    Task SendAsync(string toEmail, string subject, string body, CancellationToken ct = default);
+}
