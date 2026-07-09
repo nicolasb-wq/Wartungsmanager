@@ -158,3 +158,43 @@ describe('Protokoll-Hilfslogik (AP 7.2)', () => {
     expect(() => computeImageTarget(0, 100)).toThrow()
   })
 })
+
+describe('Review-Befund: Defect-Übergangsregeln (Parität zur Backend-DefectStateMachine)', () => {
+  const mkDefect = async () => {
+    const a = createMockProtocols(() => ({ assetLabel: 'Gastherme', customerName: 'Petersen' }))
+    const p = await a.start('t', crypto.randomUUID())
+    await a.patchItem(p.id, p.items[6].id, {
+      result: 'defect',
+      defect: { description: 'Defekt', severity: 'high', repairRecommended: true, photoDataUrl: null },
+    })
+    await a.complete(p.id, { signerName: null, customerAbsent: true, signatureDataUrl: null })
+    const [d] = await a.listDefects()
+    return { a, id: d.id }
+  }
+
+  it('open → done DIREKT ist verboten (muss über quoted gehen) — Backend antwortet 409', async () => {
+    const { a, id } = await mkDefect()
+    await expect(a.setDefectStatus(id, 'done')).rejects.toThrow(/nicht erlaubt/)
+  })
+
+  it('open → quoted → done ist der erlaubte Pfad', async () => {
+    const { a, id } = await mkDefect()
+    await a.setDefectStatus(id, 'quoted')
+    const done = await a.setDefectStatus(id, 'done')
+    expect(done.status).toBe('done')
+  })
+
+  it('done ist terminal: keine Reaktivierung (kein Zombie-Zyklus)', async () => {
+    const { a, id } = await mkDefect()
+    await a.setDefectStatus(id, 'quoted')
+    await a.setDefectStatus(id, 'done')
+    await expect(a.setDefectStatus(id, 'open')).rejects.toThrow(/nicht erlaubt/)
+  })
+
+  it('quoted → open (Angebot zurückziehen) ist erlaubt', async () => {
+    const { a, id } = await mkDefect()
+    await a.setDefectStatus(id, 'quoted')
+    const back = await a.setDefectStatus(id, 'open')
+    expect(back.status).toBe('open')
+  })
+})

@@ -57,7 +57,13 @@ public static class BulkScheduler
                 outcomes.Add(Fail(r, "Aufgabe nicht gefunden."));
                 continue;
             }
-            if (!TaskStateMachine.CanTransition(status, TaskStatus.Scheduled))
+            // Umterminierung: eine bereits terminierte Aufgabe bleibt 'scheduled' —
+            // das ist ein Attribut-Update (Slot/Techniker), KEIN Statusübergang.
+            // Die Zustandsmaschine kennt bewusst keine Selbstübergänge; ohne diese
+            // Ausnahme schlüge jede Umterminierung fehl (Review-Befund, live per
+            // Repro bewiesen: 'Scheduled → Scheduled ist nicht erlaubt').
+            bool isReschedule = status == TaskStatus.Scheduled;
+            if (!isReschedule && !TaskStateMachine.CanTransition(status, TaskStatus.Scheduled))
             {
                 outcomes.Add(Fail(r,
                     $"Statusübergang {status} → Scheduled ist nicht erlaubt."));

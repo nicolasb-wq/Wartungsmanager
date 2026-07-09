@@ -15,6 +15,19 @@ public static class IcsTests
 
     public static IEnumerable<(string, Action)> All => new (string, Action)[]
     {
+        ("Review-Befund: einsames CR im Nutzertext wird escaped, nie roh ausgegeben", () =>
+        {
+            // Ein nacktes \r (ohne \n) — z. B. aus Alt-Systemen oder Copy-Paste —
+            // zerstörte zuvor die ICS-Zeilenstruktur (illegales Steuerzeichen).
+            Assert.Equal("Zeile1\\nZeile2", IcsCalendar.Escape("Zeile1\rZeile2"));
+            // \r\n bleibt EIN \n (kein Doppel-Escape durch die Ersetzungskette):
+            Assert.Equal("A\\nB", IcsCalendar.Escape("A\r\nB"));
+            var ics = IcsCalendar.Build("K",
+                [Ev() with { Description = "Hinweis\rvom Altsystem" }], Stamp);
+            Assert.False(ics.Replace("\r\n", "").Contains('\r'),
+                "kein rohes CR außerhalb der CRLF-Zeilenenden");
+        }),
+
         ("Struktur: VCALENDAR/VEVENT-Rahmen, CRLF-Zeilenenden, PUBLISH", () =>
         {
             var ics = IcsCalendar.Build("Techniker Meyer", [Ev()], Stamp);

@@ -4,6 +4,7 @@
 import type {
   DefectRow, DefectStatus, Protocol, ProtocolItem, ProtocolsApi,
 } from './types'
+import { canDefectTransition } from '../lib/defectTransitions'
 
 /**
  * ⚠️ TECHNISCHE SCHULD wie in mockAssets.ts: Handkopie der Gastherme-Systemvorlage
@@ -137,12 +138,19 @@ export function createMockProtocols(
         statusRang[a.status] - statusRang[b.status]
         || sevRang[b.severity] - sevRang[a.severity]
         || Number(b.repairRecommended) - Number(a.repairRecommended)
-        || a.description.localeCompare(b.description)))
+        // Codepoint-Vergleich statt localeCompare: das Backend sortiert mit
+        // StringComparer.Ordinal — locale-abhängige Umlaut-Reihenfolge würde
+        // hier still divergieren (Review-Befund, Paritätsregel).
+        || (a.description < b.description ? -1 : a.description > b.description ? 1 : 0)))
     },
 
     async setDefectStatus(defectId, status: DefectStatus) {
       const d = defects.find((x) => x.id === defectId)
       if (!d) throw new Error('Mangel nicht gefunden.')
+      // Paritätsregel: identisch zu DefectService.ChangeStatusAsync (Backend
+      // antwortet dort 409) — der Mock darf nicht toleranter sein als die API.
+      if (!canDefectTransition(d.status, status))
+        throw new Error(`Mangel-Statusübergang ${d.status} → ${status} ist nicht erlaubt.`)
       d.status = status
       return structuredClone(d)
     },

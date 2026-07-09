@@ -113,5 +113,54 @@ public static class BulkSchedulerTests
                 new Dictionary<Guid, TaskStatus> { [a] = TaskStatus.Due }, []);
             Assert.Equal(1, report.FailedCount);
         }),
+
+        ("Review-Befund: UMTERMINIERUNG einer bereits terminierten Aufgabe muss gelingen", () =>
+        {
+            // Live-Repro dieses Reviews: status=Scheduled schlug mit
+            // 'Scheduled → Scheduled nicht erlaubt' fehl, obwohl ScheduleConflicts
+            // die Umterminierungs-Ausnahme (gleiche TaskId) explizit vorsieht und
+            // die BulkScheduler-Doku 'scheduled → scheduled' zusagt.
+            var a = Guid.NewGuid();
+            var report = Apply([Req(a, 8, 9)],
+                new Dictionary<Guid, TaskStatus> { [a] = TaskStatus.Scheduled }, []);
+            Assert.True(report.Items[0].Success,
+                $"Umterminierung muss erlaubt sein, war: {report.Items[0].Error}");
+        }),
+
+        ("Umterminierung: alter Slot derselben Aufgabe zählt NICHT als Konflikt, fremder schon", () =>
+        {
+            var a = Guid.NewGuid();
+            var fremde = Guid.NewGuid();
+            // Bestand: a liegt 8–9, fremde Aufgabe 10–11 (gleicher Techniker)
+            var bestand = new[]
+            {
+                new ScheduleConflicts.Slot(a, Tech, T(8), T(9)),
+                new ScheduleConflicts.Slot(fremde, Tech, T(10), T(11)),
+            };
+            // a auf 8:30–9:30 verschieben: überlappt NUR den eigenen alten Slot ⇒ ok
+            var ok = Apply(
+                [new Request(a, Tech, T(8).AddMinutes(30), T(9).AddMinutes(30))],
+                new Dictionary<Guid, TaskStatus> { [a] = TaskStatus.Scheduled }, bestand);
+            Assert.True(ok.Items[0].Success, "eigener alter Slot darf nicht blockieren");
+            // a auf 10:00–10:30 verschieben: kollidiert mit fremder Aufgabe ⇒ Teilfehler
+            var konflikt = Apply(
+                [new Request(a, Tech, T(10), T(10).AddMinutes(30))],
+                new Dictionary<Guid, TaskStatus> { [a] = TaskStatus.Scheduled }, bestand);
+            Assert.False(konflikt.Items[0].Success, "fremder Slot muss weiter blockieren");
+        }),
+
+        ("Kein Freibrief: Confirmed/InProgress/Completed bleiben NICHT umterminierbar", () =>
+        {
+            // Die Umterminierungs-Ausnahme gilt NUR für Scheduled — sonst würde der
+            // Fix versehentlich weitere Zustände öffnen (Mutations-Gegenprobe).
+            foreach (var s in new[] { TaskStatus.Confirmed, TaskStatus.InProgress,
+                                      TaskStatus.Completed, TaskStatus.Cancelled })
+            {
+                var t = Guid.NewGuid();
+                var report = Apply([Req(t, 8, 9)],
+                    new Dictionary<Guid, TaskStatus> { [t] = s }, []);
+                Assert.False(report.Items[0].Success, $"{s} darf nicht zuweisbar sein");
+            }
+        }),
     };
 }

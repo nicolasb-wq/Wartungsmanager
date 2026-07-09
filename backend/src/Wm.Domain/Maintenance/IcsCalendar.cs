@@ -62,7 +62,10 @@ public static class IcsCalendar
         .Replace(";", "\\;")
         .Replace(",", "\\,")
         .Replace("\r\n", "\\n")
-        .Replace("\n", "\\n");
+        .Replace("\n", "\\n")
+        .Replace("\r", "\\n");   // Review-Befund: einsames CR (ohne LF) blieb zuvor
+                                 // roh im Output — ein nacktes Steuerzeichen macht die
+                                 // ICS-Datei ungültig und kann Zeilenstruktur zerstören.
 
     /// <summary>
     /// RFC 5545 §3.1 Folding: max. 75 Oktette pro Zeile, Fortsetzung mit " ".

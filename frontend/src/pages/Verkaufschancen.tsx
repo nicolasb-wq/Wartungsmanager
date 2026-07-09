@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { protocolsApi } from '../api'
 import type { DefectStatus , DefectSeverity} from '../api/types'
+import { DEFECT_TRANSITIONS } from '../lib/defectTransitions'
 
 const SEVERITY_LABEL: Record<DefectSeverity, { text: string; cls: string }> = {
   high: { text: 'Hoch', cls: 'text-(--color-overdue) border-(--color-overdue)' },
@@ -46,13 +47,24 @@ export default function Verkaufschancen() {
                 Reparatur empfohlen
               </span>
             )}
-            <select value={d.status}
-              onChange={(e) => setStatus.mutate({ id: d.id, status: e.target.value as DefectStatus })}
-              className="rounded border border-(--color-line) bg-(--color-surface) px-2 py-1 text-sm">
-              {(Object.keys(STATUS_LABEL) as DefectStatus[]).map((s) => (
-                <option key={s} value={s}>{STATUS_LABEL[s]}</option>
-              ))}
-            </select>
+            {DEFECT_TRANSITIONS[d.status].length === 0 ? (
+              /* done/dismissed sind terminal (DefectStateMachine) — keine Auswahl */
+              <span className="rounded border border-(--color-line) px-2 py-1 text-sm text-(--color-ink-muted)">
+                {STATUS_LABEL[d.status]}
+              </span>
+            ) : (
+              <select value={d.status}
+                onChange={(e) => setStatus.mutate({ id: d.id, status: e.target.value as DefectStatus })}
+                className="rounded border border-(--color-line) bg-(--color-surface) px-2 py-1 text-sm">
+                {/* aktueller Status + NUR erlaubte Ziele — verbotene Übergänge
+                    (z. B. open→done ohne Angebot) liefe gegen das echte Backend
+                    auf 409; die UI bietet sie gar nicht erst an. */}
+                <option value={d.status}>{STATUS_LABEL[d.status]}</option>
+                {DEFECT_TRANSITIONS[d.status].map((s) => (
+                  <option key={s} value={s}>{STATUS_LABEL[s]}</option>
+                ))}
+              </select>
+            )}
           </div>
         ))}
       </div>
