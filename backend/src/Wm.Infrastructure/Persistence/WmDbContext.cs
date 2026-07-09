@@ -1,0 +1,81 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Wm.Domain.Assets;
+using Wm.Domain.Common;
+using Wm.Domain.Crm;
+using Wm.Domain.Identity;
+using Wm.Domain.Maintenance;
+using Wm.Infrastructure.Tenancy;
+
+namespace Wm.Infrastructure.Persistence;
+
+/// <summary>
+/// AP 1.2 Schritte 4+5:
+///  * Global Query Filter auf allen ITenantEntity — RLS schützt die Daten,
+///    der Filter macht den C#-Code einfacher und liefert bessere Dev-Fehlermeldungen.
+///  * SaveChanges-Interceptor setzt OrganizationId automatisch — Vergessen unmöglich.
+/// Snake_case-Namenskonvention via UseSnakeCaseNamingConvention (Paket
+/// EFCore.NamingConventions) ODER explizite ToTable/HasColumnName-Konfiguration —
+/// Entscheidung beim ersten Restore treffen (ADR ergänzen).
+/// </summary>
+public class WmDbContext(DbContextOptions<WmDbContext> options, ITenantContext tenant)
+    : DbContext(options)
+{
+    public DbSet<Organization> Organizations => Set<Organization>();
+    public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<Property> Properties => Set<Property>();
+    public DbSet<Room> Rooms => Set<Room>();
+    public DbSet<AssetCategory> AssetCategories => Set<AssetCategory>();
+    public DbSet<Asset> Assets => Set<Asset>();
+    public DbSet<MaintenancePlan> MaintenancePlans => Set<MaintenancePlan>();
+    public DbSet<MaintenanceTask> MaintenanceTasks => Set<MaintenanceTask>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<ChecklistTemplate> ChecklistTemplates => Set<ChecklistTemplate>();
+    public DbSet<ChecklistItemTemplate> ChecklistItemTemplates => Set<ChecklistItemTemplate>();
+    public DbSet<Protocol> Protocols => Set<Protocol>();
+    public DbSet<ProtocolItem> ProtocolItems => Set<ProtocolItem>();
+    public DbSet<Defect> Defects => Set<Defect>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // Global Query Filter automatisch für alle ITenantEntity registrieren:
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            if (typeof(ITenantEntity).IsAssignableFrom(entityType.ClrType))
+            {
+                var method = typeof(WmDbContext)
+                    .GetMethod(nameof(ApplyTenantFilter),
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .MakeGenericMethod(entityType.ClrType);
+                method.Invoke(this, [modelBuilder]);
+            }
+        }
+    }
+
+    private void ApplyTenantFilter<TEntity>(ModelBuilder builder) where TEntity : class, ITenantEntity
+        => builder.Entity<TEntity>()
+                  .HasQueryFilter(e => e.OrganizationId == tenant.RequiredOrganizationId);
+}
+
+/// <summary>AP 1.2 Schritt 5: OrganizationId auf neuen Entities automatisch setzen.</summary>
+public sealed class TenantSaveChangesInterceptor(ITenantContext tenant) : SaveChangesInterceptor
+{
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+        DbContextEventData eventData,
+        InterceptionResult<int> result,
+        CancellationToken cancellationToken = default)
+    {
+        if (eventData.Context is { } ctx)
+        {
+            foreach (var entry in ctx.ChangeTracker.Entries<ITenantEntity>())
+            {
+                if (entry.State == EntityState.Added && entry.Entity.OrganizationId == Guid.Empty)
+                    entry.Entity.OrganizationId = tenant.RequiredOrganizationId;
+            }
+        }
+        return base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+}

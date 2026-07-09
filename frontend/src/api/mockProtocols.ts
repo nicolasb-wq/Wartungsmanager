@@ -1,0 +1,150 @@
+// AP 7.2/7.3/7.4: Protokoll-Mock. Die drei Verträge (Start-Idempotenz per Client-
+// UUID, idempotente Item-PATCHes, lesend-idempotentes complete mit Freeze) sind
+// exakt die des späteren Backends — inkl. der Fehlermeldung des DB-Triggers.
+import type {
+  DefectRow, DefectStatus, Protocol, ProtocolItem, ProtocolsApi,
+} from './types'
+
+/**
+ * ⚠️ TECHNISCHE SCHULD wie in mockAssets.ts: Handkopie der Gastherme-Systemvorlage
+ * aus db/migrations/006_checklists.sql — entfällt mit echtem Backend-Endpoint.
+ */
+const GASTHERME_TEMPLATE: Array<[string, ProtocolItem['itemType'], string | null]> = [
+  ['Sichtprüfung Gerät, Abgasweg und Aufstellraum', 'check', null],
+  ['Brenner und Wärmetauscher reinigen', 'check', null],
+  ['Zünd- und Ionisationselektrode prüfen/einstellen', 'check', null],
+  ['Abgasmessung CO2', 'measurement', '%'],
+  ['Abgastemperatur', 'measurement', '°C'],
+  ['Anlagendruck prüfen/nachfüllen', 'measurement', 'bar'],
+  ['Vordruck Ausdehnungsgefäß', 'measurement', 'bar'],
+  ['Gas-Dichtheitsprüfung aller lösbaren Verbindungen', 'check', null],
+  ['Sicherheitsventil auf Funktion prüfen', 'check', null],
+  ['Kondensatablauf und Siphon reinigen', 'check', null],
+  ['Funktionstest Heizbetrieb und Warmwasser', 'check', null],
+  ['Bemerkungen', 'note', null],
+]
+
+const FROZEN_ERROR = 'Prüfpunkte des abgeschlossenen Protokolls sind eingefroren.'
+
+/** MOCK-Hash: stabil je Inhalt, aber ausdrücklich KEINE Reimplementierung der
+ * C#-Kanonisierung (ProtocolHash) — sicherheitskritische Logik wird nicht in
+ * einer zweiten Sprache dupliziert (Drift-Gefahr). FNV-1a, als 'mock-…' markiert. */
+export function mockHash(items: ProtocolItem[]): string {
+  const canonicalIsh = [...items]
+    .sort((a, b) => a.position - b.position)
+    .map((i) => `${i.position}|${i.label}|${i.result ?? ''}|${i.measuredValue ?? ''}|${i.note ?? ''}`)
+    .join('\n')
+  let h = 0x811c9dc5
+  for (let i = 0; i < canonicalIsh.length; i++) {
+    h ^= canonicalIsh.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return 'mock-' + h.toString(16).padStart(8, '0')
+}
+
+interface TaskInfoForDefects { assetLabel: string; customerName: string }
+
+export function createMockProtocols(
+  taskInfo: (taskId: string) => TaskInfoForDefects | undefined,
+  onTaskStatus?: (taskId: string, status: 'in_progress' | 'completed') => void,
+): ProtocolsApi {
+  const protocols = new Map<string, Protocol>()
+  const byClientId = new Map<string, string>()   // Idempotenz-Schlüssel → Protokoll-Id
+  const defects: DefectRow[] = []
+
+  const requireDraft = (p: Protocol) => {
+    if (p.status === 'completed') throw new Error(FROZEN_ERROR)
+  }
+
+  return {
+    async start(taskId, clientProtocolId) {
+      const existingId = byClientId.get(clientProtocolId)
+      if (existingId) return structuredClone(protocols.get(existingId)!)   // idempotent
+
+      const p: Protocol = {
+        id: clientProtocolId,   // Client-UUID IST die Id (AP 7.2 Schritt 2)
+        taskId,
+        status: 'draft',
+        items: GASTHERME_TEMPLATE.map(([label, itemType, unit], idx) => ({
+          id: crypto.randomUUID(), position: (idx + 1) * 10, label, itemType, unit,
+          result: null, measuredValue: null, note: null, defect: null,
+        })),
+        contentHash: null, signerName: null, customerAbsent: false, signatureDataUrl: null,
+      }
+      protocols.set(p.id, p)
+      byClientId.set(clientProtocolId, p.id)
+      onTaskStatus?.(taskId, 'in_progress')
+      return structuredClone(p)
+    },
+
+    async get(protocolId) {
+      const p = protocols.get(protocolId)
+      return p ? structuredClone(p) : null
+    },
+
+    async findDraftByTask(taskId) {
+      for (const p of protocols.values())
+        if (p.taskId === taskId && p.status === 'draft') return structuredClone(p)
+      return null
+    },
+
+    async patchItem(protocolId, itemId, patch) {
+      const p = protocols.get(protocolId)
+      if (!p) throw new Error('Protokoll nicht gefunden.')
+      requireDraft(p)
+      const item = p.items.find((i) => i.id === itemId)
+      if (!item) throw new Error('Prüfpunkt nicht gefunden.')
+      Object.assign(item, patch)   // idempotent: gleicher Patch ⇒ gleicher Zustand
+      return structuredClone(item)
+    },
+
+    async complete(protocolId, abschluss) {
+      const p = protocols.get(protocolId)
+      if (!p) throw new Error('Protokoll nicht gefunden.')
+      if (p.status === 'completed') return structuredClone(p)   // LESEND idempotent
+
+      p.status = 'completed'
+      p.signerName = abschluss.signerName
+      p.customerAbsent = abschluss.customerAbsent
+      p.signatureDataUrl = abschluss.customerAbsent ? null : abschluss.signatureDataUrl
+      p.contentHash = mockHash(p.items)
+
+      const info = taskInfo(p.taskId)
+      for (const item of p.items) {
+        if (item.defect) {
+          defects.push({
+            id: crypto.randomUUID(), protocolId: p.id,
+            assetLabel: info?.assetLabel ?? 'Anlage',
+            customerName: info?.customerName ?? 'Kunde',
+            description: item.defect.description, severity: item.defect.severity,
+            repairRecommended: item.defect.repairRecommended, status: 'open',
+          })
+        }
+      }
+      onTaskStatus?.(p.taskId, 'completed')
+      return structuredClone(p)
+    },
+
+    async listDefects() {
+      // Reihenfolge identisch zu DefectService.GetOpenPipelineAsync (Backend):
+      // erst nach Status-Aktivität (offen vor erledigt), dann INNERHALB der
+      // aktiven Chancen nach Schweregrad und Reparaturempfehlung — die
+      // lukrativsten zuerst. Zuvor sortierte diese Methode NUR nach Status
+      // und divergierte damit von der getesteten Backend-Priorisierung.
+      const statusRang: Record<string, number> = { open: 0, quoted: 1, done: 2, dismissed: 3 }
+      const sevRang: Record<string, number> = { high: 3, medium: 2, low: 1 }
+      return structuredClone([...defects].sort((a, b) =>
+        statusRang[a.status] - statusRang[b.status]
+        || sevRang[b.severity] - sevRang[a.severity]
+        || Number(b.repairRecommended) - Number(a.repairRecommended)
+        || a.description.localeCompare(b.description)))
+    },
+
+    async setDefectStatus(defectId, status: DefectStatus) {
+      const d = defects.find((x) => x.id === defectId)
+      if (!d) throw new Error('Mangel nicht gefunden.')
+      d.status = status
+      return structuredClone(d)
+    },
+  }
+}

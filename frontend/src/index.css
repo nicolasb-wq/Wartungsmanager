@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* =====================================================================
+   Design-Tokens (AP 2.3 / PRD Abschnitt 6)
+   Welt der Zielgruppe: Heizungskeller, Kesselblech, Manometer, Plaketten.
+   - Neutrale: kühles Stahlgrau (kein reines Schwarz/Weiß)
+   - Akzent:   Signal-Orange (Arbeitsschutz/Werkzeug — bewusst kein SaaS-Blau)
+   - Ampel:    Semantik-Tokens für Fälligkeit (ok / bald fällig / überfällig)
+   ===================================================================== */
+@theme {
+  --color-surface: #f5f6f7;
+  --color-surface-raised: #ffffff;
+  --color-ink: #1c2126;
+  --color-ink-muted: #5b6672;
+  --color-line: #d8dde2;
+
+  --color-accent: #e8611c;        /* Signal-Orange */
+  --color-accent-ink: #ffffff;
+
+  /* Ampel-Semantik */
+  --color-ok: #2e8b46;
+  --color-warn: #c98a06;
+  --color-overdue: #c23b2e;
+
+  --font-sans: system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+}
+
+.dark {
+  --color-surface: #16191d;
+  --color-surface-raised: #1f2429;
+  --color-ink: #e8eaec;
+  --color-ink-muted: #98a2ac;
+  --color-line: #313840;
+  --color-accent: #f0742f;
+  --color-ok: #4caf6a;
+  --color-warn: #e0a82e;
+  --color-overdue: #e05a4c;
+}
+
+body {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+/* Signatur-Element: runde "Wartungsplakette" als Status-Badge */
+.plakette {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 9999px;
+  border: 3px solid currentColor;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}

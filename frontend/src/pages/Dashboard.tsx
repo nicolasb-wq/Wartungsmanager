@@ -1,0 +1,60 @@
+// Walking Skeleton (AP 0.2 DoD): zeigt den /health-Status der API.
+// Dashboard-Kacheln (AP 4.4) folgen, sobald es Aufgaben-Endpoints gibt.
+import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import { tasksApi } from '../api'
+import { ampelFor } from '../lib/ampel'
+
+async function fetchHealth(): Promise<{ status: string }> {
+  const res = await fetch('/health')
+  if (!res.ok) throw new Error(`API antwortet mit ${res.status}`)
+  return res.json()
+}
+
+export default function Dashboard() {
+  const { data, error, isPending } = useQuery({
+    queryKey: ['health'],
+    queryFn: fetchHealth,
+    retry: 1,
+  })
+
+  const zustand = isPending
+    ? { farbe: 'text-(--color-warn)', text: 'prüft …' }
+    : error
+      ? { farbe: 'text-(--color-overdue)', text: 'nicht erreichbar' }
+      : { farbe: 'text-(--color-ok)', text: data!.status }
+
+  const { data: tasks } = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
+  const today = new Date().toISOString().slice(0, 10)
+  const faellig = (tasks ?? []).filter(
+    (t) => t.status === 'due' && t.dueFrom.slice(0, 7) === today.slice(0, 7)).length
+  const ueberfaellig = (tasks ?? []).filter(
+    (t) => ampelFor(t.status, t.dueUntil, t.dueFrom, today) === 'overdue').length
+
+  return (
+    <section>
+      <h1 className="text-xl font-semibold">Übersicht</h1>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <Link to="/aufgaben"
+          className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4 hover:border-(--color-accent)">
+          <p className="text-sm text-(--color-ink-muted)">Fällig diesen Monat</p>
+          <p className="mt-1 text-2xl font-semibold text-(--color-warn)">{faellig}</p>
+        </Link>
+        <Link to="/aufgaben"
+          className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4 hover:border-(--color-accent)">
+          <p className="text-sm text-(--color-ink-muted)">Überfällig</p>
+          <p className="mt-1 text-2xl font-semibold text-(--color-overdue)">{ueberfaellig}</p>
+        </Link>
+      </div>
+      <div className="mt-4 flex items-center gap-3 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
+        <span className={`plakette ${zustand.farbe}`}>API</span>
+        <div>
+          <p className="text-sm text-(--color-ink-muted)">Backend-Verbindung</p>
+          <p className="font-medium">{zustand.text}</p>
+        </div>
+      </div>
+
+    </section>
+  )
+}

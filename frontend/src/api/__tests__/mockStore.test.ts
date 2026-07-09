@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest'
+import { createMockStore } from '../mockStore'
+import type { Customer } from '../types'
+
+const mk = (name: string, plz = '20095', ort = 'Hamburg'): Customer => ({
+  id: crypto.randomUUID(), displayName: name, email: null, phone: null,
+  street: null, postalCode: plz, city: ort, emailConsent: false, notes: null,
+})
+
+describe('MockStore (Schnittstellen-Vertrag der späteren API)', () => {
+  it('Suche findet Name, Ort und PLZ-Präfix, case-insensitiv', async () => {
+    const api = createMockStore([mk('Müller'), mk('Schulz', '80331', 'München')])
+    expect((await api.list('müLL', 1)).total).toBe(1)
+    expect((await api.list('münch', 1)).total).toBe(1)
+    expect((await api.list('803', 1)).total).toBe(1)   // PLZ-Präfix wie AP 5.2
+    expect((await api.list('gibtsnicht', 1)).total).toBe(0)
+  })
+
+  it('Pagination: Seite 2 liefert die restlichen Einträge, total bleibt gleich', async () => {
+    const api = createMockStore(Array.from({ length: 13 }, (_, i) => mk(`Kunde ${String(i).padStart(2, '0')}`)))
+    const p1 = await api.list('', 1, 10)
+    const p2 = await api.list('', 2, 10)
+    expect(p1.items).toHaveLength(10)
+    expect(p2.items).toHaveLength(3)
+    expect(p2.total).toBe(13)
+    expect(new Set([...p1.items, ...p2.items].map(c => c.id)).size).toBe(13) // keine Überschneidung
+  })
+
+  it('Sortierung ist deutsch-alphabetisch (Ä nicht ans Ende)', async () => {
+    const api = createMockStore([mk('Zimmer'), mk('Ärger'), mk('Anfang')])
+    const namen = (await api.list('', 1)).items.map(c => c.displayName)
+    expect(namen).toEqual(['Anfang', 'Ärger', 'Zimmer'])
+  })
+
+  it('Soft-Delete: verschwindet aus der Liste, bleibt aber im Store (wie deleted_at)', async () => {
+    const kunde = mk('Weg damit')
+    const api = createMockStore([kunde, mk('Bleibt')])
+    await api.remove(kunde.id)
+    expect((await api.list('', 1)).total).toBe(1)
+    expect(api._all().some(c => c.id === kunde.id)).toBe(true)
+  })
+
+  it('Update auf gelöschten Kunden schlägt fehl', async () => {
+    const kunde = mk('Geist')
+    const api = createMockStore([kunde])
+    await api.remove(kunde.id)
+    await expect(api.update(kunde.id, { ...kunde })).rejects.toThrow()
+  })
+
+  it('Create + list-Roundtrip', async () => {
+    const api = createMockStore([])
+    await api.create({ displayName: 'Neu GmbH', email: null, phone: null,
+      street: null, postalCode: '21073', city: 'Hamburg', emailConsent: false, notes: null })
+    const r = await api.list('neu', 1)
+    expect(r.items[0].displayName).toBe('Neu GmbH')
+  })
+})

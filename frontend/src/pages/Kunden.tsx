@@ -1,0 +1,197 @@
+// AP 3.1 Schritt 4: Kundenliste (Suche, Pagination) + Anlege-/Bearbeiten-Formular.
+// Bewusst MVP-schlicht (Plan-Stolperfalle: UI-Perfektionismus) — Modal, Tabelle, fertig.
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { customersApi } from '../api'
+import type { Customer, CustomerInput } from '../api/types'
+
+const PAGE_SIZE = 10
+
+const leer: CustomerInput = {
+  displayName: '', email: null, phone: null, street: null,
+  postalCode: null, city: null, emailConsent: false, notes: null,
+}
+
+export default function Kunden() {
+  const qc = useQueryClient()
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [editing, setEditing] = useState<Customer | 'neu' | null>(null)
+
+  const { data, isPending } = useQuery({
+    queryKey: ['customers', search, page],
+    queryFn: () => customersApi.list(search, page, PAGE_SIZE),
+  })
+
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['customers'] })
+  const create = useMutation({ mutationFn: customersApi.create, onSuccess: invalidate })
+  const update = useMutation({
+    mutationFn: (p: { id: string; input: CustomerInput }) => customersApi.update(p.id, p.input),
+    onSuccess: invalidate,
+  })
+  const remove = useMutation({ mutationFn: customersApi.remove, onSuccess: invalidate })
+
+  const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1
+  // Review-Befund: nach Löschen des letzten Eintrags einer Seite zeigte die
+  // Seitenzahl ins Leere — zurückklemmen statt leerer Liste.
+  if (data && page > totalPages) setPage(totalPages)
+
+  return (
+    <section>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold">Kunden</h1>
+        <button
+          onClick={() => setEditing('neu')}
+          className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink)"
+        >
+          Kunde anlegen
+        </button>
+      </div>
+
+      <input
+        value={search}
+        onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+        placeholder="Suchen: Name, Ort oder PLZ"
+        className="mt-4 w-full rounded border border-(--color-line) bg-(--color-surface-raised) px-3 py-2 text-sm md:max-w-sm"
+      />
+
+      <div className="mt-4 overflow-x-auto rounded-lg border border-(--color-line) bg-(--color-surface-raised)">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-(--color-line) text-left text-(--color-ink-muted)">
+              <th className="p-3 font-medium">Name</th>
+              <th className="p-3 font-medium">Ort</th>
+              <th className="hidden p-3 font-medium md:table-cell">E-Mail</th>
+              <th className="p-3" />
+            </tr>
+          </thead>
+          <tbody>
+            {isPending && (
+              <tr><td className="p-3 text-(--color-ink-muted)" colSpan={4}>Lädt …</td></tr>
+            )}
+            {data?.items.length === 0 && (
+              <tr><td className="p-3 text-(--color-ink-muted)" colSpan={4}>
+                Keine Kunden gefunden. Über „Kunde anlegen" oder den CSV-Import starten.
+              </td></tr>
+            )}
+            {data?.items.map((c) => (
+              <tr key={c.id} className="border-b border-(--color-line) last:border-0">
+                <td className="p-3 font-medium">
+                  <Link to={`/kunden/${c.id}`} className="hover:text-(--color-accent) hover:underline">
+                    {c.displayName}
+                  </Link>
+                </td>
+                <td className="p-3 text-(--color-ink-muted)">
+                  {[c.postalCode, c.city].filter(Boolean).join(' ')}
+                </td>
+                <td className="hidden p-3 text-(--color-ink-muted) md:table-cell">
+                  {c.email ?? '—'}
+                </td>
+                <td className="p-3 text-right whitespace-nowrap">
+                  <button onClick={() => setEditing(c)}
+                    className="text-(--color-accent) hover:underline">Bearbeiten</button>
+                  <button
+                    onClick={() => {
+                      if (window.confirm(`„${c.displayName}" wirklich löschen?`))
+                        remove.mutate(c.id)
+                    }}
+                    className="ml-3 text-(--color-overdue) hover:underline">Löschen</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-3 flex items-center justify-between text-sm text-(--color-ink-muted)">
+        <span>{data?.total ?? 0} Kunden</span>
+        <span className="flex items-center gap-2">
+          <button disabled={page <= 1} onClick={() => setPage(page - 1)}
+            className="rounded border border-(--color-line) px-2 py-1 disabled:opacity-40">Zurück</button>
+          Seite {page} / {totalPages}
+          <button disabled={page >= totalPages} onClick={() => setPage(page + 1)}
+            className="rounded border border-(--color-line) px-2 py-1 disabled:opacity-40">Weiter</button>
+        </span>
+      </div>
+
+      {editing !== null && (
+        <KundenFormular
+          initial={editing === 'neu' ? leer : editing}
+          titel={editing === 'neu' ? 'Kunde anlegen' : 'Kunde bearbeiten'}
+          busy={create.isPending || update.isPending}
+          onClose={() => setEditing(null)}
+          onSave={(input) => {
+            const done = { onSuccess: () => setEditing(null) }
+            if (editing === 'neu') create.mutate(input, done)
+            else update.mutate({ id: editing.id, input }, done)
+          }}
+        />
+      )}
+    </section>
+  )
+}
+
+function KundenFormular(props: {
+  initial: CustomerInput
+  titel: string
+  busy: boolean
+  onClose: () => void
+  onSave: (input: CustomerInput) => void
+}) {
+  const [form, setForm] = useState<CustomerInput>(props.initial)
+  const set = (patch: Partial<CustomerInput>) => setForm({ ...form, ...patch })
+  const str = (v: string) => (v.trim() === '' ? null : v)
+
+  const feld = 'w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm'
+  const label = 'mt-3 block text-sm text-(--color-ink-muted)'
+
+  return (
+    <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/40 p-4"
+         onClick={props.onClose}>
+      <div className="w-full max-w-md rounded-lg bg-(--color-surface-raised) p-5"
+           onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-semibold">{props.titel}</h2>
+
+        <label className={label}>Name *
+          <input className={feld} value={form.displayName} autoFocus
+            onChange={(e) => set({ displayName: e.target.value })} />
+        </label>
+        <div className="grid grid-cols-2 gap-3">
+          <label className={label}>PLZ
+            <input className={feld} value={form.postalCode ?? ''}
+              onChange={(e) => set({ postalCode: str(e.target.value) })} />
+          </label>
+          <label className={label}>Ort
+            <input className={feld} value={form.city ?? ''}
+              onChange={(e) => set({ city: str(e.target.value) })} />
+          </label>
+        </div>
+        <label className={label}>Straße
+          <input className={feld} value={form.street ?? ''}
+            onChange={(e) => set({ street: str(e.target.value) })} />
+        </label>
+        <label className={label}>E-Mail
+          <input className={feld} type="email" value={form.email ?? ''}
+            onChange={(e) => set({ email: str(e.target.value) })} />
+        </label>
+        <label className="mt-3 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={form.emailConsent}
+            onChange={(e) => set({ emailConsent: e.target.checked })} />
+          Einwilligung für E-Mail-Erinnerungen liegt vor
+        </label>
+
+        <div className="mt-5 flex justify-end gap-2">
+          <button onClick={props.onClose}
+            className="rounded border border-(--color-line) px-3 py-2 text-sm">Abbrechen</button>
+          <button
+            disabled={form.displayName.trim() === '' || props.busy}
+            onClick={() => props.onSave(form)}
+            className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
+            Speichern
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

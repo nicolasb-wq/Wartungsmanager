@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest'
+import { createMockProtocols, mockHash } from '../mockProtocols'
+import { computeImageTarget, computeProgress, parseMeasurementInput } from '../../lib/protokoll'
+
+const api = () => createMockProtocols(() => ({ assetLabel: 'Gastherme', customerName: 'Petersen' }))
+
+describe('Protokoll-Verträge (AP 7.2/7.3) — spiegeln Backend + DB-Trigger', () => {
+  it('Start ist idempotent per Client-UUID: Wiederholung liefert DASSELBE Protokoll', async () => {
+    const a = api()
+    const clientId = crypto.randomUUID()
+    const p1 = await a.start('task-1', clientId)
+    await a.patchItem(p1.id, p1.items[0].id, { result: 'ok' })
+    const p2 = await a.start('task-1', clientId)   // z. B. Netz-Retry nach Timeout
+    expect(p2.id).toBe(p1.id)
+    expect(p2.items[0].result).toBe('ok')          // kein frisches Duplikat!
+  })
+
+  it('patchItem ist idempotent: doppelter Autosave ändert nichts weiter', async () => {
+    const a = api()
+    const p = await a.start('t', crypto.randomUUID())
+    await a.patchItem(p.id, p.items[3].id, { result: 'ok', measuredValue: '9.2' })
+    const zweitesMal = await a.patchItem(p.id, p.items[3].id, { result: 'ok', measuredValue: '9.2' })
+    expect(zweitesMal.measuredValue).toBe('9.2')
+  })
+
+  it('complete ist LESEND idempotent: zweiter Aufruf gibt identischen Zustand, Hash stabil', async () => {
+    const a = api()
+    const p = await a.start('t', crypto.randomUUID())
+    const first = await a.complete(p.id, { signerName: 'M. P.', customerAbsent: false, signatureDataUrl: 'data:x' })
+    const second = await a.complete(p.id, { signerName: 'ANDERS', customerAbsent: true, signatureDataUrl: null })
+    expect(second.contentHash).toBe(first.contentHash)
+    expect(second.signerName).toBe('M. P.')   // zweiter Aufruf überschreibt NICHTS
+  })
+
+  it('Freeze: patchItem nach complete wirft "eingefroren" (wie DB-Trigger 008/009)', async () => {
+    const a = api()
+    const p = await a.start('t', crypto.randomUUID())
+    await a.complete(p.id, { signerName: null, customerAbsent: true, signatureDataUrl: null })
+    await expect(a.patchItem(p.id, p.items[0].id, { result: 'ok' }))
+      .rejects.toThrow(/eingefroren/)
+  })
+
+  it('Kunde nicht anwesend ⇒ Unterschriftsbild wird verworfen (wie im PDF-Renderer)', async () => {
+    const a = api()
+    const p = await a.start('t', crypto.randomUUID())
+    const done = await a.complete(p.id, { signerName: null, customerAbsent: true, signatureDataUrl: 'data:trotzdem' })
+    expect(done.signatureDataUrl).toBeNull()
+  })
+
+  it('Mangel am Prüfpunkt erzeugt beim Abschluss eine offene Verkaufschance (AP 7.4)', async () => {
+    const a = api()
+    const p = await a.start('t', crypto.randomUUID())
+    await a.patchItem(p.id, p.items[6].id, {
+      result: 'defect',
+      defect: { description: 'Vordruck zu niedrig', severity: 'high', repairRecommended: true, photoDataUrl: null },
+    })
+    await a.complete(p.id, { signerName: null, customerAbsent: true, signatureDataUrl: null })
+    const defects = await a.listDefects()
+    expect(defects).toHaveLength(1)
+    expect(defects[0]).toMatchObject({ status: 'open', repairRecommended: true, assetLabel: 'Gastherme' })
+    const quoted = await a.setDefectStatus(defects[0].id, 'quoted')
+    expect(quoted.status).toBe('quoted')
+  })
+
+  it('listDefects priorisiert wie Backend: Schweregrad, dann Reparatur (nicht nur Status)', async () => {
+    const a = api()
+    // Drei offene Mängel über drei Protokolle erzeugen, absichtlich in „falscher" Reihenfolge:
+    const mk = async (sev: 'low' | 'medium' | 'high', repair: boolean, desc: string) => {
+      const p = await a.start(crypto.randomUUID(), crypto.randomUUID())
+      await a.patchItem(p.id, p.items[6].id, {
+        result: 'defect',
+        defect: { description: desc, severity: sev, repairRecommended: repair, photoDataUrl: null },
+      })
+      await a.complete(p.id, { signerName: null, customerAbsent: true, signatureDataUrl: null })
+    }
+    await mk('low', false, 'A-niedrig')
+    await mk('high', false, 'B-hoch')
+    await mk('high', true, 'C-hoch-reparatur')
+
+    const reihenfolge = (await a.listDefects()).map((d) => d.description)
+    // hoch+Reparatur vor hoch vor niedrig — identisch zu DefectService (Backend)
+    expect(reihenfolge).toEqual(['C-hoch-reparatur', 'B-hoch', 'A-niedrig'])
+  })
+
+  it('listDefects: aktive Chancen (open/quoted) stehen vor erledigten (done/dismissed)', async () => {
+    const a = api()
+    const mk = async (sev: 'low' | 'high', desc: string) => {
+      const p = await a.start(crypto.randomUUID(), crypto.randomUUID())
+      await a.patchItem(p.id, p.items[6].id, {
+        result: 'defect',
+        defect: { description: desc, severity: sev, repairRecommended: false, photoDataUrl: null },
+      })
+      await a.complete(p.id, { signerName: null, customerAbsent: true, signatureDataUrl: null })
+      return (await a.listDefects()).find((d) => d.description === desc)!.id
+    }
+    const niedrigId = await mk('low', 'niedrig-offen')
+    await mk('high', 'hoch-offen')
+    // niedrigen auf 'done' setzen (raus aus aktiver Pipeline über quoted):
+    await a.setDefectStatus(niedrigId, 'dismissed')
+
+    const reihenfolge = (await a.listDefects()).map((d) => d.description)
+    expect(reihenfolge[0]).toBe('hoch-offen')          // aktiv, trotz später erzeugt
+    expect(reihenfolge[reihenfolge.length - 1]).toBe('niedrig-offen')  // dismissed ans Ende
+  })
+
+  it('mockHash ist inhaltsstabil und reihenfolge-unabhängig (Position zählt)', async () => {
+    const a = api()
+    const p = await a.start('t', crypto.randomUUID())
+    const h1 = mockHash(p.items)
+    const h2 = mockHash([...p.items].reverse())
+    expect(h1).toBe(h2)
+    expect(h1).toMatch(/^mock-/)   // ausdrücklich als Mock markiert, NICHT SHA-256
+  })
+})
+
+describe('Review-Befund: Resume-Flow (Heute → laufendes Protokoll fortsetzen)', () => {
+  it('findDraftByTask liefert das laufende Protokoll — Fortsetzen erzeugt KEIN Duplikat', async () => {
+    const a = api()
+    const p1 = await a.start('task-1', crypto.randomUUID())
+    await a.patchItem(p1.id, p1.items[0].id, { result: 'ok' })
+    // Techniker verlässt die Seite, kommt über "Heute" zurück:
+    const wieder = await a.findDraftByTask('task-1')
+    expect(wieder?.id).toBe(p1.id)
+    expect(wieder?.items[0].result).toBe('ok')
+  })
+
+  it('findDraftByTask ignoriert abgeschlossene Protokolle (Fehlversuch → Neuanlauf)', async () => {
+    const a = api()
+    const p = await a.start('task-2', crypto.randomUUID())
+    await a.complete(p.id, { signerName: null, customerAbsent: true, signatureDataUrl: null })
+    expect(await a.findDraftByTask('task-2')).toBeNull()
+  })
+})
+
+describe('Protokoll-Hilfslogik (AP 7.2)', () => {
+  it('Messwert-Eingabe: Komma und Punkt äquivalent, Mehrdeutiges abgelehnt (C#-Parität)', () => {
+    expect(parseMeasurementInput('1,8')).toBe('1.8')
+    expect(parseMeasurementInput('1.8')).toBe('1.8')
+    expect(parseMeasurementInput(' -0,5 ')).toBe('-0.5')
+    expect(parseMeasurementInput('1.234,5')).toBeNull()
+    expect(parseMeasurementInput('1,2,3')).toBeNull()
+    expect(parseMeasurementInput('abc')).toBeNull()
+    expect(parseMeasurementInput('')).toBeNull()
+  })
+
+  it('Fortschritt: note-Punkte zählen nicht in den Nenner', async () => {
+    const p = await api().start('t', crypto.randomUUID())   // 12 Punkte, davon 1 note
+    expect(computeProgress(p.items)).toEqual({ done: 0, total: 11 })
+    p.items[0].result = 'ok'
+    p.items[1].result = 'na'
+    expect(computeProgress(p.items)).toEqual({ done: 2, total: 11 })
+  })
+
+  it('Bildmaße: 4000×3000 → 1600×1200; kleine Bilder werden NIE hochskaliert', () => {
+    expect(computeImageTarget(4000, 3000)).toEqual({ width: 1600, height: 1200 })
+    expect(computeImageTarget(3000, 4000)).toEqual({ width: 1200, height: 1600 })
+    expect(computeImageTarget(800, 600)).toEqual({ width: 800, height: 600 })
+    expect(() => computeImageTarget(0, 100)).toThrow()
+  })
+})

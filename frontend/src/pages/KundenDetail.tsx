@@ -1,0 +1,408 @@
+// AP 3.1 Schritt 4 (Detailseite) + AP 3.2 (Objekte/Räume) + AP 3.3 (Anlagenkatalog).
+// Bewusst eine Seite statt Tabs-Overengineering fürs MVP — die Anlagenakte selbst
+// (Verlauf/Dokumente) bleibt laut Plan bis Phase 7/9 ein leeres Grundgerüst.
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { assetsApi, customersApi } from '../api'
+import type { Asset, AssetCategory, MaintenancePlan, Property } from '../api/types'
+
+export default function KundenDetail() {
+  const { id = '' } = useParams()
+  const { data: kunde, isPending } = useQuery({
+    queryKey: ['customer', id], queryFn: () => customersApi.get(id),
+  })
+  const { data: properties } = useQuery({
+    queryKey: ['properties', id], queryFn: () => assetsApi.propertiesByCustomer(id),
+  })
+  const qc = useQueryClient()
+  const [neuesObjekt, setNeuesObjekt] = useState(false)
+
+  const createProperty = useMutation({
+    mutationFn: (label: string) => assetsApi.createProperty({
+      customerId: id, label, street: null, postalCode: null, city: null, accessNotes: null,
+    }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['properties', id] }); setNeuesObjekt(false) },
+  })
+
+  if (isPending) return <p className="text-(--color-ink-muted)">Lädt …</p>
+  if (!kunde) return (
+    <section>
+      <p className="text-(--color-overdue)">Kunde nicht gefunden.</p>
+      <Link to="/kunden" className="text-(--color-accent) hover:underline">Zurück zur Liste</Link>
+    </section>
+  )
+
+  return (
+    <section>
+      <Link to="/kunden" className="text-sm text-(--color-ink-muted) hover:underline">← Kunden</Link>
+      <h1 className="mt-1 text-xl font-semibold">{kunde.displayName}</h1>
+      <p className="text-(--color-ink-muted)">
+        {[kunde.street, [kunde.postalCode, kunde.city].filter(Boolean).join(' ')]
+          .filter(Boolean).join(', ') || 'Keine Adresse hinterlegt'}
+        {kunde.email && <> · {kunde.email}</>}
+      </p>
+
+      <div className="mt-6 flex items-center justify-between">
+        <h2 className="text-lg font-semibold">Objekte</h2>
+        <button onClick={() => setNeuesObjekt(true)}
+          className="rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink)">
+          Objekt anlegen
+        </button>
+      </div>
+
+      {neuesObjekt && (
+        <NeuesObjektFormular
+          busy={createProperty.isPending}
+          onCancel={() => setNeuesObjekt(false)}
+          onSave={(label) => createProperty.mutate(label)}
+        />
+      )}
+
+      {properties?.length === 0 && !neuesObjekt && (
+        <p className="mt-3 text-(--color-ink-muted)">Noch keine Objekte hinterlegt.</p>
+      )}
+
+      <div className="mt-3 space-y-4">
+        {properties?.map((p) => <ObjektKarte key={p.id} property={p} />)}
+      </div>
+    </section>
+  )
+}
+
+function NeuesObjektFormular(props: {
+  busy: boolean; onCancel: () => void; onSave: (label: string) => void
+}) {
+  const [label, setLabel] = useState('')
+  return (
+    <div className="mt-3 flex gap-2 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-3">
+      <input autoFocus value={label} onChange={(e) => setLabel(e.target.value)}
+        placeholder="z. B. Hauptgebäude, Musterweg 1"
+        className="flex-1 rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm" />
+      <button disabled={label.trim() === '' || props.busy}
+        onClick={() => props.onSave(label.trim())}
+        className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
+        Speichern
+      </button>
+      <button onClick={props.onCancel}
+        className="rounded border border-(--color-line) px-3 py-2 text-sm">Abbrechen</button>
+    </div>
+  )
+}
+
+function ObjektKarte({ property }: { property: Property }) {
+  const qc = useQueryClient()
+  const { data: rooms } = useQuery({
+    queryKey: ['rooms', property.id], queryFn: () => assetsApi.roomsByProperty(property.id),
+  })
+  const { data: assets } = useQuery({
+    queryKey: ['assets', property.id], queryFn: () => assetsApi.assetsByProperty(property.id),
+  })
+  const { data: categories } = useQuery({
+    queryKey: ['categories'], queryFn: () => assetsApi.categories(),
+  })
+  const [neuerRaum, setNeuerRaum] = useState('')
+  const [neueAnlage, setNeueAnlage] = useState(false)
+  const [bearbeiten, setBearbeiten] = useState(false)
+
+  const updateProperty = useMutation({
+    mutationFn: (patch: Partial<Property>) => assetsApi.updateProperty(property.id, {
+      customerId: property.customerId, label: patch.label ?? property.label,
+      street: patch.street ?? property.street, postalCode: patch.postalCode ?? property.postalCode,
+      city: patch.city ?? property.city, accessNotes: patch.accessNotes ?? property.accessNotes,
+    }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['properties', property.customerId] }); setBearbeiten(false) },
+  })
+
+  const createRoom = useMutation({
+    mutationFn: (name: string) => assetsApi.createRoom(property.id, name),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['rooms', property.id] }); setNeuerRaum('') },
+  })
+
+  return (
+    <div className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="font-medium">{property.label}</h3>
+          {property.accessNotes && (
+            <p className="mt-0.5 text-sm text-(--color-warn)">⚑ {property.accessNotes}</p>
+          )}
+        </div>
+        <div className="flex shrink-0 gap-2">
+          <button onClick={() => setBearbeiten(!bearbeiten)}
+            className="text-xs text-(--color-ink-muted) hover:underline">Bearbeiten</button>
+          <button onClick={() => setNeueAnlage(true)}
+            className="rounded border border-(--color-accent) px-2 py-1 text-xs font-medium text-(--color-accent)">
+            + Anlage
+          </button>
+        </div>
+      </div>
+
+      {bearbeiten && (
+        <ObjektFormular property={property} busy={updateProperty.isPending}
+          onCancel={() => setBearbeiten(false)}
+          onSave={(patch) => updateProperty.mutate(patch)} />
+      )}
+
+      {/* Räume: optionale einfache Liste (AP 3.2) */}
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        {rooms?.map((r) => (
+          <span key={r.id} className="rounded-full border border-(--color-line) px-2 py-0.5 text-xs text-(--color-ink-muted)">
+            {r.name}
+          </span>
+        ))}
+        <input value={neuerRaum} onChange={(e) => setNeuerRaum(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && neuerRaum.trim() !== '') createRoom.mutate(neuerRaum)
+          }}
+          placeholder="+ Raum (Enter)"
+          className="w-28 rounded-full border border-dashed border-(--color-line) bg-transparent px-2 py-0.5 text-xs" />
+      </div>
+
+      {/* Anlagen */}
+      <div className="mt-3 divide-y divide-(--color-line)">
+        {assets?.length === 0 && (
+          <p className="py-2 text-sm text-(--color-ink-muted)">Noch keine Anlagen.</p>
+        )}
+        {assets?.map((a) => <AnlagenZeile key={a.id} asset={a} rooms={rooms ?? []} categories={categories ?? []} />)}
+      </div>
+
+      {neueAnlage && (
+        <AnlageFormular
+          propertyId={property.id}
+          rooms={rooms ?? []}
+          onClose={() => setNeueAnlage(false)}
+          onSaved={() => { qc.invalidateQueries({ queryKey: ['assets', property.id] }); setNeueAnlage(false) }}
+        />
+      )}
+    </div>
+  )
+}
+
+const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
+  'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
+
+function ObjektFormular(props: {
+  property: Property; busy: boolean
+  onCancel: () => void; onSave: (patch: Partial<Property>) => void
+}) {
+  const [label, setLabel] = useState(props.property.label)
+  const [street, setStreet] = useState(props.property.street ?? '')
+  const [postalCode, setPostalCode] = useState(props.property.postalCode ?? '')
+  const [city, setCity] = useState(props.property.city ?? '')
+  const [accessNotes, setAccessNotes] = useState(props.property.accessNotes ?? '')
+  const str = (v: string) => (v.trim() === '' ? null : v.trim())
+  const feld = 'w-full rounded border border-(--color-line) bg-(--color-surface) px-2 py-1.5 text-sm'
+
+  return (
+    <div className="mt-2 rounded border border-(--color-line) bg-(--color-surface) p-3">
+      <label className="block text-xs text-(--color-ink-muted)">Bezeichnung *
+        <input className={feld} value={label} onChange={(e) => setLabel(e.target.value)} />
+      </label>
+      <label className="mt-2 block text-xs text-(--color-ink-muted)">Straße
+        <input className={feld} value={street} onChange={(e) => setStreet(e.target.value)} />
+      </label>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <label className="block text-xs text-(--color-ink-muted)">PLZ
+          <input className={feld} value={postalCode} onChange={(e) => setPostalCode(e.target.value)} />
+        </label>
+        <label className="block text-xs text-(--color-ink-muted)">Ort
+          <input className={feld} value={city} onChange={(e) => setCity(e.target.value)} />
+        </label>
+      </div>
+      <label className="mt-2 block text-xs text-(--color-ink-muted)">Zugangshinweis (Schlüssel, Hund, Klingel …)
+        <input className={feld} value={accessNotes} onChange={(e) => setAccessNotes(e.target.value)} />
+      </label>
+      <div className="mt-3 flex justify-end gap-2">
+        <button onClick={props.onCancel} className="rounded border border-(--color-line) px-3 py-1.5 text-sm">Abbrechen</button>
+        <button disabled={label.trim() === '' || props.busy}
+          onClick={() => props.onSave({ label: label.trim(), street: str(street),
+            postalCode: str(postalCode), city: str(city), accessNotes: str(accessNotes) })}
+          className="rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
+          Speichern
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function AnlagenZeile({ asset, rooms, categories }: {
+  asset: Asset; rooms: { id: string; name: string }[]; categories: AssetCategory[]
+}) {
+  const qc = useQueryClient()
+  const raum = rooms.find((r) => r.id === asset.roomId)?.name
+  const [offen, setOffen] = useState(false)
+  const { data: plan } = useQuery({
+    queryKey: ['plan', asset.id], queryFn: () => assetsApi.planByAsset(asset.id),
+  })
+
+  return (
+    <div className="py-2 text-sm">
+      <div className="flex items-center justify-between">
+        <div>
+          <span className="font-medium">{asset.label}</span>
+          {(asset.manufacturer || asset.model) && (
+            <span className="text-(--color-ink-muted)"> · {[asset.manufacturer, asset.model].filter(Boolean).join(' ')}</span>
+          )}
+          {raum && <span className="text-(--color-ink-muted)"> · {raum}</span>}
+        </div>
+        <button onClick={() => setOffen(!offen)}
+          className="shrink-0 text-xs text-(--color-accent) hover:underline">
+          {plan ? `Wartung alle ${plan.intervalMonths} Mon.` : 'Wartungsplan +'}
+        </button>
+      </div>
+      {offen && (
+        <WartungsplanKarte asset={asset} plan={plan ?? null} categories={categories}
+          onSaved={() => { qc.invalidateQueries({ queryKey: ['plan', asset.id] }); setOffen(false) }} />
+      )}
+    </div>
+  )
+}
+
+function WartungsplanKarte(props: {
+  asset: Asset; plan: MaintenancePlan | null; categories: AssetCategory[]; onSaved: () => void
+}) {
+  const kategorie = props.categories.find((c) => c.id === props.asset.categoryId)
+  const [interval, setInterval] = useState(
+    props.plan?.intervalMonths ?? kategorie?.defaultIntervalMonths ?? 12)
+  const [monat, setMonat] = useState<number | null>(props.plan?.preferredMonth ?? null)
+  const qc = useQueryClient()
+
+  const save = useMutation({
+    mutationFn: () => assetsApi.savePlan({
+      assetId: props.asset.id, intervalMonths: interval, preferredMonth: monat,
+      isActive: true, lastCompletedOn: props.plan?.lastCompletedOn ?? null,
+    }),
+    onSuccess: props.onSaved,
+  })
+  const deactivate = useMutation({
+    mutationFn: () => assetsApi.deactivatePlan(props.asset.id),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['plan', props.asset.id] }); props.onSaved() },
+  })
+
+  const feld = 'rounded border border-(--color-line) bg-(--color-surface) px-2 py-1.5 text-sm'
+  return (
+    <div className="mt-2 rounded border border-(--color-line) bg-(--color-surface) p-3">
+      {kategorie && !props.plan && (
+        <p className="mb-2 text-xs text-(--color-ink-muted)">
+          Vorschlag aus Katalog „{kategorie.name}": {kategorie.defaultIntervalMonths} Monate
+        </p>
+      )}
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="text-xs text-(--color-ink-muted)">Intervall (Monate)
+          <input type="number" min={1} max={120} value={interval}
+            onChange={(e) => setInterval(Number(e.target.value))}
+            className={`${feld} block w-24`} />
+        </label>
+        <label className="text-xs text-(--color-ink-muted)">Bevorzugter Monat
+          <select value={monat ?? ''} onChange={(e) => setMonat(e.target.value ? Number(e.target.value) : null)}
+            className={`${feld} block`}>
+            <option value="">– egal –</option>
+            {MONATE.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
+          </select>
+        </label>
+        <button disabled={interval < 1 || interval > 120 || save.isPending}
+          onClick={() => save.mutate()}
+          className="rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
+          {props.plan ? 'Aktualisieren' : 'Plan aktivieren'}
+        </button>
+        {props.plan && (
+          <button onClick={() => deactivate.mutate()}
+            className="text-xs text-(--color-overdue) hover:underline">Deaktivieren</button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function AnlageFormular(props: {
+  propertyId: string
+  rooms: { id: string; name: string }[]
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const [suche, setSuche] = useState('')
+  const [gewaehlt, setGewaehlt] = useState<AssetCategory | null>(null)
+  const [label, setLabel] = useState('')
+  const [roomId, setRoomId] = useState('')
+  const [manufacturer, setManufacturer] = useState('')
+
+  const { data: treffer } = useQuery({
+    queryKey: ['categorySearch', suche],
+    queryFn: () => assetsApi.searchCategories(suche),
+    enabled: gewaehlt === null,
+  })
+  const create = useMutation({
+    mutationFn: () => assetsApi.createAsset({
+      propertyId: props.propertyId, roomId: roomId || null,
+      categoryId: gewaehlt?.id || null, label: label.trim(),
+      manufacturer: manufacturer.trim() || null, model: null, serialNumber: null, installedOn: null,
+    }),
+    onSuccess: props.onSaved,
+  })
+
+  const feld = 'w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm'
+
+  return (
+    <div className="mt-4 rounded-lg border border-(--color-accent) p-3">
+      <p className="text-sm font-medium">Anlage anlegen</p>
+
+      {gewaehlt === null ? (
+        <>
+          <input autoFocus value={suche} onChange={(e) => setSuche(e.target.value)}
+            placeholder='Anlagentyp suchen, z. B. "Gastherme" oder "waermepumpe"'
+            className={`${feld} mt-2`} />
+          <div className="mt-1 max-h-40 overflow-y-auto rounded border border-(--color-line)">
+            {treffer?.map((c) => (
+              <button key={c.id} onClick={() => { setGewaehlt(c); setLabel(c.name) }}
+                className="block w-full px-3 py-1.5 text-left text-sm hover:bg-(--color-surface)">
+                {c.name}
+                <span className="ml-2 text-(--color-ink-muted)">Standardintervall: {c.defaultIntervalMonths} Monate</span>
+              </button>
+            ))}
+            {treffer?.length === 0 && (
+              <p className="px-3 py-1.5 text-sm text-(--color-ink-muted)">Kein Katalogtyp gefunden.</p>
+            )}
+          </div>
+          <button onClick={() => setGewaehlt({ id: '', name: '', defaultIntervalMonths: 12, isSystem: false })}
+            className="mt-1 text-xs text-(--color-ink-muted) hover:underline">
+            Ohne Katalogtyp fortfahren
+          </button>
+          <button onClick={props.onClose} className="mt-2 block text-xs text-(--color-ink-muted) hover:underline">
+            Abbrechen
+          </button>
+        </>
+      ) : (
+        <>
+          {gewaehlt.id !== '' && (
+            <p className="mt-2 rounded bg-(--color-surface) px-3 py-2 text-sm">
+              Katalogtyp: <strong>{gewaehlt.name}</strong> · Standardintervall {gewaehlt.defaultIntervalMonths} Monate
+              <button onClick={() => setGewaehlt(null)} className="ml-2 text-(--color-accent) hover:underline">ändern</button>
+            </p>
+          )}
+          <label className="mt-2 block text-sm text-(--color-ink-muted)">Bezeichnung *
+            <input className={feld} value={label} onChange={(e) => setLabel(e.target.value)} />
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="mt-2 block text-sm text-(--color-ink-muted)">Hersteller
+              <input className={feld} value={manufacturer} onChange={(e) => setManufacturer(e.target.value)} />
+            </label>
+            <label className="mt-2 block text-sm text-(--color-ink-muted)">Raum
+              <select className={feld} value={roomId} onChange={(e) => setRoomId(e.target.value)}>
+                <option value="">– keiner –</option>
+                {props.rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="mt-3 flex justify-end gap-2">
+            <button onClick={props.onClose} className="rounded border border-(--color-line) px-3 py-2 text-sm">Abbrechen</button>
+            <button disabled={label.trim() === '' || create.isPending} onClick={() => create.mutate()}
+              className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
+              Speichern
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}

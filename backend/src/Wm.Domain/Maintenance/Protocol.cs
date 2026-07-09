@@ -1,0 +1,65 @@
+using Wm.Domain.Common;
+
+namespace Wm.Domain.Maintenance;
+
+/// <summary>
+/// Spiegelt db/migrations/008_protocols.sql. Id ist CLIENT-generiert (Idempotenz,
+/// AP 7.2). Nach Abschluss physisch eingefroren (Trigger, Migration 008/009) —
+/// der complete-Endpoint löst Idempotenz daher LESEND (siehe NEXT.md).
+/// </summary>
+public enum ProtocolStatus { Draft, Completed }
+public enum ProtocolItemResult { Ok, Defect, Na }
+public enum DefectSeverity { Low, Medium, High }
+public enum DefectStatus { Open, Quoted, Done, Dismissed }
+
+public class Protocol : ITenantEntity
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid TaskId { get; set; }
+    public ProtocolStatus Status { get; set; } = ProtocolStatus.Draft;
+    public string? ContentHash { get; set; }
+    public string? SignerName { get; set; }
+    public bool CustomerAbsent { get; set; }
+    public DateTimeOffset StartedAt { get; set; }
+    public DateTimeOffset? CompletedAt { get; set; }
+    public List<ProtocolItem> Items { get; set; } = [];
+}
+
+public class ProtocolItem : ITenantEntity
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid ProtocolId { get; set; }
+    public int Position { get; set; }
+    public required string Label { get; set; }
+    public ChecklistItemType ItemType { get; set; } = ChecklistItemType.Check;
+    public ProtocolItemResult? Result { get; set; }
+    public decimal? MeasuredValue { get; set; }
+    public string? Unit { get; set; }
+    public string? Note { get; set; }
+
+    /// <summary>Brücke zur Hash-Kanonisierung (AP 7.3) — eine Wahrheit, kein Mapping-Drift.</summary>
+    public ProtocolHash.ProtocolItemContent ToContent() => new(
+        Position, Label,
+        Result switch
+        {
+            ProtocolItemResult.Defect => ProtocolHash.ItemResult.Defect,
+            ProtocolItemResult.Na => ProtocolHash.ItemResult.NotApplicable,
+            _ => ProtocolHash.ItemResult.Ok,
+        },
+        MeasuredValue, Unit, Note);
+}
+
+public class Defect : ITenantEntity
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid ProtocolId { get; set; }
+    public Guid? ProtocolItemId { get; set; }
+    public required string Description { get; set; }
+    public DefectSeverity Severity { get; set; } = DefectSeverity.Medium;
+    public bool RepairRecommended { get; set; }
+    public DefectStatus Status { get; set; } = DefectStatus.Open;
+    public DateTimeOffset CreatedAt { get; set; }
+}

@@ -1,0 +1,34 @@
+using Wm.Domain.Common;
+
+namespace Wm.Domain.Maintenance;
+
+public class MaintenancePlan : ITenantEntity
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid AssetId { get; set; }
+    public int IntervalMonths { get; set; } = 12;
+    public int? PreferredMonth { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateOnly? LastCompletedOn { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Brücke zur puren Generierungslogik (AP 4.2).</summary>
+    public PlanSnapshot ToSnapshot() => new(
+        Id, IntervalMonths, PreferredMonth, IsActive, LastCompletedOn,
+        DateOnly.FromDateTime(CreatedAt.UtcDateTime));
+}
+
+public class MaintenanceTask : ITenantEntity
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid PlanId { get; set; }
+    public TaskStatus Status { get; set; } = TaskStatus.Due;
+    public DateOnly DueFrom { get; set; }
+    public DateOnly DueUntil { get; set; }
+    public Guid? AssignedUserId { get; set; }
+    public DateTimeOffset? ScheduledStart { get; set; }
+    public DateTimeOffset? ScheduledEnd { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
