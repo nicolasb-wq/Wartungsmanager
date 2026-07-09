@@ -53,12 +53,21 @@ ist fachliches Neuland — es ist Infrastruktur um einen fertigen Kern.
       ergänzt — alle Asset-Felder editierbar, partielles Update erhält Zuordnung.
       (Objekt-Edit existierte bereits; nur Anlagen-Edit fehlte.)
 - [x] **A3 API-Vertragsdokument**: `docs/api-contract.md` — jeder Endpoint aus
-      Service ODER Frontend-Typ abgeleitet, gegen Code verifiziert. 5 offene
-      B-Entscheidungen isoliert markiert (blockieren Phase B nicht).
+      Service ODER Frontend-Typ abgeleitet, gegen Code verifiziert. **Alle 5 vormals
+      offenen B-Entscheidungen jetzt ENTSCHIEDEN** (bulk-assign/schedule als zwei
+      Vorgänge; Refresh-Token HttpOnly-Cookie; DTO-Mapping handschriftlich;
+      Plan-PUT-Antwort; Defect-Aggregat additiv). Phase B = reine Umsetzung.
 - [x] **A4 Frontend-API-Schalter**: `src/api/http/{client,httpApis}.ts`,
       `VITE_API_MODE=real` schaltet Mock→HTTP. tsc + beide Builds grün.
       Real-Bundle kleiner (Mock wird tree-shaked). Integrationstest = Phase C.
       Befund gefixt: `erasableSyntaxOnly` verbot Parameter-Properties in ApiError.
+- [x] **CI-Workflow gehärtet** (`.github/workflows/ci.yml`): ECHTER Befund —
+      referenzierte `Wartungsmanager.sln` existiert nicht (Datei ist `.slnx`).
+      Korrigiert + expliziter `dotnet restore` vorangestellt (sonst scheitert der
+      EF-Build vor dem Paket-Download). Frontend-Job um `tsc --noEmit` und
+      `VITE_API_MODE=real`-Build erweitert. **Die CI ist damit das Sicherheitsnetz
+      für Phase B** — sie baut Wm.Api/Wm.Infrastructure mit NuGet-Zugang, den die
+      Sandbox nicht hat (heute erneut empirisch bestätigt: api.nuget.org → 403).
 
 ## Phase A — Restarbeiten OHNE NuGet — (Original-Checkliste, erledigt)
 - [ ] **A1 WeeklyDigestService**: Digest-Logik (fertig, getestet) als Application-

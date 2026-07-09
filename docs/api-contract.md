@@ -113,18 +113,38 @@ sich zu `{ plan, deleted, created }`, damit das Büro die Konsequenz sieht.
 | GET | `/tasks?status=&month=&postalCode=` | `TaskDto[]` | Repo (gefiltert) | 200 |
 | GET | `/technicians` | `TechnicianDto[]` | Repo | 200 |
 | POST | `/tasks/{id}/status` | `{target}` → `TaskDto` | `TaskStatusService.ChangeStatusAsync` | 200/404/409 |
+| POST | `/tasks/bulk-assign` | `{taskIds[], technicianId}` → `BulkOutcome[]` | (neuer schlanker Service, s. u.) | 200 |
 | POST | `/tasks/bulk-schedule` | `BulkScheduleRequest` → `BulkReport` | `BulkSchedulingService.ScheduleAsync` | 200 |
 
+**AUFGELÖST (war offener Punkt 1):** Es sind ZWEI fachlich verschiedene Vorgänge,
+nicht eine Doppelung — beide bleiben:
+
+- **`bulk-assign`** (grobe Büro-Disposition): weist mehreren Aufgaben nur einen
+  *Techniker* zu, OHNE Zeit-Slot. Setzt `due`/`postponed` → `scheduled` und
+  `technician_id`. Kein Konflikt-Check (kein Slot vorhanden). Das ist, was die
+  UI heute nutzt (`Aufgaben.tsx` → `bulkAssign(taskIds, technicianId)`).
+  **Phase-B-Konsequenz:** Der vorhandene `BulkSchedulingService` deckt das NICHT
+  ab (er verlangt Start/End). Für `bulk-assign` wird in B6 ein schlanker
+  `BulkAssignService` ergänzt: lädt Stati, prüft je Aufgabe
+  `TaskStateMachine.CanTransition(_, Scheduled)` bzw. die Reschedule-Ausnahme,
+  setzt Techniker + Status in EINER Transaktion, liefert Teilfehler-Report.
+  Semantik = heutiger Frontend-Mock `mockTasks.bulkAssign` (der ist die Referenz).
+- **`bulk-schedule`** (Feinplanung mit Kalender): setzt echte Slots
+  (`start`/`end` je Aufgabe), volle Konfliktprüfung inkl. Intra-Batch, Override-
+  Option. Nutzt den fertigen, getesteten `BulkSchedulingService`. Noch KEIN UI
+  dafür — kommt, wenn die Kalender-/Slot-Ansicht gebaut wird (Post-MVP).
+
 `BulkScheduleRequest`: `{ items: [{taskId, technicianId, start, end}],
-overrideConflicts? }`. `BulkReport`: `{ items: [{taskId, success, error?,
-conflicts: [{existingTaskId, overlapStart, overlapEnd}]}] }`.
-**Wichtig (Review-Fix):** Umterminierung einer bereits `scheduled`-Aufgabe ist
-erlaubt (Slot-Update). Teilfehler brechen den Batch NIE ab; Persistenz der
-Erfolge in EINER Transaktion. Das Frontend `bulkAssign(taskIds, technicianId)`
-ist eine vereinfachte Fassung → der HTTP-Client mappt sie auf `bulk-schedule`
-mit vom Büro gewähltem Slot ODER es entsteht ein schlankerer `bulk-assign`-
-Endpoint. **Offene Design-Frage B6:** `bulkAssign` (nur Techniker, kein Slot)
-vs. `bulk-schedule` (mit Slot) — Mock nutzt Ersteres. Klären, EIN Vertrag.
+overrideConflicts? }`. `BulkReport`/`BulkOutcome`: `{ items: [{taskId, success,
+error?, conflicts: [{existingTaskId, overlapStart, overlapEnd}]}] }`.
+**Review-Fix gilt für beide:** Umterminierung einer bereits `scheduled`-Aufgabe
+ist erlaubt (Slot-/Techniker-Update, kein Statusübergang). Teilfehler brechen
+den Batch NIE ab; Persistenz der Erfolge in EINER Transaktion.
+
+> Damit ist die Frontend↔Backend-Parität für `bulk-assign` in Phase B eindeutig:
+> der neue `BulkAssignService` muss `mockTasks.bulkAssign` 1:1 spiegeln (dieselbe
+> ASSIGNABLE-Menge {due, postponed, scheduled}, dieselbe Statusfolge, dieselben
+> deutschen Fehlertexte). Ein Vitest-Paritätstest existiert bereits im Mock.
 
 ---
 
@@ -200,11 +220,22 @@ Alle laufen im Org-Scope (Adapter iteriert Orgs, setzt RLS-GUC je Iteration).
 
 ---
 
-## Offene Punkte, die Phase B entscheiden muss
-1. **§5 bulk-assign vs. bulk-schedule** — ein Vertrag, Mock ggf. anpassen (Parität!).
-2. **§1 Refresh-Token-Transport** — Cookie vs. Body.
-3. **DTO-Mapping-Ort** — Mapster/AutoMapper vs. Handschrift (Empfehlung: Hand, wenige DTOs).
-4. **§4 PUT-Plan-Antwort** erweitert (`{plan, deleted, created}`) — Frontend-Typ nachziehen.
-5. Response-Aggregate (§7 Pipeline-Counts) — jetzt liefern oder später additiv.
+## Entschiedene Punkte für Phase B (waren offen, jetzt festgelegt)
+1. **§5 bulk-assign vs. bulk-schedule** — ✅ AUFGELÖST: zwei Vorgänge, beide
+   bleiben (siehe §5). `bulk-assign` = neuer schlanker Service (Mock ist Referenz),
+   `bulk-schedule` = vorhandener `BulkSchedulingService`.
+2. **§1 Refresh-Token-Transport** — ✅ ENTSCHIEDEN: Refresh-Token als **HttpOnly-
+   Secure-SameSite=Strict-Cookie**, Access-Token im Body/Memory (nicht localStorage).
+   Grund: XSS-Schutz fürs langlebige Token; das kurzlebige Access-Token im RAM ist
+   akzeptables Restrisiko. `setAuthToken()` im HTTP-Client ist dafür vorbereitet.
+3. **DTO-Mapping-Ort** — ✅ ENTSCHIEDEN: **Handschrift** (statische Mapper-Methoden
+   je DTO). Wenige DTOs, kein Reflection-Overhead, keine Mapster/AutoMapper-
+   Abhängigkeit. Konvention: `CustomerDto.From(Customer)` / `.ToEntity()`.
+4. **§4 PUT-Plan-Antwort** `{plan, deleted, created}` — ✅ Frontend-HTTP-Client
+   extrahiert bereits `.plan` (A4). Der Recalc-Hinweis (`deleted`/`created`) wird
+   später additiv in der UI angezeigt; Typ-Erweiterung dann, kein Blocker.
+5. **§7 Pipeline-Aggregat** (`highCount`/`repairRecommendedCount`) — ✅ ENTSCHIEDEN:
+   GET `/defects` liefert die flache Liste (Frontend-Erwartung). Aggregat additiv
+   später als `/defects/summary`, wenn ein Dashboard-Widget es braucht.
 
-Jeder Punkt ist lokal und blockiert den Rest nicht — Phase B kann starten.
+Alle Designfragen sind entschieden — Phase B ist reine Umsetzung gegen diesen Vertrag.

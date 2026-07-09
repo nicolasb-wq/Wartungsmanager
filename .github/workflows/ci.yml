@@ -2,6 +2,10 @@ name: CI
 on: [push, pull_request]
 
 jobs:
+  # Backend: baut UND testet die volle Solution INKL. Wm.Api/Wm.Infrastructure.
+  # Diese beiden brauchen NuGet (Npgsql.EFCore etc.) — in der Sandbox 403-geblockt,
+  # in GitHub-CI verfügbar. Damit ist die CI das Sicherheitsnetz für Phase B:
+  # sobald der EF-Adapter existiert, verifiziert dieser Job, dass alles kompiliert.
   backend:
     runs-on: ubuntu-latest
     steps:
@@ -9,9 +13,17 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet build backend/Wartungsmanager.sln
-      - run: dotnet test backend/Wartungsmanager.sln
+      # Expliziter Restore zuerst — sonst schlägt der Build bei den EF-Projekten
+      # fehl, bevor die Pakete da sind. (.slnx = neues XML-Solutionformat.)
+      - run: dotnet restore backend/Wartungsmanager.slnx
+      - run: dotnet build backend/Wartungsmanager.slnx --no-restore -c Release
+      # Der dependency-freie Testrunner (Wm.Tests) läuft als ausführbares Projekt,
+      # nicht über 'dotnet test' (kein xUnit-Adapter bis Phase B3). Sobald B3 die
+      # Tests nach xUnit portiert, wird das hier 'dotnet test'.
+      - run: dotnet run --project backend/tests/Wm.Tests -c Release
 
+  # SQL/RLS: unverändert wirksam — spielt Migrationen 001–009 ein und fährt die
+  # Isolations-, Dedup-, Checklisten- und Freeze-Tests als wm_app.
   rls-sql-tests:
     runs-on: ubuntu-latest
     services:
@@ -25,13 +37,16 @@ jobs:
           --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - name: RLS-Migrationen + Isolationstest
+      - name: Migrationen + SQL-Testsuite
         env:
           PGHOST: localhost
           PGUSER: postgres
           PGPASSWORD: ci
         run: bash db/tests/run_tests.sh
 
+  # Frontend: Typprüfung, Vitest (Mock), beide Build-Modi (Mock + Real).
+  # Der Real-Build-Schritt fängt HTTP-Schicht-Typfehler (A4), die 'npm test'
+  # gegen den Mock nicht sieht.
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -39,4 +54,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: cd frontend && npm ci && npm test && npm run build
+      - run: cd frontend && npm ci
+      - run: cd frontend && npx tsc --noEmit
+      - run: cd frontend && npm test
+      - run: cd frontend && npm run build
+      - run: cd frontend && VITE_API_MODE=real npm run build
