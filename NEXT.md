@@ -3,8 +3,9 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
-- ✅ **186** .NET-Tests · **5/5** SQL-Suiten (RLS T1–T7, Dedup, Checklisten, Freeze P1–P5, Race R1–R4) · **51** Vitest · Build grün (~322 KB / 97 KB gzip)
-- ✅ Review-Runde 2026-07-09, 3 Befunde gefunden & behoben (Details unten)
+- ✅ **191** .NET-Tests · **5/5** SQL-Suiten (RLS T1–T7, Dedup, Checklisten, Freeze P1–P5, Race R1–R4) · **51** Vitest · tsc sauber · beide Builds grün (Mock + Real)
+- ✅ **Phase A abgeschlossen** (A1–A4), siehe unten
+- ✅ Review-Runde 2026-07-09 davor: 3 Befunde behoben
 
 ## Review-Befunde 2026-07-09 (alle behoben + mutationsgetestet)
 1. **BulkScheduler (ECHT, live-Repro):** Umterminierung einer bereits terminierten
@@ -44,7 +45,22 @@ Was fehlt, ist ausschließlich die VERDRAHTUNG: EF-Adapter für die Ports, API-
 Endpoints, Auth, Frontend-Umstellung Mock→HTTP, Jobs, PDF, Deploy. Nichts davon
 ist fachliches Neuland — es ist Infrastruktur um einen fertigen Kern.
 
-## Phase A — Restarbeiten OHNE NuGet (in dieser Sandbox machbar)
+## Phase A — Restarbeiten OHNE NuGet (in dieser Sandbox machbar) ✅ ABGESCHLOSSEN 2026-07-09
+- [x] **A1 WeeklyDigestService**: gegen `IWeeklyDigestDataPort` + `IInternalMailSender`
+      verdrahtet. Entscheidung „leerer Digest wird dennoch gesendet" (beruhigende
+      Montags-Mail) zentral im Service, mutationsgetestet. 5 Orchestrierungs-Tests.
+- [x] **A2 Property/Asset-Edit-UI**: `AnlageBearbeitenFormular` in `AnlagenZeile`
+      ergänzt — alle Asset-Felder editierbar, partielles Update erhält Zuordnung.
+      (Objekt-Edit existierte bereits; nur Anlagen-Edit fehlte.)
+- [x] **A3 API-Vertragsdokument**: `docs/api-contract.md` — jeder Endpoint aus
+      Service ODER Frontend-Typ abgeleitet, gegen Code verifiziert. 5 offene
+      B-Entscheidungen isoliert markiert (blockieren Phase B nicht).
+- [x] **A4 Frontend-API-Schalter**: `src/api/http/{client,httpApis}.ts`,
+      `VITE_API_MODE=real` schaltet Mock→HTTP. tsc + beide Builds grün.
+      Real-Bundle kleiner (Mock wird tree-shaked). Integrationstest = Phase C.
+      Befund gefixt: `erasableSyntaxOnly` verbot Parameter-Properties in ApiError.
+
+## Phase A — Restarbeiten OHNE NuGet — (Original-Checkliste, erledigt)
 - [ ] **A1 WeeklyDigestService**: Digest-Logik (fertig, getestet) als Application-
       Service gegen Port verdrahten (Muster: ReminderPlanningService). ~1 Slice.
 - [ ] **A2 Property/Asset-Edit-UI**: dokumentierte Lücke schließen —
