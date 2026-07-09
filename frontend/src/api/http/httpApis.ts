@@ -1,0 +1,109 @@
+// A4: HTTP-Implementierungen der vier API-Interfaces, exakt gegen
+// docs/api-contract.md. Jede Methode entspricht einem Endpoint dort. Kommentare
+// verweisen auf den Vertragsabschnitt. Noch NICHT integrationsgetestet (Phase C).
+import { apiFetch, apiFetchOrNull } from './client'
+import type {
+  Asset, AssetCategory, AssetInput, AssetsApi,
+  BulkItemOutcome, Customer, CustomerInput, CustomersApi,
+  DefectRow, DefectStatus, MaintenancePlan, MaintenancePlanInput,
+  MaintenanceTask, Paged, Property, PropertyInput, Protocol, ProtocolItem,
+  ProtocolsApi, Room, TasksApi, Technician,
+} from '../types'
+
+// ---- §2 Kunden ----
+export function createHttpCustomers(): CustomersApi {
+  return {
+    list: (search, page, pageSize = 20) =>
+      apiFetch<Paged<Customer>>('/customers', { query: { search, page, pageSize } }),
+    get: (id) => apiFetchOrNull<Customer>(`/customers/${id}`),
+    create: (input: CustomerInput) =>
+      apiFetch<Customer>('/customers', { method: 'POST', body: input }),
+    update: (id, input: CustomerInput) =>
+      apiFetch<Customer>(`/customers/${id}`, { method: 'PUT', body: input }),
+    remove: (id) => apiFetch<void>(`/customers/${id}`, { method: 'DELETE' }),
+  }
+}
+
+// ---- §3/§4 Objekte, Räume, Anlagen, Pläne ----
+export function createHttpAssets(): AssetsApi {
+  return {
+    categories: () => apiFetch<AssetCategory[]>('/asset-categories'),
+    searchCategories: (query) =>
+      apiFetch<AssetCategory[]>('/asset-categories', { query: { search: query } }),
+
+    propertiesByCustomer: (customerId) =>
+      apiFetch<Property[]>(`/customers/${customerId}/properties`),
+    createProperty: (input: PropertyInput) =>
+      apiFetch<Property>(`/customers/${input.customerId}/properties`, { method: 'POST', body: input }),
+    updateProperty: (id, input: PropertyInput) =>
+      apiFetch<Property>(`/properties/${id}`, { method: 'PUT', body: input }),
+
+    roomsByProperty: (propertyId) => apiFetch<Room[]>(`/properties/${propertyId}/rooms`),
+    createRoom: (propertyId, name) =>
+      apiFetch<Room>(`/properties/${propertyId}/rooms`, { method: 'POST', body: { name } }),
+
+    assetsByProperty: (propertyId) => apiFetch<Asset[]>(`/properties/${propertyId}/assets`),
+    createAsset: (input: AssetInput) =>
+      apiFetch<Asset>(`/properties/${input.propertyId}/assets`, { method: 'POST', body: input }),
+    updateAsset: (id, input: AssetInput) =>
+      apiFetch<Asset>(`/assets/${id}`, { method: 'PUT', body: input }),
+
+    // §4 PlanOps
+    planByAsset: (assetId) =>
+      apiFetchOrNull<MaintenancePlan>(`/assets/${assetId}/plan`),
+    savePlan: (input: MaintenancePlanInput) =>
+      // Vertrag §4: PUT liefert {plan, deleted, created}; UI braucht nur den Plan.
+      apiFetch<{ plan: MaintenancePlan; deleted: number; created: number }>(
+        `/assets/${input.assetId}/plan`, { method: 'PUT', body: input },
+      ).then((r) => r.plan),
+    deactivatePlan: (assetId) =>
+      apiFetch<void>(`/assets/${assetId}/plan`, { method: 'DELETE' }),
+  }
+}
+
+// ---- §5 Aufgaben & Terminierung ----
+export function createHttpTasks(): TasksApi {
+  return {
+    list: () => apiFetch<MaintenanceTask[]>('/tasks'),
+    technicians: () => apiFetch<Technician[]>('/technicians'),
+    // Vertrag §5 offener Punkt: Mock nutzt bulkAssign (nur Techniker). Bis der
+    // eine Vertrag steht, mappt der Client auf einen schlanken bulk-assign-Endpoint,
+    // der serverseitig due/postponed→scheduled setzt (= BulkScheduler-Semantik).
+    bulkAssign: (taskIds, technicianId) =>
+      apiFetch<BulkItemOutcome[]>('/tasks/bulk-assign',
+        { method: 'POST', body: { taskIds, technicianId } }),
+  }
+}
+
+// ---- §6/§7 Protokolle & Verkaufschancen ----
+export function createHttpProtocols(): ProtocolsApi {
+  return {
+    start: (taskId, clientProtocolId) =>
+      apiFetch<Protocol>(`/tasks/${taskId}/protocol`,
+        { method: 'POST', body: { clientProtocolId }, idempotencyKey: clientProtocolId }),
+    get: (protocolId) => apiFetchOrNull<Protocol>(`/protocols/${protocolId}`),
+    findDraftByTask: (taskId) =>
+      apiFetchOrNull<Protocol>(`/tasks/${taskId}/protocol-draft`),
+    patchItem: (protocolId, itemId, patch) =>
+      apiFetch<ProtocolItem>(`/protocols/${protocolId}/items/${itemId}`,
+        { method: 'PATCH', body: patch }),
+    complete: (protocolId, abschluss) =>
+      // Vertrag §6: Body ist {signerName?, customerAbsent, completedOn}. Das
+      // Unterschriftsbild reist separat (Upload), der completedOn-Wert kommt vom
+      // Client (Techniker-Gerät). signatureDataUrl wird vor dem Complete via
+      // patch/Upload gesetzt; hier nur die Abschluss-Metadaten.
+      apiFetch<Protocol>(`/protocols/${protocolId}/complete`, {
+        method: 'POST',
+        body: {
+          signerName: abschluss.signerName,
+          customerAbsent: abschluss.customerAbsent,
+          completedOn: new Date().toISOString().slice(0, 10),
+        },
+      }),
+
+    listDefects: () => apiFetch<DefectRow[]>('/defects'),
+    setDefectStatus: (defectId, status: DefectStatus) =>
+      apiFetch<DefectRow>(`/defects/${defectId}/status`,
+        { method: 'POST', body: { target: status } }),
+  }
+}

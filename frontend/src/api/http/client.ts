@@ -1,0 +1,95 @@
+// A4: HTTP-Client-Kern für den Real-Modus (VITE_API_MODE=real).
+// Gegen docs/api-contract.md typisiert. Bewusst KEIN axios o.Ä. — fetch reicht,
+// hält das Bundle klein. Integrationsgetestet wird erst in Phase C gegen die
+// echte API; hier zählt: kompiliert, typkonform, Verträge korrekt abgebildet.
+
+const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api'
+
+/** RFC-7807-Fehler aus dem Backend, in eine Exception mit deutschem Text übersetzt. */
+export class ApiError extends Error {
+  status: number
+  detail?: string
+  constructor(status: number, message: string, detail?: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.detail = detail
+  }
+}
+
+let authToken: string | null = null
+/** Vom Auth-Flow (Phase B5/C) gesetzt; hier vorbereitet, damit Endpoints ihn tragen. */
+export function setAuthToken(token: string | null): void {
+  authToken = token
+}
+
+interface RequestOptions {
+  method?: string
+  body?: unknown
+  /** Für Protokoll-Start/Complete: Retry-Sicherheit (A3 §6). */
+  idempotencyKey?: string
+  /** Query-Parameter; undefined-Werte werden weggelassen. */
+  query?: Record<string, string | number | undefined>
+}
+
+function buildUrl(path: string, query?: RequestOptions['query']): string {
+  const url = `${BASE}${path}`
+  if (!query) return url
+  const params = new URLSearchParams()
+  for (const [k, v] of Object.entries(query))
+    if (v !== undefined && v !== '') params.set(k, String(v))
+  const qs = params.toString()
+  return qs ? `${url}?${qs}` : url
+}
+
+export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
+  if (authToken) headers['Authorization'] = `Bearer ${authToken}`
+  if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey
+
+  let res: Response
+  try {
+    res = await fetch(buildUrl(path, opts.query), {
+      method: opts.method ?? 'GET',
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    })
+  } catch (netErr) {
+    // Netzwerk-/CORS-Fehler: einheitlich als ApiError, damit die UI EINEN Typ kennt.
+    throw new ApiError(0, 'Netzwerkfehler – Server nicht erreichbar.',
+      netErr instanceof Error ? netErr.message : undefined)
+  }
+
+  if (res.status === 204) return undefined as T
+  if (res.status === 404) {
+    // Vertrag: 404 ist für get()-artige Endpoints ein legitimes „nicht vorhanden".
+    // Der Aufrufer entscheidet (manche mappen auf null) — hier als typisierter Fehler.
+    throw new ApiError(404, 'Nicht gefunden.')
+  }
+
+  if (!res.ok) {
+    let title = `Fehler ${res.status}`
+    let detail: string | undefined
+    try {
+      const problem = await res.json() as { title?: string; detail?: string }
+      title = problem.title ?? title
+      detail = problem.detail
+    } catch { /* kein problem+json — Standardtext behalten */ }
+    throw new ApiError(res.status, detail ?? title, detail)
+  }
+
+  // 200/201 mit Body
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
+}
+
+/** Variante, die 404 in null übersetzt (für get()/findDraft()-Verträge). */
+export async function apiFetchOrNull<T>(path: string, opts: RequestOptions = {}): Promise<T | null> {
+  try {
+    return await apiFetch<T>(path, opts)
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null
+    throw e
+  }
+}

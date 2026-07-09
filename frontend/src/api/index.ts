@@ -1,16 +1,40 @@
-// Umschaltpunkt Mock ⇄ echtes Backend. Solange die API noch nicht deployt ist,
-// läuft die UI gegen den Mock; der Wechsel ist EIN Einzeiler (VITE_API_MODE=real).
+// Umschaltpunkt Mock ⇄ echtes Backend (A4).
+//   VITE_API_MODE=real  → HTTP-Client gegen docs/api-contract.md
+//   sonst (default)     → In-Memory-Mock (Entwicklung/Tests/Demo)
+// Der Wechsel ist eine ENV-Variable; kein Code-Umbau. Die HTTP-Schicht ist
+// typkonform zu denselben Interfaces wie der Mock — Divergenzen fängt tsc.
 import { createMockStore } from './mockStore'
 import { createMockTasks } from './mockTasks'
 import { createMockAssets } from './mockAssets'
 import { createMockProtocols } from './mockProtocols'
-import type { CustomersApi } from './types'
+import {
+  createHttpCustomers, createHttpTasks, createHttpAssets, createHttpProtocols,
+} from './http/httpApis'
+import type { AssetsApi, CustomersApi, ProtocolsApi, TasksApi } from './types'
 
-export const customersApi: CustomersApi = createMockStore()
-export const tasksApi = createMockTasks()
-export const assetsApi = createMockAssets()
-export const protocolsApi = createMockProtocols(
-  (taskId) => tasksApi._info(taskId),
-  (taskId, status) => tasksApi._setStatus(taskId, status),
-)
-// Später: import.meta.env.VITE_API_MODE === 'real' ? createHttpApi() : createMockStore()
+const useReal = import.meta.env.VITE_API_MODE === 'real'
+
+let customersApi: CustomersApi
+let tasksApi: TasksApi
+let assetsApi: AssetsApi
+let protocolsApi: ProtocolsApi
+
+if (useReal) {
+  customersApi = createHttpCustomers()
+  tasksApi = createHttpTasks()
+  assetsApi = createHttpAssets()
+  protocolsApi = createHttpProtocols()
+} else {
+  customersApi = createMockStore()
+  const mockTasks = createMockTasks()
+  tasksApi = mockTasks
+  assetsApi = createMockAssets()
+  // Mock-only: Protokoll-Mock braucht Glue zum Task-Mock (Backend macht das
+  // transaktional server-seitig; im Real-Modus entfällt die Brücke komplett).
+  protocolsApi = createMockProtocols(
+    (taskId) => mockTasks._info(taskId),
+    (taskId, status) => mockTasks._setStatus(taskId, status),
+  )
+}
+
+export { customersApi, tasksApi, assetsApi, protocolsApi }
