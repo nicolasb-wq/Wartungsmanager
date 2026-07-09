@@ -41,6 +41,10 @@ public class WmDbContext(DbContextOptions<WmDbContext> options, ITenantContext t
     {
         base.OnModelCreating(modelBuilder);
 
+        // B2: snake_case-Namen, Singular-Tabellen, ADR-0005-Enum-String-Mapping.
+        // MUSS vor dem Query-Filter laufen (arbeitet auf denselben EntityTypes).
+        WmModelConfig.Apply(modelBuilder);
+
         // Global Query Filter automatisch für alle ITenantEntity registrieren:
         foreach (var entityType in modelBuilder.Model.GetEntityTypes())
         {

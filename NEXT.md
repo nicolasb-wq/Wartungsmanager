@@ -82,31 +82,43 @@ ist fachliches Neuland — es ist Infrastruktur um einen fertigen Kern.
       geschrieben (kompiliert & typgeprüft; Integrationstest erst Phase C).
 
 ## Phase B — EF-Adapter + API (BRAUCHT NuGet: lokale Maschine oder CI)
-Reihenfolge strikt, jede Nummer endet grün:
-- [ ] **B1 Restore + Pins**: `dotnet restore`; Npgsql.EFCore-, Hangfire-,
-      JWT-Versionen HIER notieren. ADR-0003 entscheiden (EFCore.NamingConventions).
-- [ ] **B2 WmDbContext scharf**: Entities existieren — snake_case-Mapping,
-      **ADR-0005 PFLICHT: alle Enums `.HasConversion<string>()`** (DB = text+CHECK).
-      Tenant-Interceptors in Program.cs einkommentieren.
+> **Verifikationsmodus (Weg B gewählt):** Der Code hier wird gegen die vorhandenen
+> Interfaces/Verträge geschrieben und ist NICHT lokal kompiliert (NuGet-403).
+> Die GitHub-CI (`.github/workflows/ci.yml`, Backend-Job) baut+restored die
+> EF-Projekte und ist die Verifikationsinstanz. **Nach jedem Push CI-Status prüfen.**
+> Was HIER testbar war, wurde getestet (z. B. `ToSnake` isoliert, 20 Fälle grün).
+
+Reihenfolge strikt, jede Nummer endet grün (in der CI):
+- [x] **B1 Restore + Pins**: `Wm.Infrastructure.csproj` — Npgsql.EFCore **10.0.2**,
+      Microsoft.EntityFrameworkCore.Design **10.0.4** (recherchiert 2026-07-09,
+      stabile Releases). Kein EFCore.NamingConventions (ADR-0003).
+- [x] **B2 WmDbContext scharf**: `WmModelConfig.Apply` — snake_case (getestet),
+      Singular-Tabellennamen, **ADR-0005: alle 8 Enums per HasConversion<string>**
+      mit exakten DB-Textwerten inkl. Sonderfälle (InProgress→in_progress, Na→na).
+      Strikte Rückkonvertierung (unbekannter DB-Wert wirft). `created_at` als
+      DB-generiert markiert. In OnModelCreating vor dem Tenant-Filter verdrahtet.
+      Tenant-Interceptors (transaktionslokales set_config) existierten bereits.
+      ADR-0003 geschrieben. **CI-Verifikation ausstehend** (kompiliert erst mit EF).
 - [ ] **B3 Integrationstest-Fundament (AP 1.3)**: xUnit + Testcontainers;
-      Wm.Tests-Fälle portieren (Assert-API ist kompatibel benannt). Erster
-      Integrationstest: RLS-Verhalten über EF (ergänzt die psql-Suite).
-- [ ] **B4 Port-Adapter**: je ein EF-Adapter pro Port-Interface
-      (IMaintenancePlanRepository, ITaskRepository, IReminderDataPort,
-      ISendDataPort, IProtocolPort, IDefectPort, IIcsFeedPort, IBulkSchedulingPort).
-      Vertragspunkte aus dem Archiv beachten: InsertTasks respektiert
+      Wm.Tests-Fälle portieren. **Erster Pflichttest: Enum-Roundtrip** jedes Werts
+      gegen echtes PostgreSQL (beweist ADR-0005-Mapping) + Schema-Abgleich
+      (findet EF alle Spalten?) + RLS-Verhalten über EF (ergänzt psql-Suite).
+- [ ] **B4 Port-Adapter**: je ein EF-Adapter pro Port-Interface. Vertragspunkte
+      aus `docs/api-contract.md` + Archiv beachten (InsertTasks respektiert
       ux_task_plan_duefrom_open; DeleteUnscheduledFuture nur status=due &
-      due_from > ref; GetFeedUser org-übergreifend, danach strikt user-scoped;
-      Ports führen KEINE organization_id (RLS macht das).
-- [ ] **B5 Auth (AP 2.1)**: Identity, JWT + Refresh-Rotation, Registrierung
-      legt Organization an, Login setzt Tenant-Kontext.
-- [ ] **B6 Endpoints**: Controller/Minimal-APIs exakt nach A3-Vertrag; DTOs,
-      nie Entities serialisieren; Pagination ab Tag 1; 409-Übersetzung für
-      InvalidTransition/InvalidDefectTransition/Freeze-Trigger.
-- [ ] **B7 Hangfire-Jobs**: nächtlich GenerateForPlan (alle aktiven Pläne),
-      ReminderPlanning → ReminderSend (Reihenfolge!), montags WeeklyDigest.
-- [ ] **B8 Mail-Versand**: SMTP-Adapter (dev: Mailpit aus docker-compose),
-      IEmailSender-Port implementieren. Testmodus-Default AN bleibt.
+      due_from > ref; GetFeedUser org-übergreifend, dann strikt user-scoped;
+      Soft-Delete im CustomerRepository per WHERE, NICHT als 2. QueryFilter).
+- [ ] **B5 Auth (AP 2.1)**: Identity, JWT + Refresh-Rotation (Refresh als
+      HttpOnly-Cookie, ADR im Vertrag §1), Registrierung legt Organization an.
+- [ ] **B6 Endpoints**: exakt nach `docs/api-contract.md`; DTOs handschriftlich
+      (`Dto.From(entity)`), nie Entities serialisieren; 409-Übersetzung; neuer
+      schlanker `BulkAssignService` (§5, spiegelt mockTasks.bulkAssign).
+- [ ] **B7 Hangfire-Jobs**: GenerateForPlan (alle aktiven Pläne), Reminder
+      Planning→Send (Reihenfolge!), montags WeeklyDigest — je im Org-Scope.
+- [ ] **B8 Mail-Versand**: SMTP-Adapter (dev: Mailpit), IEmailSender +
+      IInternalMailSender implementieren. Testmodus-Default AN.
+
+## Phase B — (Original-Notizen)
 
 ## Phase C — Durchstich & Härtung
 - [ ] **C1 Frontend auf HTTP**: `VITE_API=http`, alle Seiten gegen echte API;

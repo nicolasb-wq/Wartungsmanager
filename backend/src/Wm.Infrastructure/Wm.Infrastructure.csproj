@@ -5,11 +5,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <!-- HINWEIS: Restore benötigt NuGet-Zugang (in der Build-Sandbox nicht verfügbar).
-         Versionen beim ersten Restore prüfen/pinnen und in NEXT.md notieren. -->
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.*" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.*">
+    <!-- B1: Versionen gepinnt (recherchiert 2026-07-09, stabile Releases).
+         Npgsql.EFCore 10.0.2 zieht Microsoft.EntityFrameworkCore >= 10.0.4.
+         Kein EFCore.NamingConventions — snake_case wird explizit konfiguriert
+         (ADR-0003: explizite Konfiguration gewählt, robuster gegen Sonderfälle). -->
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.2" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.4">
       <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
   </ItemGroup>
   <ItemGroup>

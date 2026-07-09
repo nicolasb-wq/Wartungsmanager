@@ -1,0 +1,190 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Wm.Domain.Assets;
+using Wm.Domain.Crm;
+using Wm.Domain.Identity;
+using Wm.Domain.Maintenance;
+using Wm.Domain.Messaging;
+
+namespace Wm.Infrastructure.Persistence;
+
+/// <summary>
+/// B2 — Zentrale Modell-Konfiguration: bringt die C#-Entities mit dem
+/// SQL-First-Schema (db/migrations) in Deckung. Drei Aufgaben:
+///  1. snake_case für ALLE Tabellen- und Spaltennamen (die Migrationen sind die
+///     Wahrheit; EF-Default wäre PascalCase → würde nicht finden).
+///  2. Tabellennamen im SINGULAR (organization, app_user, …) — die Migrationen
+///     nutzen Singular, EF würde standardmäßig pluralisieren.
+///  3. ADR-0005-PFLICHT: JEDES Enum als .HasConversion&lt;string&gt;() mit den
+///     exakten DB-CHECK-Textwerten. EF-Default (int) würde die text+CHECK-Spalten
+///     brechen. Sonderfälle (InProgress→in_progress, Na→na) über explizite Maps.
+///
+/// Bewusst KEINE EFCore.NamingConventions-Abhängigkeit (ADR-0003): die
+/// snake_case-Ableitung ist wenige Zeilen und wir haben Singular-Sonderfälle,
+/// die eine Pauschal-Konvention ohnehin überschreiben müsste.
+///
+/// ⚠️ CI-VERIFIKATION AUSSTEHEND: Dieses Mapping kompiliert erst mit NuGet-EF.
+/// Der Roundtrip-Test jedes Enum-Werts gegen echtes PostgreSQL kommt in B3
+/// (Testcontainers) — DORT wird bewiesen, dass die Textwerte den CHECKs genügen.
+/// </summary>
+internal static class WmModelConfig
+{
+    /// <summary>Manuelle Tabellennamen (Singular) — decken die Migrationen 1:1 ab.</summary>
+    private static readonly Dictionary<Type, string> TableNames = new()
+    {
+        [typeof(Organization)] = "organization",
+        [typeof(AppUser)] = "app_user",
+        [typeof(Customer)] = "customer",
+        [typeof(Property)] = "property",
+        [typeof(Room)] = "room",
+        [typeof(AssetCategory)] = "asset_category",
+        [typeof(Asset)] = "asset",
+        [typeof(MaintenancePlan)] = "maintenance_plan",
+        [typeof(MaintenanceTask)] = "maintenance_task",
+        [typeof(Notification)] = "notification",
+        [typeof(ChecklistTemplate)] = "checklist_template",
+        [typeof(ChecklistItemTemplate)] = "checklist_item_template",
+        [typeof(Protocol)] = "protocol",
+        [typeof(ProtocolItem)] = "protocol_item",
+        [typeof(Defect)] = "defect",
+    };
+
+    public static void Apply(ModelBuilder b)
+    {
+        // (1)+(2) Tabellen- und Spaltennamen
+        foreach (var entity in b.Model.GetEntityTypes())
+        {
+            var clr = entity.ClrType;
+            entity.SetTableName(TableNames.TryGetValue(clr, out var t) ? t : ToSnake(clr.Name));
+
+            foreach (var prop in entity.GetProperties())
+                prop.SetColumnName(ToSnake(prop.Name));
+        }
+
+        // (3) ADR-0005: Enum-String-Konverter je Property. Reihenfolge egal, da
+        // jede Konfiguration die betroffene Property gezielt adressiert.
+        MapEnum(b, (MaintenanceTask e) => e.Status, TaskStatusMap);
+        MapEnum(b, (Notification e) => e.Status, NotificationStatusMap);
+        MapEnum(b, (Protocol e) => e.Status, ProtocolStatusMap);
+        MapEnum(b, (ProtocolItem e) => e.ItemType, ChecklistItemTypeMap);
+        MapEnumNullable(b, (ProtocolItem e) => e.Result, ProtocolItemResultMap);
+        MapEnum(b, (ChecklistItemTemplate e) => e.ItemType, ChecklistItemTypeMap);
+        MapEnum(b, (Defect e) => e.Severity, DefectSeverityMap);
+        MapEnum(b, (Defect e) => e.Status, DefectStatusMap);
+        MapEnum(b, (AppUser e) => e.Role, UserRoleMap);
+
+        // Soft-Delete-Filter auf Customer (RLS schützt Tenant, DeletedAt schützt vor
+        // Anzeige gelöschter Datensätze — kombiniert mit dem Tenant-Filter in WmDbContext).
+        // Hinweis: Der Tenant-QueryFilter wird in WmDbContext gesetzt; hier NICHT
+        // überschreiben (nur EIN HasQueryFilter je Entity möglich in EF < 10-multifilter).
+        // Deshalb wird Soft-Delete im Customer-Repository-Adapter per WHERE ergänzt,
+        // NICHT als zweiter QueryFilter (Doku: siehe CustomerRepository).
+
+        // DB-generierte Werte respektieren: created_at & Defaults setzt die DB.
+        // EF soll sie nach INSERT zurücklesen, nicht selbst schreiben.
+        foreach (var entity in b.Model.GetEntityTypes())
+        {
+            var createdAt = entity.FindProperty("CreatedAt");
+            if (createdAt is not null)
+                createdAt.ValueGenerated = ValueGenerated.OnAdd;   // DB-Default now()
+        }
+    }
+
+    // ---- Enum-Maps: C# → DB-Text (exakt aus ADR-0005 / CHECK-Constraints) ----
+    private static readonly Dictionary<TaskStatus, string> TaskStatusMap = new()
+    {
+        [TaskStatus.Due] = "due", [TaskStatus.Scheduled] = "scheduled",
+        [TaskStatus.Confirmed] = "confirmed", [TaskStatus.InProgress] = "in_progress",
+        [TaskStatus.Completed] = "completed", [TaskStatus.Postponed] = "postponed",
+        [TaskStatus.Failed] = "failed", [TaskStatus.Cancelled] = "cancelled",
+    };
+    private static readonly Dictionary<NotificationStatus, string> NotificationStatusMap = new()
+    {
+        [NotificationStatus.Queued] = "queued", [NotificationStatus.Sending] = "sending",
+        [NotificationStatus.Sent] = "sent", [NotificationStatus.Delivered] = "delivered",
+        [NotificationStatus.Bounced] = "bounced", [NotificationStatus.Failed] = "failed",
+        [NotificationStatus.Blocked] = "blocked",
+    };
+    private static readonly Dictionary<ProtocolStatus, string> ProtocolStatusMap = new()
+    {
+        [ProtocolStatus.Draft] = "draft", [ProtocolStatus.Completed] = "completed",
+    };
+    private static readonly Dictionary<ProtocolItemResult, string> ProtocolItemResultMap = new()
+    {
+        [ProtocolItemResult.Ok] = "ok", [ProtocolItemResult.Defect] = "defect",
+        [ProtocolItemResult.Na] = "na",
+    };
+    private static readonly Dictionary<DefectSeverity, string> DefectSeverityMap = new()
+    {
+        [DefectSeverity.Low] = "low", [DefectSeverity.Medium] = "medium",
+        [DefectSeverity.High] = "high",
+    };
+    private static readonly Dictionary<DefectStatus, string> DefectStatusMap = new()
+    {
+        [DefectStatus.Open] = "open", [DefectStatus.Quoted] = "quoted",
+        [DefectStatus.Done] = "done", [DefectStatus.Dismissed] = "dismissed",
+    };
+    private static readonly Dictionary<ChecklistItemType, string> ChecklistItemTypeMap = new()
+    {
+        [ChecklistItemType.Check] = "check", [ChecklistItemType.Measurement] = "measurement",
+        [ChecklistItemType.Note] = "note",
+    };
+    private static readonly Dictionary<UserRole, string> UserRoleMap = new()
+    {
+        [UserRole.Admin] = "admin", [UserRole.Office] = "office",
+        [UserRole.Technician] = "technician",
+    };
+
+    // ---- Helfer ----
+
+    /// <summary>
+    /// Baut einen bidirektionalen ValueConverter aus einer C#→DB-Map. Die
+    /// Rückrichtung ist strikt: unbekannter DB-Wert wirft (Datenkonsistenz-Signal),
+    /// statt still auf den Default zu fallen.
+    /// </summary>
+    private static ValueConverter<TEnum, string> MapConverter<TEnum>(Dictionary<TEnum, string> map)
+        where TEnum : struct, Enum
+    {
+        var reverse = map.ToDictionary(kv => kv.Value, kv => kv.Key);
+        return new ValueConverter<TEnum, string>(
+            v => map[v],
+            s => reverse.TryGetValue(s, out var e)
+                ? e
+                : throw new InvalidOperationException(
+                    $"Unbekannter DB-Wert '{s}' für Enum {typeof(TEnum).Name} — Schema/Code driften auseinander."));
+    }
+
+    private static void MapEnum<TEntity, TEnum>(
+        ModelBuilder b,
+        System.Linq.Expressions.Expression<Func<TEntity, TEnum>> selector,
+        Dictionary<TEnum, string> map)
+        where TEntity : class where TEnum : struct, Enum
+        => b.Entity<TEntity>().Property(selector).HasConversion(MapConverter(map));
+
+    private static void MapEnumNullable<TEntity, TEnum>(
+        ModelBuilder b,
+        System.Linq.Expressions.Expression<Func<TEntity, TEnum?>> selector,
+        Dictionary<TEnum, string> map)
+        where TEntity : class where TEnum : struct, Enum
+    {
+        // Nullable-Enum: EF wendet den Non-Null-Converter auf vorhandene Werte an,
+        // null bleibt NULL (DB result-Spalte ist nullable).
+        var conv = MapConverter(map);
+        b.Entity<TEntity>().Property(selector).HasConversion(
+            new ValueConverter<TEnum?, string?>(
+                v => v.HasValue ? (string?)conv.ConvertToProvider(v.Value) : null,
+                s => s != null ? (TEnum?)conv.ConvertFromProvider(s) : null));
+    }
+
+    /// <summary>PascalCase/camelCase → snake_case. "AssetCategoryId" → "asset_category_id".</summary>
+    internal static string ToSnake(string name)
+    {
+        // Einschübe zwischen Klein→Groß und Groß-Folge→Groß+Klein (Akronyme).
+        var s = Regex.Replace(name, "([a-z0-9])([A-Z])", "$1_$2");
+        s = Regex.Replace(s, "([A-Z]+)([A-Z][a-z])", "$1_$2");
+        return s.ToLowerInvariant();
+    }
+}
