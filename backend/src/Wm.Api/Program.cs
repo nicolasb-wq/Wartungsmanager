@@ -11,6 +11,7 @@ using Wm.Api.Assets;
 using Wm.Api.Auth;
 using Wm.Api.Common;
 using Wm.Api.Crm;
+using Wm.Api.Protocols;
 using Wm.Api.Tasks;
 using Wm.Infrastructure;
 using Wm.Infrastructure.Auth;
@@ -85,6 +86,7 @@ app.MapCustomerEndpoints();
 app.MapAssetEndpoints();
 app.MapPlanEndpoints();
 app.MapTaskEndpoints();
+app.MapProtocolEndpoints();
 
 app.Run();
 

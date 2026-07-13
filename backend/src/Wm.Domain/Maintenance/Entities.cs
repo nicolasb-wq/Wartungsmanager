@@ -11,6 +11,8 @@ public class MaintenancePlan : ITenantEntity
     public int? PreferredMonth { get; set; }
     public bool IsActive { get; set; } = true;
     public DateOnly? LastCompletedOn { get; set; }
+    /// <summary>Optionale Vorlagen-Überschreibung (Migration 006); sonst Katalog-Default.</summary>
+    public Guid? ChecklistTemplateId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 
     /// <summary>Brücke zur puren Generierungslogik (AP 4.2).</summary>

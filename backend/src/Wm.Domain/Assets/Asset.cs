@@ -9,6 +9,8 @@ public class AssetCategory
     public Guid? OrganizationId { get; set; }
     public required string Name { get; set; }
     public int DefaultIntervalMonths { get; set; } = 12;
+    /// <summary>Standard-Checkliste dieser Kategorie (Migration 006) — Basis beim Protokollstart.</summary>
+    public Guid? DefaultChecklistTemplateId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
 

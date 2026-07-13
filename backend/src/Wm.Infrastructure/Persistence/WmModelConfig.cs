@@ -75,6 +75,7 @@ internal static class WmModelConfig
         MapEnum(b, (Protocol e) => e.Status, ProtocolStatusMap);
         MapEnum(b, (ProtocolItem e) => e.ItemType, ChecklistItemTypeMap);
         MapEnumNullable(b, (ProtocolItem e) => e.Result, ProtocolItemResultMap);
+        MapEnumNullable(b, (ProtocolItem e) => e.DefectSeverity, DefectSeverityMap);   // Migration 012
         MapEnum(b, (ChecklistItemTemplate e) => e.ItemType, ChecklistItemTypeMap);
         MapEnum(b, (Defect e) => e.Severity, DefectSeverityMap);
         MapEnum(b, (Defect e) => e.Status, DefectStatusMap);

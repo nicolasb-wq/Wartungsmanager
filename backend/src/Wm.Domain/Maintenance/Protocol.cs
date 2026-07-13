@@ -39,6 +39,13 @@ public class ProtocolItem : ITenantEntity
     public string? Unit { get; set; }
     public string? Note { get; set; }
 
+    // B6 §6 (Migration 012): Mangel-Entwurf am Prüfpunkt. Wird bei complete zu
+    // einer defect-Zeile materialisiert. (Property DefectSeverity teilt den Namen
+    // mit dem Enum-Typ — in C# eindeutig aus dem Kontext.)
+    public string? DefectDescription { get; set; }
+    public DefectSeverity? DefectSeverity { get; set; }
+    public bool DefectRepairRecommended { get; set; }
+
     /// <summary>Brücke zur Hash-Kanonisierung (AP 7.3) — eine Wahrheit, kein Mapping-Drift.</summary>
     public ProtocolHash.ProtocolItemContent ToContent() => new(
         Position, Label,

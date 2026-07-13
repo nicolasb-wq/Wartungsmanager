@@ -69,5 +69,24 @@ public sealed class ProtocolEfAdapter(WmDbContext ctx) : IProtocolPort
             if (planTouched == 0)
                 throw new InvalidOperationException(
                     $"Plan {planId} zum Protokoll {protocolId} nicht gefunden — Transaktion wird zurückgerollt.");
+
+            // B6 §6: Mangel-Entwürfe der Prüfpunkte (Migration 012) zu echten
+            // Verkaufschancen materialisieren (Parität Mock: complete erzeugt Defects).
+            // defect ist eine eigene Tabelle ⇒ kein Freeze-Trigger; SELECT auf das
+            // bereits eingefrorene protocol_item ist erlaubt. OrganizationId setzt
+            // der SaveChanges-Interceptor.
+            var drafts = await ctx.ProtocolItems.AsNoTracking()
+                .Where(i => i.ProtocolId == protocolId && i.DefectDescription != null)
+                .Select(i => new { i.Id, i.DefectDescription, i.DefectSeverity, i.DefectRepairRecommended })
+                .ToListAsync(ct);
+            foreach (var d in drafts)
+                ctx.Defects.Add(new Defect
+                {
+                    Id = Guid.NewGuid(), ProtocolId = protocolId, ProtocolItemId = d.Id,
+                    Description = d.DefectDescription!, Severity = d.DefectSeverity ?? DefectSeverity.Medium,
+                    RepairRecommended = d.DefectRepairRecommended, Status = DefectStatus.Open,
+                });
+            if (drafts.Count > 0)
+                await ctx.SaveChangesAsync(ct);
         }, ct);
 }
