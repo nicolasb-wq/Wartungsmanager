@@ -13,7 +13,35 @@
   24 Adapter-Integrationstests, 2 Mutationen getötet (Details unten)
 - ✅ **B5 abgeschlossen**: Auth komplett (Migration 011, AuthService, JWT,
   Endpoints, Rate-Limit), 8 Integrationstests + SQL-Suite A1–A4 + HTTP-Smoke
+- ✅ **B6 abgeschlossen**: ALLE Endpoints des Vertrags (§2–§9) + Migration 012.
+  Aktueller Ist-Stand: **195** .NET · **101** Integration (HTTP+EF) · **6/6**
+  SQL-Suiten · **51** Vitest · tsc sauber
 - ✅ **Phase A abgeschlossen** (A1–A4), siehe unten
+
+## Session 2026-07-13 (Fortsetzung) — B6 Endpoints (Vertrag §2–§9)
+In 5 vertikalen Slices (je committed, je HTTP-integrationsgetestet über
+WebApplicationFactory gegen die echte Fixture-DB):
+- **B6a Fundament + CRM**: DomainExceptionHandler (RFC-7807: Transition→409,
+  Freeze P0001→409, Unique 23505→409, *NotFound→404, Incomplete/Validierung→422),
+  Paged/PageParams, Validator (ADR-0004: von Hand statt FluentValidation),
+  SearchNormalization. CustomerRepository (Soft-Delete per WHERE, Consent-
+  Zeitstempel). WmApiFactory-Testinfra (echter Register-Flow → Bearer + orgId).
+- **B6b Assets/Plan**: Property/Room/Asset-CRUD (FK-Parent→404), Katalog-Suche
+  (ä→a ≡ Mock — BEFUND: Mock-Kommentar verspricht „ae", Code liefert nur „a"),
+  Plan PUT→Recalc {plan,deleted,created}, DELETE→Regel-6, generate.
+- **B6c Tasks**: neuer BulkAssignService (Domäne, 1:1 mockTasks.bulkAssign,
+  4 Paritätstests), TaskQueryRepository, global SnakeCaseLower-Enums
+  ('in_progress'), Status/BulkAssign/BulkSchedule. BEFUND: EF übersetzt Sort/
+  Filter nur über ANONYME Zwischentypen, nicht über benannte records.
+- **B6d Protokolle** (Kern-E2E): Migration 012 (Item-Mangel-Entwurf), Start
+  idempotent per Client-UUID + Template-Instanziierung (Plan-Override ?? Katalog-
+  Default), PatchItem echt-partiell (Freeze→409), complete lesend-idempotent +
+  Defect-Materialisierung. BEFUND: complete liefert das Protocol (httpApis-
+  Referenz), nicht den Vertrag-Text {hash,wasAlreadyComplete}.
+- **B6e Defects/Feed/CSV**: DefectService-Pipeline + Anzeige-Join, /me/feed-url
+  (Ausgeben/Rotieren) + anonymer /feed/{token}.ics (außerhalb Auth, MapInbound
+  Claims=false für sub), CSV-Export (BOM+Streaming) + Import (multipart, Dedup).
+- Mutationsproben je Slice getötet (Soft-Delete-Filter, Defect-Materialisierung).
 
 ## Session 2026-07-13 (Fortsetzung) — B5 Auth
 Umsetzung exakt nach Vertrag §1 + Entscheidung 2; alle Entwurfsentscheidungen
@@ -229,9 +257,10 @@ Reihenfolge strikt, jede Nummer endet grün (in der CI):
       Cookie), Registrierung legt Organization + Admin atomar an, Diebstahl-
       Erkennung, Rate-Limit, TenantClaimMiddleware. ADR-0007. 8 Integrations-
       tests + SQL A1–A4 + HTTP-Smoke gegen laufende API. Sessionblock oben.
-- [ ] **B6 Endpoints**: exakt nach `docs/api-contract.md`; DTOs handschriftlich
-      (`Dto.From(entity)`), nie Entities serialisieren; 409-Übersetzung; neuer
-      schlanker `BulkAssignService` (§5, spiegelt mockTasks.bulkAssign).
+- [x] **B6 Endpoints** ✅ 2026-07-13: ALLE Endpoints §2–§9 in 5 Slices, DTOs
+      handschriftlich, zentraler RFC-7807-Handler, BulkAssignService (§5).
+      101 HTTP-Integrationstests über WebApplicationFactory. ADR-0004 geschrieben.
+      Details im Sessionblock oben. NÄCHSTES: B7 (Hangfire-Jobs) + B8 (Mail).
 - [ ] **B7 Hangfire-Jobs**: GenerateForPlan (alle aktiven Pläne), Reminder
       Planning→Send (Reihenfolge!), montags WeeklyDigest — je im Org-Scope.
 - [ ] **B8 Mail-Versand**: SMTP-Adapter (dev: Mailpit), IEmailSender +

@@ -11,8 +11,11 @@ using Wm.Api.Assets;
 using Wm.Api.Auth;
 using Wm.Api.Common;
 using Wm.Api.Crm;
+using Wm.Api.Defects;
+using Wm.Api.Feed;
 using Wm.Api.Protocols;
 using Wm.Api.Tasks;
+using Wm.Domain.Maintenance.Application;
 using Wm.Infrastructure;
 using Wm.Infrastructure.Auth;
 
@@ -47,6 +50,9 @@ builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
+        // Claims 1:1 lassen (kein sub→nameidentifier-Mapping) — die Middleware
+        // liest "org", die Feed-Endpoints "sub" direkt aus dem Token.
+        options.MapInboundClaims = false;
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidIssuer = authOptions.Issuer,
@@ -57,6 +63,19 @@ builder.Services
         };
     });
 builder.Services.AddAuthorization();
+
+// --- ICS-Feed (§8): HMAC-Secret + Service mit Secret verdrahten ---
+var feedSecretRaw = builder.Configuration["Feed:Secret"];
+if (string.IsNullOrEmpty(feedSecretRaw))
+{
+    if (!builder.Environment.IsDevelopment())
+        throw new InvalidOperationException("Feed:Secret ist Pflicht außerhalb von Development (ENV: Feed__Secret).");
+    feedSecretRaw = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48));
+}
+var feedSecret = System.Text.Encoding.UTF8.GetBytes(feedSecretRaw);
+builder.Services.AddSingleton(new FeedOptions { Secret = feedSecret });
+builder.Services.AddScoped(sp => new IcsFeedService(
+    sp.GetRequiredService<IIcsFeedPort>(), feedSecret));
 
 // --- Rate-Limit gegen Brute-Force auf /auth (Vertrag §1: Pflicht) ---
 builder.Services.AddRateLimiter(limiter =>
@@ -87,6 +106,9 @@ app.MapAssetEndpoints();
 app.MapPlanEndpoints();
 app.MapTaskEndpoints();
 app.MapProtocolEndpoints();
+app.MapDefectEndpoints();
+app.MapFeedEndpoints();
+app.MapCsvEndpoints();
 
 app.Run();
 

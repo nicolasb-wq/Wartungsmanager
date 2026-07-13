@@ -47,6 +47,12 @@ public sealed class CustomerRepository(WmDbContext ctx)
         => ctx.InTxAsync(() => ctx.Customers.AsNoTracking()
             .SingleOrDefaultAsync(c => c.Id == id && c.DeletedAt == null, ct), ct);
 
+    /// <summary>Alle nicht-gelöschten Kunden für den CSV-Export (§9). Materialisiert
+    /// in eine Liste — die CSV-Zeilen werden dann lazy gerendert.</summary>
+    public Task<IReadOnlyList<Customer>> AllForExportAsync(CancellationToken ct = default)
+        => ctx.InTxAsync<IReadOnlyList<Customer>>(async () => await ctx.Customers.AsNoTracking()
+            .Where(c => c.DeletedAt == null).OrderBy(c => c.DisplayName).ToListAsync(ct), ct);
+
     public Task<Customer> CreateAsync(Customer entity, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
