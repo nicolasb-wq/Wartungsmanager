@@ -22,6 +22,33 @@ jobs:
       # Tests nach xUnit portiert, wird das hier 'dotnet test'.
       - run: dotnet run --project backend/tests/Wm.Tests -c Release
 
+  # B3: Integrationstests gegen echtes PostgreSQL 16 — Enum-Roundtrip (ADR-0005),
+  # Schema-Abgleich (EF ⊆ Migrationen), RLS durch den EF-Stack. Die Fixture
+  # provisioniert die DB selbst (DROP+CREATE+Migrationen), braucht nur den Service.
+  integration-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore backend/Wartungsmanager.slnx
+      - name: EF-Integrationstests (Enum-Roundtrip, Schema, RLS)
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: ci
+        run: dotnet test backend/tests/Wm.IntegrationTests -c Release --no-restore
+
   # SQL/RLS: unverändert wirksam — spielt Migrationen 001–009 ein und fährt die
   # Isolations-, Dedup-, Checklisten- und Freeze-Tests als wm_app.
   rls-sql-tests:

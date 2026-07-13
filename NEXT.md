@@ -1,11 +1,52 @@
-# NEXT.md — Roadmap bis zur arbeitsfähigen Software (Stand: 2026-07-09)
+# NEXT.md — Roadmap bis zur arbeitsfähigen Software (Stand: 2026-07-13)
 
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
-- ✅ **191** .NET-Tests · **5/5** SQL-Suiten (RLS T1–T7, Dedup, Checklisten, Freeze P1–P5, Race R1–R4) · **51** Vitest · tsc sauber · beide Builds grün (Mock + Real)
+- ✅ **191** .NET-Tests · **43** EF-Integrationstests (NEU, B3) · **5/5** SQL-Suiten
+  (RLS T1–T7, Dedup, Checklisten, Freeze P1–P5, Race R1–R4) · **51** Vitest ·
+  tsc sauber · beide Builds grün (Mock + Real)
+- ✅ **B1/B2 VERIFIZIERT**: Wm.Infrastructure + Wm.Api kompilieren erstmals
+  (NuGet verfügbar!), `dotnet build` sauber ohne Warnungen
+- ✅ **B3 abgeschlossen**: Enum-Roundtrip (alle 8 Enums, jeder Wert, inkl. NULL),
+  Schema-Abgleich, RLS über EF — gegen echtes PostgreSQL 16, lokal + CI
 - ✅ **Phase A abgeschlossen** (A1–A4), siehe unten
-- ✅ Review-Runde 2026-07-09 davor: 3 Befunde behoben
+
+## Session 2026-07-13 — B1/B2-Verifikation + B3 (erste Session MIT NuGet)
+**Kompilierbefunde B2** (KEINER war die vorab markierte Risikostelle):
+1. `TenantTransactionInterceptor`: EF-10-Signatur ist
+   `TransactionStartedAsync(DbConnection, TransactionEndEventData, DbTransaction
+   result, CT) → ValueTask<DbTransaction>`. Zusätzlich Sync-Pfad
+   (`TransactionStarted`) überschrieben — `BeginTransaction()` ohne Async lief
+   sonst am `set_config` vorbei (fail-closed bliebe, aber sync-Zugriffe tot).
+2. Fehlendes `using Wm.Domain.Messaging` (Notification) in WmDbContext.
+3. `TaskStatus`-Kollision mit System.Threading.Tasks → using-Alias.
+4. Die VORHERGESAGTE Schwachstelle traf zu, nur anders: ValueConverter-Lambdas
+   sind Expression Trees — `out var`/`throw` verboten (CS8198/CS8188). Strikte
+   Lookups nach `ToDb`/`FromDb`-Methoden ausgelagert. `MapEnumNullable` radikal
+   vereinfacht: EF reicht NULL am Converter vorbei, Non-Null-Converter direkt
+   auf die nullable Property (durch `ProtocolItemResult_Null_Roundtrip` bewiesen).
+
+**B3-Befund (ECHT, nur durch Integrationstest auffindbar):** Die Domäne hat
+bewusst keine Navigations zu Organization/Plan/Task ⇒ EF kannte den FK-Graphen
+nicht und sortierte Inserts in EINEM SaveChanges falsch (asset VOR organization,
+23503). Fix: alle FK-Beziehungen der Migrationen explizit in `WmModelConfig`
+(`ApplyForeignKeys`), DeleteBehavior spiegelt DB (Restrict; Ausnahme
+protocol_item = Cascade wie 008). Hätte sonst jeden B4-Adapter getroffen.
+
+**Mutationsanalyse B3:** (a) Map-Wert `in_progress`→`inprogress` verfälscht ⇒
+Roundtrip rot (23514 CHECK). (b) `set_config` im Interceptor deaktiviert ⇒
+alle 7 RLS-Tests rot (Seed scheitert fail-closed). Beide zurückgedreht, grün.
+
+**Abweichung von der B3-Planung (Begründung):** KEIN Testcontainers — in dieser
+Umgebung läuft kein Docker-Daemon. Stattdessen verbindet sich die Fixture per
+PGHOST/PGUSER/PGPASSWORD (Defaults localhost/postgres/postgres) und
+provisioniert die DB selbst: DROP+CREATE+alle Migrationen je Testlauf. Gleiches
+Muster wie run_tests.sh, gleicher CI-Service (postgres:16, eigener Job
+`integration-tests`). DB-Name MUSS `wartungsmanager` sein (002 grantet CONNECT
+hart auf den Namen) ⇒ SQL-Suite und Integrationstests nie parallel starten.
+Die Wm.Tests-Portierung nach xUnit (Original-B3-Notiz) wurde NICHT gemacht —
+der eigene Runner funktioniert; Portierung wäre Fleiß ohne Erkenntnisgewinn.
 
 ## Review-Befunde 2026-07-09 (alle behoben + mutationsgetestet)
 1. **BulkScheduler (ECHT, live-Repro):** Umterminierung einer bereits terminierten
@@ -98,11 +139,22 @@ Reihenfolge strikt, jede Nummer endet grün (in der CI):
       Strikte Rückkonvertierung (unbekannter DB-Wert wirft). `created_at` als
       DB-generiert markiert. In OnModelCreating vor dem Tenant-Filter verdrahtet.
       Tenant-Interceptors (transaktionslokales set_config) existierten bereits.
-      ADR-0003 geschrieben. **CI-Verifikation ausstehend** (kompiliert erst mit EF).
-- [ ] **B3 Integrationstest-Fundament (AP 1.3)**: xUnit + Testcontainers;
-      Wm.Tests-Fälle portieren. **Erster Pflichttest: Enum-Roundtrip** jedes Werts
-      gegen echtes PostgreSQL (beweist ADR-0005-Mapping) + Schema-Abgleich
-      (findet EF alle Spalten?) + RLS-Verhalten über EF (ergänzt psql-Suite).
+      ADR-0003 geschrieben. ✅ **VERIFIZIERT 2026-07-13**: kompiliert + 43
+      Integrationstests grün (inkl. FK-Nachrüstung `ApplyForeignKeys`, s. o.).
+- [x] **B3 Integrationstest-Fundament (AP 1.3)** ✅ 2026-07-13:
+      `backend/tests/Wm.IntegrationTests` (xUnit, echtes PG statt Testcontainers,
+      s. Abweichungs-Notiz oben). Pflichttest 1: Enum-Roundtrip JEDES Werts aller
+      8 Enums via EF (CHECK validiert physisch) + Roh-Text-Gegenlese (Doppel-
+      buchführung) + NULL-Fall. Pflichttest 2: Schema-Abgleich EF ⊆ DB inkl.
+      Nullability-Falle (EF nullable vs. DB NOT NULL ohne Default) + Gegenprobe
+      15 Entities. Pflichttest 3: RLS über EF — Org-Isolation (Liste + Id-Query),
+      IgnoreQueryFilters hält stand (Defense in Depth), fail-closed EF-seitig
+      (RequiredOrganizationId wirft) UND DB-seitig (PostgresException ohne
+      set_config), Auto-OrganizationId per Interceptor, Einschleusen fremder
+      Org scheitert an WITH CHECK (42501), Cross-Org-UPDATE ändert 0 Zeilen.
+      **WICHTIGES BETRIEBSMUSTER für B4+: explizite Transaktion um JEDE Unit of
+      Work** — erst BeginTransaction feuert den set_config-Interceptor; ein
+      SELECT/SaveChanges ohne Transaktion scheitert als wm_app IMMER (fail-closed).
 - [ ] **B4 Port-Adapter**: je ein EF-Adapter pro Port-Interface. Vertragspunkte
       aus `docs/api-contract.md` + Archiv beachten (InsertTasks respektiert
       ux_task_plan_duefrom_open; DeleteUnscheduledFuture nur status=due &
@@ -157,7 +209,9 @@ mechanische Adapter-Arbeit gegen dokumentierte Verträge, kein Neu-Design.
 ## Festgehaltene Versionen (AP-0.1-Regel)
 - .NET SDK 10.0.109 · PostgreSQL 16.14 · Node 22 · React 19.2.7 · Vite 8.1.x ·
   Tailwind 4.3.x · react-router-dom + @tanstack/react-query
-- NuGet-Pins: OFFEN — bei B1 eintragen!
+- NuGet-Pins (B1, verifiziert 2026-07-13): Npgsql.EntityFrameworkCore.PostgreSQL
+  10.0.2 · Microsoft.EntityFrameworkCore.Design 10.0.4 · Tests: xunit 2.9.3 ·
+  xunit.runner.visualstudio 3.1.5 · Microsoft.NET.Test.Sdk 18.7.0
 
 ## Offene Entscheidungen
 - ADR-0003 snake_case-Strategie (bei B2) · ADR-0004 Validierungslib (bei B6)
@@ -169,3 +223,14 @@ mechanische Adapter-Arbeit gegen dokumentierte Verträge, kein Neu-Design.
   Tests seeden feste UUIDs und sind gegen eine benutzte DB NICHT idempotent
   (heutiger Stolperer beim Review, kein Code-Fehler)
 - Alle psql-Schritte mit `timeout 30` wrappen
+
+## Betriebswissen Remote-Umgebung (Claude Code Cloud, ab 2026-07-13)
+- **NuGet funktioniert** (api.nuget.org via Proxy erreichbar) — Phase-B-Blocker weg
+- .NET SDK NICHT vorinstalliert: `packages.microsoft.com` ist im Proxy freigeschaltet
+  → `apt-get install dotnet-sdk-10.0` (liefert exakt 10.0.109); dot.net-Skript 403
+- Kein Docker-Daemon (CLI ja, Socket nein) → kein Testcontainers, keine compose-DB;
+  lokales PG 16 nutzen (`pg_ctlcluster 16 main start`, postgres-PW auf 'postgres'
+  gesetzt für TCP)
+- Integrationstests: `cd backend && dotnet test tests/Wm.IntegrationTests`
+- Projekt lebt als Unterverzeichnis `wartungsmanager/` im Repo `nicolasb-wq/remotion`
+  (Subtree-Merge, Historie erhalten), Branch `claude/wartungsmanager-saas-7mh38a`

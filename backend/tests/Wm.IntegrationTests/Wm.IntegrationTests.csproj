@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- B3: Integrationstests gegen ECHTES PostgreSQL 16.
+         Kein Testcontainers (Docker-Daemon in Sandbox/CI-Job nicht garantiert) —
+         stattdessen verbindet sich die Fixture per PGHOST/PGUSER/PGPASSWORD
+         (Defaults: localhost/postgres/postgres) und provisioniert sich die
+         Datenbank selbst: DROP+CREATE+Migrationen je Testlauf. Gleiches Muster
+         wie db/tests/run_tests.sh, gleicher CI-Service (postgres:16). -->
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.7.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Wm.Infrastructure\Wm.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

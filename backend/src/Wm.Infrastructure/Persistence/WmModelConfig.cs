@@ -94,7 +94,66 @@ internal static class WmModelConfig
             if (createdAt is not null)
                 createdAt.ValueGenerated = ValueGenerated.OnAdd;   // DB-Default now()
         }
+
+        // (4) FK-Beziehungen OHNE Navigation explizit deklarieren.
+        // B3-Befund (Integrationstest, 23503): Die Domäne verzichtet bewusst auf
+        // Navigations zu Organization & Co. — ohne deklarierte FKs kennt EF den
+        // Abhängigkeitsgraphen nicht und sortiert Inserts innerhalb EINES
+        // SaveChanges falsch (asset vor organization). DeleteBehavior spiegelt
+        // die Migrationen: überall NO ACTION/Restrict, einzige Ausnahme
+        // protocol_item (ON DELETE CASCADE in 008).
+        ApplyForeignKeys(b);
     }
+
+    private static void ApplyForeignKeys(ModelBuilder b)
+    {
+        // organization_id → organization(id): alle Mandanten-Tabellen.
+        // (Pflicht-Orgs als ITenantEntity; AssetCategory/Checklist* haben
+        // nullable Org für System-Katalog/-Vorlagen.)
+        Org<AppUser>(b); Org<Customer>(b); Org<Property>(b); Org<Room>(b);
+        Org<Asset>(b); Org<MaintenancePlan>(b); Org<MaintenanceTask>(b);
+        Org<Notification>(b); Org<Protocol>(b); Org<ProtocolItem>(b); Org<Defect>(b);
+        Org<AssetCategory>(b); Org<ChecklistTemplate>(b); Org<ChecklistItemTemplate>(b);
+
+        b.Entity<Asset>().HasOne<Property>().WithMany()
+            .HasForeignKey(a => a.PropertyId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Asset>().HasOne<Room>().WithMany()
+            .HasForeignKey(a => a.RoomId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Asset>().HasOne<AssetCategory>().WithMany()
+            .HasForeignKey(a => a.AssetCategoryId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<MaintenancePlan>().HasOne<Asset>().WithMany()
+            .HasForeignKey(p => p.AssetId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<MaintenanceTask>().HasOne<MaintenancePlan>().WithMany()
+            .HasForeignKey(t => t.PlanId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<MaintenanceTask>().HasOne<AppUser>().WithMany()
+            .HasForeignKey(t => t.AssignedUserId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Notification>().HasOne<MaintenanceTask>().WithMany()
+            .HasForeignKey(n => n.RelatedTaskId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Notification>().HasOne<Customer>().WithMany()
+            .HasForeignKey(n => n.RecipientCustomerId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Protocol>().HasOne<MaintenanceTask>().WithMany()
+            .HasForeignKey(p => p.TaskId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Defect>().HasOne<Protocol>().WithMany()
+            .HasForeignKey(d => d.ProtocolId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Defect>().HasOne<ProtocolItem>().WithMany()
+            .HasForeignKey(d => d.ProtocolItemId).OnDelete(DeleteBehavior.Restrict);
+
+        // Navigations-basierte Beziehungen: FK per Konvention korrekt, aber das
+        // Löschverhalten muss die DB spiegeln (EF-Default für required wäre Cascade).
+        b.Entity<Customer>().HasMany(c => c.Properties).WithOne()
+            .HasForeignKey(p => p.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Property>().HasMany(p => p.Rooms).WithOne()
+            .HasForeignKey(r => r.PropertyId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<ChecklistTemplate>().HasMany(t => t.Items).WithOne()
+            .HasForeignKey(i => i.TemplateId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Protocol>().HasMany(p => p.Items).WithOne()
+            .HasForeignKey(i => i.ProtocolId).OnDelete(DeleteBehavior.Cascade);   // 008: ON DELETE CASCADE
+    }
+
+    /// <summary>FK organization_id → organization(id), ohne Navigation (bewusst).</summary>
+    private static void Org<TEntity>(ModelBuilder b) where TEntity : class
+        => b.Entity<TEntity>().HasOne<Organization>().WithMany()
+            .HasForeignKey("OrganizationId").OnDelete(DeleteBehavior.Restrict);
 
     // ---- Enum-Maps: C# → DB-Text (exakt aus ADR-0005 / CHECK-Constraints) ----
     private static readonly Dictionary<TaskStatus, string> TaskStatusMap = new()
