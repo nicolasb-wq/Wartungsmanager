@@ -232,5 +232,14 @@ mechanische Adapter-Arbeit gegen dokumentierte Verträge, kein Neu-Design.
   lokales PG 16 nutzen (`pg_ctlcluster 16 main start`, postgres-PW auf 'postgres'
   gesetzt für TCP)
 - Integrationstests: `cd backend && dotnet test tests/Wm.IntegrationTests`
-- Projekt lebt als Unterverzeichnis `wartungsmanager/` im Repo `nicolasb-wq/remotion`
-  (Subtree-Merge, Historie erhalten), Branch `claude/wartungsmanager-saas-7mh38a`
+
+## Übergabe-Workflow (Entscheidung Nico, 2026-07-13): KEIN GitHub
+- Das Projekt wird NICHT zu GitHub gepusht. Quelle der Wahrheit ist dieses
+  eingebettete Git-Repo (`wartungsmanager/.git`) mit vollständiger Historie.
+- Session-Ende-Ritual: NEXT.md aktualisieren → committen → `wartungsmanager/`
+  INKLUSIVE `.git/` als Zip packen (ohne bin/obj/node_modules/dist) und an
+  Nico senden. Session-Start: Zip entpacken, `git log` lesen, weiterarbeiten.
+- `.github/workflows/ci.yml` bleibt im Projekt gepflegt — sie ist die
+  Blaupause für jede künftige CI (läuft nur, wenn das Repo doch mal irgendwo
+  gehostet wird); die Verifikation passiert bis dahin LOKAL in der Session
+  (alle vier Testebenen, siehe Ist-Stand).
