@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using Wm.Api.Auth;
+using Wm.Api.Common;
+using Wm.Api.Crm;
 using Wm.Infrastructure;
 using Wm.Infrastructure.Auth;
 
@@ -16,6 +18,10 @@ var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("App")
     ?? throw new InvalidOperationException("ConnectionStrings:App fehlt.");
 builder.Services.AddWmInfrastructure(connectionString);
+
+// --- RFC-7807 Fehlerformat + zentrales Domänen-Exception-Mapping (Vertrag) ---
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 
 // --- Auth ---
 var authOptions = builder.Configuration.GetSection("Auth").Get<AuthOptions>() ?? new AuthOptions();
@@ -59,6 +65,7 @@ builder.Services.AddRateLimiter(limiter =>
 
 var app = builder.Build();
 
+app.UseExceptionHandler();   // ganz vorn: übersetzt Domänen-Exceptions in RFC-7807
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<TenantClaimMiddleware>();   // org-Claim → RLS-Kontext, NACH der Token-Validierung
@@ -66,6 +73,7 @@ app.UseAuthorization();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapAuthEndpoints();
+app.MapCustomerEndpoints();
 
 app.Run();
 

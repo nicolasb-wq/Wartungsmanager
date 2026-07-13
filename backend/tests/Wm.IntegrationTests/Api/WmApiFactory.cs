@@ -1,0 +1,61 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+
+namespace Wm.IntegrationTests.Api;
+
+/// <summary>
+/// B6 — Hostet die echte Wm.Api-Pipeline (Auth, Middleware, RLS, EF) gegen die
+/// bereits migrierte Fixture-DB. Environment=Development, damit der Refresh-
+/// Cookie über den http-TestServer fließt (Secure würde ihn sonst verwerfen);
+/// festes JwtSecret für reproduzierbare Tokens.
+/// </summary>
+public sealed class WmApiFactory(string connectionString) : WebApplicationFactory<Program>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Development");
+        builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:App"] = connectionString,
+                ["Auth:JwtSecret"] = "integrationstest-geheimnis-mit-mehr-als-32-zeichen",
+            }));
+    }
+}
+
+/// <summary>
+/// Basis für HTTP-Integrationstests: hält eine Factory pro Testklasse (gegen die
+/// geteilte pg-Fixture-DB) und registriert auf Wunsch einen authentifizierten
+/// Client (echter /auth/register-Flow ⇒ eigene Org, gültiger Bearer-Token).
+/// </summary>
+[Collection("pg")]
+public abstract class ApiTestBase(PostgresFixture fx) : IAsyncLifetime
+{
+    protected PostgresFixture Fx { get; } = fx;
+    protected WmApiFactory Factory { get; private set; } = null!;
+
+    public Task InitializeAsync()
+    {
+        Factory = new WmApiFactory(Fx.AppConnectionString);
+        return Task.CompletedTask;
+    }
+
+    public async Task DisposeAsync() => await Factory.DisposeAsync();
+
+    /// <summary>Registriert einen frischen Betrieb und liefert einen Client mit Bearer-Token.</summary>
+    protected async Task<HttpClient> RegisterClientAsync(string? email = null)
+    {
+        var client = Factory.CreateClient();
+        email ??= $"api-{Guid.NewGuid():N}@test.de";
+        var resp = await client.PostAsJsonAsync("/api/auth/register",
+            new { orgName = "API-Testbetrieb", email, password = "passwort-123456" });
+        resp.EnsureSuccessStatusCode();
+        var token = (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        return client;
+    }
+}

@@ -1,0 +1,107 @@
+using Microsoft.EntityFrameworkCore;
+using Wm.Domain.Crm;
+using Wm.Infrastructure.Persistence;
+
+namespace Wm.Infrastructure.Repositories;
+
+/// <summary>
+/// B6 — CRUD-Adapter für Kunden (Vertrag §2). Reiner Datenzugriff (keine
+/// Domänenlogik), lebt daher in Infrastructure und wird direkt von den
+/// Endpoints genutzt. Zwei Vertragspunkte:
+///  * Soft-Delete per WHERE deleted_at IS NULL (NICHT als zweiter QueryFilter —
+///    der einzige QueryFilter ist der Tenant-Filter in WmDbContext).
+///  * Consent-Zeitstempel wird bei Consent-Änderung gepflegt (AP 3.1).
+/// Selbst-transaktional (Tx-Helfer): jede Operation feuert set_config für RLS.
+/// </summary>
+public sealed class CustomerRepository(WmDbContext ctx)
+{
+    public Task<(IReadOnlyList<Customer> Items, int Total)> ListAsync(
+        string? search, int skip, int take, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var query = ctx.Customers.AsNoTracking().Where(c => c.DeletedAt == null);
+
+            var q = search?.Trim();
+            if (!string.IsNullOrEmpty(q))
+            {
+                // Suchsemantik ≡ mockStore: Name/Ort per ILIKE, PLZ als Präfix.
+                var like = $"%{Escape(q)}%";
+                var prefix = $"{Escape(q)}%";
+                query = query.Where(c =>
+                    EF.Functions.ILike(c.DisplayName, like, "\\")
+                    || (c.City != null && EF.Functions.ILike(c.City, like, "\\"))
+                    || (c.PostalCode != null && EF.Functions.ILike(c.PostalCode, prefix, "\\")));
+            }
+
+            var total = await query.CountAsync(ct);
+            // Server sortiert (Frontend übernimmt die Reihenfolge); deutsche
+            // Umlaut-Feinordnung ist nicht vertragsrelevant.
+            var items = await query
+                .OrderBy(c => c.DisplayName)
+                .Skip(skip).Take(take)
+                .ToListAsync(ct);
+            return ((IReadOnlyList<Customer>)items, total);
+        }, ct);
+
+    public Task<Customer?> GetAsync(Guid id, CancellationToken ct = default)
+        => ctx.InTxAsync(() => ctx.Customers.AsNoTracking()
+            .SingleOrDefaultAsync(c => c.Id == id && c.DeletedAt == null, ct), ct);
+
+    public Task<Customer> CreateAsync(Customer entity, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            entity.Id = entity.Id == Guid.Empty ? Guid.NewGuid() : entity.Id;
+            ApplyConsentTimestamp(entity, previousConsent: false, previousAt: null);
+            ctx.Customers.Add(entity);
+            await ctx.SaveChangesAsync(ct);
+            return entity;
+        }, ct);
+
+    public Task<Customer?> UpdateAsync(Guid id, Customer values, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var existing = await ctx.Customers
+                .SingleOrDefaultAsync(c => c.Id == id && c.DeletedAt == null, ct);
+            if (existing is null)
+                return null;
+
+            var prevConsent = existing.EmailConsent;
+            var prevAt = existing.EmailConsentAt;
+
+            existing.DisplayName = values.DisplayName;
+            existing.Email = values.Email;
+            existing.Phone = values.Phone;
+            existing.Street = values.Street;
+            existing.PostalCode = values.PostalCode;
+            existing.City = values.City;
+            existing.Notes = values.Notes;
+            existing.EmailConsent = values.EmailConsent;
+            ApplyConsentTimestamp(existing, prevConsent, prevAt);
+
+            await ctx.SaveChangesAsync(ct);
+            return existing;
+        }, ct);
+
+    public Task<bool> SoftDeleteAsync(Guid id, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            // Soft-Delete per WHERE: setzt deleted_at, Datensatz bleibt physisch.
+            var affected = await ctx.Customers
+                .Where(c => c.Id == id && c.DeletedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.DeletedAt, DateTimeOffset.UtcNow), ct);
+            return affected > 0;
+        }, ct);
+
+    /// <summary>AP 3.1: Consent AN ⇒ Zeitstempel sicherstellen; Consent AUS ⇒ löschen.</summary>
+    private static void ApplyConsentTimestamp(Customer c, bool previousConsent, DateTimeOffset? previousAt)
+    {
+        if (c.EmailConsent)
+            c.EmailConsentAt = previousConsent ? previousAt : DateTimeOffset.UtcNow;
+        else
+            c.EmailConsentAt = null;
+    }
+
+    /// <summary>Escapt LIKE-Sonderzeichen (\ % _) für ILIKE mit ESCAPE '\'.</summary>
+    private static string Escape(string s)
+        => s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+}
