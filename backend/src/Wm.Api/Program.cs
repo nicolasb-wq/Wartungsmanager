@@ -6,6 +6,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
+using Wm.Api.Assets;
 using Wm.Api.Auth;
 using Wm.Api.Common;
 using Wm.Api.Crm;
@@ -74,6 +75,8 @@ app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapAuthEndpoints();
 app.MapCustomerEndpoints();
+app.MapAssetEndpoints();
+app.MapPlanEndpoints();
 
 app.Run();
 
