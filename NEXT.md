@@ -11,7 +11,36 @@
   Schema-Abgleich, RLS über EF — gegen echtes PostgreSQL 16, lokal + CI
 - ✅ **B4 abgeschlossen**: alle 9 Port-Adapter + Migration 010 + DI-Komposition,
   24 Adapter-Integrationstests, 2 Mutationen getötet (Details unten)
+- ✅ **B5 abgeschlossen**: Auth komplett (Migration 011, AuthService, JWT,
+  Endpoints, Rate-Limit), 8 Integrationstests + SQL-Suite A1–A4 + HTTP-Smoke
 - ✅ **Phase A abgeschlossen** (A1–A4), siehe unten
+
+## Session 2026-07-13 (Fortsetzung) — B5 Auth
+Umsetzung exakt nach Vertrag §1 + Entscheidung 2; alle Entwurfsentscheidungen
+in **ADR-0007** (eigener app_user-Flow statt Identity-Schema, global eindeutige
+E-Mail als V1-Produktentscheidung, GUC-Policy-Lookups für Login/Refresh,
+HS256, Rotation mit Diebstahl-Erkennung, Cookie-Transport).
+- Migration 011: ux_app_user_email_global, login_email_lookup- +
+  refresh_token_lookup-Policy, refresh_token-Tabelle (nur SHA-256-Hashes).
+  Neue SQL-Suite `auth_rls_test.sql` (A1–A4) in run_tests.sh — jetzt 6 Suiten.
+  Stolperer dabei: feste UUIDs kollidierten mit der RLS-Suite (bekanntes
+  Nicht-Idempotenz-Thema) → eigener a-Präfix-UUID-Raum.
+- Wm.Infrastructure/Auth: TokenService (JWT HS256 + 256-Bit-Refresh),
+  AuthService (Register atomar, Login ohne Enumeration, Refresh-Rotation,
+  Logout idempotent). Wm.Api: JwtBearer-Validierung, TenantClaimMiddleware
+  (org-Claim → RLS-Kontext), Rate-Limit 10/min/IP auf /api/auth, Endpoints
+  mit HttpOnly-Cookie (Secure außerhalb Dev, Path=/api/auth).
+- **Mutationsanalyse mit Erkenntnis:** expliziter RevokedAt-Check deaktiviert ⇒
+  Test blieb GRÜN — äquivalenter Mutant, weil die atomare Rotations-Guard
+  (UPDATE … WHERE revoked_at IS NULL ⇒ 0 Zeilen ⇒ revoke-all) denselben Fall
+  fängt. Beide Netze deaktiviert ⇒ Test rot. Ergebnis: zwei unabhängige
+  Sicherheitsnetze, Test prüft Verhalten statt Implementierung.
+- **HTTP-Smoke gegen laufende API** (echter Boot, echte DB): 201 Register mit
+  org-Claim im JWT, 409 Dublette, 401 falsches Passwort, 200 Login mit
+  wm_refresh-Cookie, 200 Refresh (Rotation), 204 Logout, 401 danach, 429 ab
+  Limit. Dev-JwtSecret wird pro Prozessstart zufällig erzeugt (nichts committet).
+- Neue Pins: Microsoft.Extensions.Identity.Core 10.0.9 ·
+  Microsoft.IdentityModel.JsonWebTokens 8.19.1 · JwtBearer 10.0.9.
 
 ## Session 2026-07-13 (Fortsetzung) — B4
 **Migration 010** (`reminder_settings_feed`): organization.external_reminders_enabled
@@ -196,8 +225,10 @@ Reihenfolge strikt, jede Nummer endet grün (in der CI):
       via Policy dann strikt user-scoped, Soft-Delete per WHERE,
       PersistScheduled + CompleteAsync atomar (Rollback bewiesen),
       Enqueue-Dedup, Kill-Switch fail-closed. Details im Sessionblock oben.
-- [ ] **B5 Auth (AP 2.1)**: Identity, JWT + Refresh-Rotation (Refresh als
-      HttpOnly-Cookie, ADR im Vertrag §1), Registrierung legt Organization an.
+- [x] **B5 Auth (AP 2.1)** ✅ 2026-07-13: JWT + Refresh-Rotation (HttpOnly-
+      Cookie), Registrierung legt Organization + Admin atomar an, Diebstahl-
+      Erkennung, Rate-Limit, TenantClaimMiddleware. ADR-0007. 8 Integrations-
+      tests + SQL A1–A4 + HTTP-Smoke gegen laufende API. Sessionblock oben.
 - [ ] **B6 Endpoints**: exakt nach `docs/api-contract.md`; DTOs handschriftlich
       (`Dto.From(entity)`), nie Entities serialisieren; 409-Übersetzung; neuer
       schlanker `BulkAssignService` (§5, spiegelt mockTasks.bulkAssign).

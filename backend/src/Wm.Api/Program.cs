@@ -1,22 +1,73 @@
-// AP 0.2 Schritt 3: minimale API mit /health.
-// Auth (AP 2.1), DbContext-Registrierung und Controller kommen phasenweise dazu —
-// die auskommentierten Blöcke zeigen die vorgesehene Verdrahtung aus AP 1.2.
+// B5: Host-Komposition — Infrastruktur (B4), Auth (JWT + Refresh-Cookie),
+// Tenant-Middleware, Rate-Limiting. Fach-Endpoints folgen in B6 gegen
+// docs/api-contract.md; /health bleibt der Deploy-Probe-Endpunkt.
 
-using Wm.Infrastructure.Tenancy;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.IdentityModel.Tokens;
+using Wm.Api.Auth;
+using Wm.Infrastructure;
+using Wm.Infrastructure.Auth;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddScoped<ITenantContext, TenantContext>();
-builder.Services.AddSingleton<TenantScopeRunner>();
+// --- Infrastruktur (DbContext als wm_app + Interceptors + Adapter + Services) ---
+var connectionString = builder.Configuration.GetConnectionString("App")
+    ?? throw new InvalidOperationException("ConnectionStrings:App fehlt.");
+builder.Services.AddWmInfrastructure(connectionString);
 
-// builder.Services.AddDbContext<WmDbContext>((sp, opt) => opt
-//     .UseNpgsql(builder.Configuration.GetConnectionString("App"))   // User: wm_app!
-//     .AddInterceptors(
-//         sp.GetRequiredService<TenantTransactionInterceptor>(),
-//         sp.GetRequiredService<TenantSaveChangesInterceptor>()));
+// --- Auth ---
+var authOptions = builder.Configuration.GetSection("Auth").Get<AuthOptions>() ?? new AuthOptions();
+if (string.IsNullOrEmpty(authOptions.JwtSecret))
+{
+    if (!builder.Environment.IsDevelopment())
+        throw new InvalidOperationException("Auth:JwtSecret ist Pflicht außerhalb von Development (ENV: Auth__JwtSecret).");
+    // Dev-Fallback: pro Prozessstart zufällig — zwingt niemandem ein committetes Secret auf.
+    authOptions.JwtSecret = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48));
+}
+builder.Services.AddWmAuth(authOptions);
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidIssuer = authOptions.Issuer,
+            ValidAudience = authOptions.Audience,
+            IssuerSigningKey = new SymmetricSecurityKey(
+                System.Text.Encoding.UTF8.GetBytes(authOptions.JwtSecret)),
+            ClockSkew = TimeSpan.FromMinutes(1),
+        };
+    });
+builder.Services.AddAuthorization();
+
+// --- Rate-Limit gegen Brute-Force auf /auth (Vertrag §1: Pflicht) ---
+builder.Services.AddRateLimiter(limiter =>
+{
+    limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    limiter.AddPolicy("auth", http => RateLimitPartition.GetFixedWindowLimiter(
+        partitionKey: http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 10,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+        }));
+});
 
 var app = builder.Build();
 
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseMiddleware<TenantClaimMiddleware>();   // org-Claim → RLS-Kontext, NACH der Token-Validierung
+app.UseAuthorization();
+
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+app.MapAuthEndpoints();
 
 app.Run();
+
+/// <summary>Für WebApplicationFactory-Integrationstests sichtbar (B6/C5).</summary>
+public partial class Program;

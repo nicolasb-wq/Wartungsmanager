@@ -1,9 +1,12 @@
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Wm.Domain.Documents.Application;
+using Wm.Domain.Identity;
 using Wm.Domain.Maintenance.Application;
 using Wm.Domain.Messaging.Application;
 using Wm.Infrastructure.Adapters;
+using Wm.Infrastructure.Auth;
 using Wm.Infrastructure.Persistence;
 using Wm.Infrastructure.Tenancy;
 
@@ -56,6 +59,24 @@ public static class DependencyInjection
         services.AddScoped<ProtocolCompletionService>();
         services.AddScoped<ReminderPlanningService>();
 
+        return services;
+    }
+
+    /// <summary>
+    /// B5: Auth-Baustein. Getrennt von AddWmInfrastructure, weil die AuthOptions
+    /// aus der Host-Konfiguration kommen (JwtSecret via ENV in Prod) und der
+    /// Host sie VOR dem Aufruf validiert (Fail-fast bei schwachem Secret).
+    /// </summary>
+    public static IServiceCollection AddWmAuth(this IServiceCollection services, AuthOptions options)
+    {
+        if (options.JwtSecret.Length < 32)
+            throw new InvalidOperationException(
+                "Auth:JwtSecret muss mindestens 32 Zeichen haben (HS256) — in Prod per ENV setzen.");
+
+        services.AddSingleton(options);
+        services.AddSingleton<TokenService>();
+        services.AddSingleton<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
+        services.AddScoped<AuthService>();
         return services;
     }
 }

@@ -10,6 +10,11 @@
          Kein EFCore.NamingConventions — snake_case wird explizit konfiguriert
          (ADR-0003: explizite Konfiguration gewählt, robuster gegen Sonderfälle). -->
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.2" />
+    <!-- B5: PasswordHasher (Identity-Default PBKDF2) OHNE das volle Identity-Schema —
+         app_user aus den Migrationen bleibt die Wahrheit. JsonWebTokens für die
+         JWT-Erstellung (HS256). Security-Pakete bewusst auf aktuellem Stable. -->
+    <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="10.0.9" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.19.1" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.4">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

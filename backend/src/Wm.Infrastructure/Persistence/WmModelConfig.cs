@@ -40,6 +40,7 @@ internal static class WmModelConfig
     {
         [typeof(Organization)] = "organization",
         [typeof(AppUser)] = "app_user",
+        [typeof(RefreshToken)] = "refresh_token",
         [typeof(Customer)] = "customer",
         [typeof(Property)] = "property",
         [typeof(Room)] = "room",
@@ -110,11 +111,13 @@ internal static class WmModelConfig
         // organization_id → organization(id): alle Mandanten-Tabellen.
         // (Pflicht-Orgs als ITenantEntity; AssetCategory/Checklist* haben
         // nullable Org für System-Katalog/-Vorlagen.)
-        Org<AppUser>(b); Org<Customer>(b); Org<Property>(b); Org<Room>(b);
+        Org<AppUser>(b); Org<RefreshToken>(b); Org<Customer>(b); Org<Property>(b); Org<Room>(b);
         Org<Asset>(b); Org<MaintenancePlan>(b); Org<MaintenanceTask>(b);
         Org<Notification>(b); Org<Protocol>(b); Org<ProtocolItem>(b); Org<Defect>(b);
         Org<AssetCategory>(b); Org<ChecklistTemplate>(b); Org<ChecklistItemTemplate>(b);
 
+        b.Entity<RefreshToken>().HasOne<AppUser>().WithMany()
+            .HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Asset>().HasOne<Property>().WithMany()
             .HasForeignKey(a => a.PropertyId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Asset>().HasOne<Room>().WithMany()
