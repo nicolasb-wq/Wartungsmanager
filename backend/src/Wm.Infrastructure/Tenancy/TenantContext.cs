@@ -36,17 +36,20 @@ public sealed class TenantContext : ITenantContext
 /// </summary>
 public sealed class TenantTransactionInterceptor(ITenantContext tenant) : DbTransactionInterceptor
 {
-    public override async Task TransactionStartedAsync(
-        DbTransaction transaction,
+    // EF Core 10: (connection, eventData, result) statt (transaction, eventData) —
+    // die gestartete Transaktion kommt als result herein und wird durchgereicht.
+    public override async ValueTask<DbTransaction> TransactionStartedAsync(
+        DbConnection connection,
         TransactionEndEventData eventData,
+        DbTransaction result,
         CancellationToken cancellationToken = default)
     {
         // Fail-closed: ohne Kontext wird KEIN set_config ausgeführt →
         // RLS-Policies werfen bei current_setting(...) einen Fehler (Test T4).
         if (tenant.OrganizationId is { } orgId)
         {
-            await using var cmd = transaction.Connection!.CreateCommand();
-            cmd.Transaction = transaction;
+            await using var cmd = connection.CreateCommand();
+            cmd.Transaction = result;
             cmd.CommandText = "SELECT set_config('app.current_org', @org, true)";
             var p = cmd.CreateParameter();
             p.ParameterName = "org";
@@ -54,7 +57,29 @@ public sealed class TenantTransactionInterceptor(ITenantContext tenant) : DbTran
             cmd.Parameters.Add(p);
             await cmd.ExecuteNonQueryAsync(cancellationToken);
         }
-        await base.TransactionStartedAsync(transaction, eventData, cancellationToken);
+        return await base.TransactionStartedAsync(connection, eventData, result, cancellationToken);
+    }
+
+    // Sync-Pfad ebenfalls abdecken: BeginTransaction() (ohne Async) würde sonst
+    // am Interceptor vorbeilaufen — RLS bliebe fail-closed (kein Datenleck),
+    // aber jeder synchrone Zugriff wäre funktional tot.
+    public override DbTransaction TransactionStarted(
+        DbConnection connection,
+        TransactionEndEventData eventData,
+        DbTransaction result)
+    {
+        if (tenant.OrganizationId is { } orgId)
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.Transaction = result;
+            cmd.CommandText = "SELECT set_config('app.current_org', @org, true)";
+            var p = cmd.CreateParameter();
+            p.ParameterName = "org";
+            p.Value = orgId.ToString();
+            cmd.Parameters.Add(p);
+            cmd.ExecuteNonQuery();
+        }
+        return base.TransactionStarted(connection, eventData, result);
     }
 }
 

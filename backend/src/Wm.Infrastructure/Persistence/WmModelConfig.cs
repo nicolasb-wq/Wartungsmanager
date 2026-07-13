@@ -8,6 +8,9 @@ using Wm.Domain.Crm;
 using Wm.Domain.Identity;
 using Wm.Domain.Maintenance;
 using Wm.Domain.Messaging;
+// ImplicitUsings bringen System.Threading.Tasks mit — dessen TaskStatus kollidiert
+// mit unserem Domänen-Enum. Alias macht die Domäne eindeutig.
+using TaskStatus = Wm.Domain.Maintenance.TaskStatus;
 
 namespace Wm.Infrastructure.Persistence;
 
@@ -144,18 +147,32 @@ internal static class WmModelConfig
     /// Baut einen bidirektionalen ValueConverter aus einer C#→DB-Map. Die
     /// Rückrichtung ist strikt: unbekannter DB-Wert wirft (Datenkonsistenz-Signal),
     /// statt still auf den Default zu fallen.
+    /// ValueConverter verlangt Expression Trees — dort sind out-Variablen und
+    /// throw-Ausdrücke verboten, daher liegt die Logik in ToDb/FromDb (Methoden-
+    /// aufrufe sind in Expression Trees erlaubt).
     /// </summary>
     private static ValueConverter<TEnum, string> MapConverter<TEnum>(Dictionary<TEnum, string> map)
         where TEnum : struct, Enum
     {
         var reverse = map.ToDictionary(kv => kv.Value, kv => kv.Key);
         return new ValueConverter<TEnum, string>(
-            v => map[v],
-            s => reverse.TryGetValue(s, out var e)
-                ? e
-                : throw new InvalidOperationException(
-                    $"Unbekannter DB-Wert '{s}' für Enum {typeof(TEnum).Name} — Schema/Code driften auseinander."));
+            v => ToDb(map, v),
+            s => FromDb(reverse, s));
     }
+
+    private static string ToDb<TEnum>(Dictionary<TEnum, string> map, TEnum v)
+        where TEnum : struct, Enum
+        => map.TryGetValue(v, out var s)
+            ? s
+            : throw new InvalidOperationException(
+                $"Enum-Wert '{v}' von {typeof(TEnum).Name} hat keinen DB-Textwert — Map in WmModelConfig unvollständig (ADR-0005).");
+
+    private static TEnum FromDb<TEnum>(Dictionary<string, TEnum> reverse, string s)
+        where TEnum : struct, Enum
+        => reverse.TryGetValue(s, out var e)
+            ? e
+            : throw new InvalidOperationException(
+                $"Unbekannter DB-Wert '{s}' für Enum {typeof(TEnum).Name} — Schema/Code driften auseinander.");
 
     private static void MapEnum<TEntity, TEnum>(
         ModelBuilder b,
@@ -169,15 +186,10 @@ internal static class WmModelConfig
         System.Linq.Expressions.Expression<Func<TEntity, TEnum?>> selector,
         Dictionary<TEnum, string> map)
         where TEntity : class where TEnum : struct, Enum
-    {
-        // Nullable-Enum: EF wendet den Non-Null-Converter auf vorhandene Werte an,
-        // null bleibt NULL (DB result-Spalte ist nullable).
-        var conv = MapConverter(map);
-        b.Entity<TEntity>().Property(selector).HasConversion(
-            new ValueConverter<TEnum?, string?>(
-                v => v.HasValue ? (string?)conv.ConvertToProvider(v.Value) : null,
-                s => s != null ? (TEnum?)conv.ConvertFromProvider(s) : null));
-    }
+        // Nullable-Enum: EF reicht null grundsätzlich am Converter vorbei
+        // (Converter sehen nie null) — der Non-Null-Converter darf direkt auf
+        // die nullable Property gelegt werden, NULL bleibt NULL.
+        => b.Entity<TEntity>().Property(selector).HasConversion(MapConverter(map));
 
     /// <summary>PascalCase/camelCase → snake_case. "AssetCategoryId" → "asset_category_id".</summary>
     internal static string ToSnake(string name)

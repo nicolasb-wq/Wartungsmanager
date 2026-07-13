@@ -5,6 +5,7 @@ using Wm.Domain.Common;
 using Wm.Domain.Crm;
 using Wm.Domain.Identity;
 using Wm.Domain.Maintenance;
+using Wm.Domain.Messaging;
 using Wm.Infrastructure.Tenancy;
 
 namespace Wm.Infrastructure.Persistence;
