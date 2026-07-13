@@ -1,0 +1,73 @@
+using Microsoft.EntityFrameworkCore;
+using Wm.Domain.Documents.Application;
+using Wm.Domain.Maintenance;
+using Wm.Infrastructure.Persistence;
+using TaskStatus = Wm.Domain.Maintenance.TaskStatus;
+
+namespace Wm.Infrastructure.Adapters;
+
+/// <summary>
+/// B4: EF-Adapter für IProtocolPort — der heikelste Schreibpfad des Systems.
+/// CompleteAsync friert Protokoll + Task + Plan in EINER Transaktion ein.
+/// Der ProtocolCompletionService löst Idempotenz LESEND (GetState davor);
+/// ein ECHTER paralleler Doppel-Complete landet hier: das UPDATE filtert auf
+/// status=draft, der Verlierer der Race sieht 0 Zeilen (READ COMMITTED wartet
+/// auf den Gewinner, re-evaluiert das WHERE) und wirft — B6 übersetzt in 409.
+/// Der Freeze-Trigger (008/009) bleibt als physisch letzte Instanz darunter.
+/// </summary>
+public sealed class ProtocolEfAdapter(WmDbContext ctx) : IProtocolPort
+{
+    public Task<ProtocolState?> GetStateAsync(Guid protocolId, CancellationToken ct = default)
+        => ctx.InTxAsync(() => (
+            from p in ctx.Protocols.AsNoTracking()
+            join t in ctx.MaintenanceTasks.AsNoTracking() on p.TaskId equals t.Id
+            where p.Id == protocolId
+            select new ProtocolState(p.Id, p.TaskId, t.PlanId, p.Status, p.ContentHash)
+        ).SingleOrDefaultAsync(ct), ct);
+
+    public Task<IReadOnlyList<ProtocolHash.ProtocolItemContent>> GetItemsAsync(
+        Guid protocolId, CancellationToken ct = default)
+        => ctx.InTxAsync<IReadOnlyList<ProtocolHash.ProtocolItemContent>>(async () =>
+        {
+            // ToContent() ist die EINE Kanonisierungs-Wahrheit (AP 7.3) — Entities
+            // materialisieren und in-memory mappen statt Projektion duplizieren.
+            var items = await ctx.ProtocolItems.AsNoTracking()
+                .Where(i => i.ProtocolId == protocolId)
+                .OrderBy(i => i.Position)
+                .ToListAsync(ct);
+            return items.Select(i => i.ToContent()).ToList();
+        }, ct);
+
+    public Task CompleteAsync(Guid protocolId, string contentHash, string? signerName,
+        bool customerAbsent, Guid taskId, Guid planId, DateOnly completedOn,
+        CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var frozen = await ctx.Protocols
+                .Where(p => p.Id == protocolId && p.Status == ProtocolStatus.Draft)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(p => p.Status, ProtocolStatus.Completed)
+                    .SetProperty(p => p.ContentHash, contentHash)
+                    .SetProperty(p => p.SignerName, signerName)
+                    .SetProperty(p => p.CustomerAbsent, customerAbsent)
+                    .SetProperty(p => p.CompletedAt, DateTimeOffset.UtcNow), ct);
+            if (frozen == 0)
+                throw new InvalidOperationException(
+                    $"Protokoll {protocolId} ist nicht (mehr) im Entwurfsstatus — " +
+                    "paralleler Abschluss oder unbekannte Id. Keine Änderung geschrieben.");
+
+            var taskDone = await ctx.MaintenanceTasks
+                .Where(t => t.Id == taskId)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, TaskStatus.Completed), ct);
+            if (taskDone == 0)
+                throw new InvalidOperationException(
+                    $"Aufgabe {taskId} zum Protokoll {protocolId} nicht gefunden — Transaktion wird zurückgerollt.");
+
+            var planTouched = await ctx.MaintenancePlans
+                .Where(p => p.Id == planId)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.LastCompletedOn, completedOn), ct);
+            if (planTouched == 0)
+                throw new InvalidOperationException(
+                    $"Plan {planId} zum Protokoll {protocolId} nicht gefunden — Transaktion wird zurückgerollt.");
+        }, ct);
+}

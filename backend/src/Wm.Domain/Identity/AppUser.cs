@@ -13,5 +13,7 @@ public class AppUser : ITenantEntity
     public UserRole Role { get; set; }
     public string? PasswordHash { get; set; }   // verwaltet von ASP.NET Identity (AP 2.1)
     public bool IsActive { get; set; } = true;
+    /// <summary>AP 5.3: ICS-Feed-Widerruf — hochzählen macht alte Feed-URLs ungültig (Migration 010).</summary>
+    public int IcsTokenVersion { get; set; } = 1;
     public DateTimeOffset CreatedAt { get; set; }
 }

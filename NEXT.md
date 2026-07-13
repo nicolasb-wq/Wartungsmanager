@@ -3,14 +3,47 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
-- ✅ **191** .NET-Tests · **43** EF-Integrationstests (NEU, B3) · **5/5** SQL-Suiten
-  (RLS T1–T7, Dedup, Checklisten, Freeze P1–P5, Race R1–R4) · **51** Vitest ·
-  tsc sauber · beide Builds grün (Mock + Real)
+- ✅ **191** .NET-Tests · **67** EF-Integrationstests (43 B3 + 24 B4) · **5/5**
+  SQL-Suiten (jetzt inkl. Migration 010) · **51** Vitest · tsc sauber
 - ✅ **B1/B2 VERIFIZIERT**: Wm.Infrastructure + Wm.Api kompilieren erstmals
   (NuGet verfügbar!), `dotnet build` sauber ohne Warnungen
 - ✅ **B3 abgeschlossen**: Enum-Roundtrip (alle 8 Enums, jeder Wert, inkl. NULL),
   Schema-Abgleich, RLS über EF — gegen echtes PostgreSQL 16, lokal + CI
+- ✅ **B4 abgeschlossen**: alle 9 Port-Adapter + Migration 010 + DI-Komposition,
+  24 Adapter-Integrationstests, 2 Mutationen getötet (Details unten)
 - ✅ **Phase A abgeschlossen** (A1–A4), siehe unten
+
+## Session 2026-07-13 (Fortsetzung) — B4
+**Migration 010** (`reminder_settings_feed`): organization.external_reminders_enabled
++ reminder_lead_days (CHECK 1–90), app_user.ics_token_version, app_config
+(systemweit, wm_app NUR SELECT — Kill-Switch legt der Betreiber um, nie die App),
+feed_user_lookup-Policy auf app_user (permissive SELECT-Policy über
+transaktionslokales GUC app.feed_user, NULLIF-gehärtet gegen ''::uuid).
+
+**B4-Entscheidungen (im Code dokumentiert):**
+- Tx-Helfer (`Persistence/Tx.cs`): Adapter sind selbst-transaktional (Pflicht
+  wegen set_config), nutzen aber eine laufende Transaktion mit (komponierbar).
+- InsertTasks/Enqueue per raw SQL mit ON CONFLICT DO NOTHING (EF kann das nicht;
+  Portvertrag verlangt überspringen statt werfen). organization_id dabei explizit.
+- Protocol.CompleteAsync filtert auf status=draft: der Race-Verlierer sieht
+  0 Zeilen und wirft InvalidOperationException (→ B6: 409), OHNE in den
+  Freeze-Trigger zu laufen; der Trigger bleibt letzte physische Instanz
+  (per Mutation bewiesen: Filter raus ⇒ Trigger-Fehler ⇒ Test rot).
+- Feed-Lookup: Dummy-Org (Null-UUID) + app.feed_user, beide transaktionslokal;
+  GetFeedUserAsync setzt danach tenant.OrganizationId (Portvertrag). Getestet:
+  Lookup ohne Kontext, inaktiv/unbekannt ⇒ null, Events strikt user-gebunden,
+  Folge-Queries auf gepoolter Connection unbeschädigt (NULLIF-Beweis).
+- DI: AddWmInfrastructure registriert nur heute Auflösbares —
+  ReminderSendService/WeeklyDigestService kommen mit den Mail-Sendern in B8,
+  IcsFeedService mit dem Feed-Secret in B6 (ValidateOnBuild-Falle vermieden).
+- KEIN ICustomerRepository-Port vorhanden — Kunden-CRUD entsteht in B6 direkt
+  am Endpoint; der Soft-Delete-per-WHERE-Vertragspunkt ist in den B4-Adaptern
+  (Candidates, HasValidConsent) bereits eingehalten und getestet.
+
+**Mutationsanalyse B4:** (a) status=due-Filter aus DeleteUnscheduledFuture
+entfernt ⇒ Test rot (terminierte Aufgabe gelöscht). (b) draft-Filter aus
+CompleteAsync entfernt ⇒ Test rot (Doppel-Complete läuft in Freeze-Trigger,
+falsche Exception). Beide zurückgedreht, alles grün.
 
 ## Session 2026-07-13 — B1/B2-Verifikation + B3 (erste Session MIT NuGet)
 **Kompilierbefunde B2** (KEINER war die vorab markierte Risikostelle):
@@ -155,11 +188,14 @@ Reihenfolge strikt, jede Nummer endet grün (in der CI):
       **WICHTIGES BETRIEBSMUSTER für B4+: explizite Transaktion um JEDE Unit of
       Work** — erst BeginTransaction feuert den set_config-Interceptor; ein
       SELECT/SaveChanges ohne Transaktion scheitert als wm_app IMMER (fail-closed).
-- [ ] **B4 Port-Adapter**: je ein EF-Adapter pro Port-Interface. Vertragspunkte
-      aus `docs/api-contract.md` + Archiv beachten (InsertTasks respektiert
-      ux_task_plan_duefrom_open; DeleteUnscheduledFuture nur status=due &
-      due_from > ref; GetFeedUser org-übergreifend, dann strikt user-scoped;
-      Soft-Delete im CustomerRepository per WHERE, NICHT als 2. QueryFilter).
+- [x] **B4 Port-Adapter** ✅ 2026-07-13: alle 9 Ports als EF-Adapter in
+      `src/Wm.Infrastructure/Adapters/` + Migration 010 + `AddWmInfrastructure`.
+      Alle Vertragspunkte umgesetzt UND integrationsgetestet (24 Tests):
+      InsertTasks skip-on-conflict (auch: storniert blockiert nicht),
+      DeleteUnscheduledFuture nur due & > ref, GetFeedUser org-übergreifend
+      via Policy dann strikt user-scoped, Soft-Delete per WHERE,
+      PersistScheduled + CompleteAsync atomar (Rollback bewiesen),
+      Enqueue-Dedup, Kill-Switch fail-closed. Details im Sessionblock oben.
 - [ ] **B5 Auth (AP 2.1)**: Identity, JWT + Refresh-Rotation (Refresh als
       HttpOnly-Cookie, ADR im Vertrag §1), Registrierung legt Organization an.
 - [ ] **B6 Endpoints**: exakt nach `docs/api-contract.md`; DTOs handschriftlich

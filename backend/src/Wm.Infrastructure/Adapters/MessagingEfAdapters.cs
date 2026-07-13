@@ -1,0 +1,200 @@
+using Microsoft.EntityFrameworkCore;
+using Wm.Domain.Maintenance;
+using Wm.Domain.Maintenance.Application;
+using Wm.Domain.Messaging;
+using Wm.Domain.Messaging.Application;
+using Wm.Infrastructure.Persistence;
+using Wm.Infrastructure.Tenancy;
+using TaskStatus = Wm.Domain.Maintenance.TaskStatus;
+
+namespace Wm.Infrastructure.Adapters;
+
+/// <summary>Produktiv-Uhr: UTC-Kalendertag (dokumentierte Konvention des ReminderPlanner).</summary>
+public sealed class SystemClock : IClock
+{
+    public DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+}
+
+/// <summary>
+/// B4: EF-Adapter für IReminderDataPort (Planungs-Job). Läuft im Tenant-Scope
+/// der aktuellen Org (RLS + Query-Filter begrenzen alles Weitere).
+/// </summary>
+public sealed class ReminderDataEfAdapter(WmDbContext ctx, ITenantContext tenant, IClock clock)
+    : IReminderDataPort
+{
+    public Task<ReminderPlanner.OrgReminderSettings> GetSettingsAsync(CancellationToken ct = default)
+        => ctx.InTxAsync(() => LoadSettingsAsync(ctx, tenant, ct), ct);
+
+    /// <summary>Gemeinsame Settings-Projektion für Planungs- UND Sende-Adapter.</summary>
+    internal static async Task<ReminderPlanner.OrgReminderSettings> LoadSettingsAsync(
+        WmDbContext ctx, ITenantContext tenant, CancellationToken ct)
+    {
+        var orgId = tenant.RequiredOrganizationId;
+        return await ctx.Organizations.AsNoTracking()
+            .Where(o => o.Id == orgId)
+            .Select(o => new ReminderPlanner.OrgReminderSettings(
+                o.Id, o.ExternalRemindersEnabled, o.ExternalMailTestMode,
+                o.Email ?? "", o.ReminderLeadDays))
+            .SingleAsync(ct);
+    }
+
+    public Task<IReadOnlyList<ReminderPlanner.ReminderCandidate>> GetCandidatesAsync(
+        CancellationToken ct = default)
+        => ctx.InTxAsync<IReadOnlyList<ReminderPlanner.ReminderCandidate>>(async () =>
+        {
+            // Grobfilter (Portvertrag erlaubt Vorfilterung, der Planner entscheidet
+            // exakt): offene = unterminierte Aufgaben (status=due), Fälligkeit im
+            // Fenster (heute, heute+lead]. Kundenkette: Task→Plan→Anlage→Objekt→Kunde.
+            // Soft-Delete per WHERE (Vertragspunkt: KEIN zweiter Query-Filter).
+            var today = clock.Today;
+            var lead = (await LoadSettingsAsync(ctx, tenant, ct)).LeadDays;
+            var horizon = today.AddDays(lead);
+
+            return await (
+                from t in ctx.MaintenanceTasks.AsNoTracking()
+                join p in ctx.MaintenancePlans.AsNoTracking() on t.PlanId equals p.Id
+                join a in ctx.Assets.AsNoTracking() on p.AssetId equals a.Id
+                join pr in ctx.Properties.AsNoTracking() on a.PropertyId equals pr.Id
+                join c in ctx.Customers.AsNoTracking() on pr.CustomerId equals c.Id
+                where t.Status == TaskStatus.Due
+                      && t.DueFrom > today && t.DueFrom <= horizon
+                      && c.DeletedAt == null
+                select new ReminderPlanner.ReminderCandidate(
+                    t.Id, t.DueFrom, c.Id, c.Email, c.EmailConsent)
+            ).ToListAsync(ct);
+        }, ct);
+
+    public Task<IReadOnlyList<ReminderPlanner.ExistingNotification>> GetExistingAsync(
+        CancellationToken ct = default)
+        => ctx.InTxAsync<IReadOnlyList<ReminderPlanner.ExistingNotification>>(async () =>
+            await ctx.Notifications.AsNoTracking()
+                .Where(n => n.IsExternal && n.RelatedTaskId != null && n.RecipientCustomerId != null)
+                .Select(n => new ReminderPlanner.ExistingNotification(
+                    n.Template, n.RelatedTaskId, n.RecipientCustomerId))
+                .ToListAsync(ct), ct);
+
+    public Task<bool> EnqueueAsync(
+        ReminderPlanner.PlannedNotification n, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            // ON CONFLICT DO NOTHING gegen ux_notification_dedup — zweites
+            // Dedup-Netz laut Portvertrag (Konflikt = false, kein Fehler).
+            var org = tenant.RequiredOrganizationId;
+            var inserted = await ctx.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO notification
+                    (organization_id, template, related_task_id, recipient_customer_id,
+                     recipient_email, is_external, status)
+                VALUES ({org}, {n.Template}, {n.TaskId}, {n.CustomerId},
+                        {n.RecipientEmail}, true, 'queued')
+                ON CONFLICT DO NOTHING
+                """, ct);
+            return inserted > 0;
+        }, ct);
+}
+
+/// <summary>
+/// B4: EF-Adapter für ISendDataPort (Sende-Job, SendGate-Datenbasis).
+/// </summary>
+public sealed class SendDataEfAdapter(WmDbContext ctx, ITenantContext tenant, IClock clock)
+    : ISendDataPort
+{
+    public Task<bool> IsGlobalSendPausedAsync(CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            // app_config ist systemweit (kein RLS, wm_app nur SELECT — Migration 010).
+            // Fail-closed: fehlt der Schlüssel oder ist der Wert nicht exakt 'false',
+            // gilt der Versand als pausiert.
+            var value = await ctx.Database
+                .SqlQuery<string>($"SELECT value AS \"Value\" FROM app_config WHERE key = 'external_send_paused'")
+                .SingleOrDefaultAsync(ct);
+            return value != "false";
+        }, ct);
+
+    public Task<ReminderPlanner.OrgReminderSettings> GetSettingsAsync(CancellationToken ct = default)
+        => ctx.InTxAsync(() => ReminderDataEfAdapter.LoadSettingsAsync(ctx, tenant, ct), ct);
+
+    public Task<IReadOnlyList<QueuedNotification>> GetQueuedExternalAsync(CancellationToken ct = default)
+        => ctx.InTxAsync<IReadOnlyList<QueuedNotification>>(async () =>
+            await ctx.Notifications.AsNoTracking()
+                .Where(n => n.IsExternal && n.Status == NotificationStatus.Queued)
+                .OrderBy(n => n.CreatedAt)   // FIFO — älteste zuerst ans Tageslimit
+                .Select(n => new QueuedNotification(
+                    n.Id, n.Template, n.RecipientCustomerId, n.RecipientEmail))
+                .ToListAsync(ct), ct);
+
+    public Task<int> CountSentTodayAsync(CancellationToken ct = default)
+        => ctx.InTxAsync(() =>
+        {
+            var todayUtcStart = new DateTimeOffset(
+                clock.Today.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            return ctx.Notifications.AsNoTracking()
+                .CountAsync(n => n.IsExternal && n.SentAt != null && n.SentAt >= todayUtcStart, ct);
+        }, ct);
+
+    public Task<bool> HasValidConsentAsync(Guid customerId, CancellationToken ct = default)
+        => ctx.InTxAsync(() => ctx.Customers.AsNoTracking()
+            .AnyAsync(c => c.Id == customerId && c.DeletedAt == null
+                           && c.EmailConsent && c.Email != null, ct), ct);
+
+    public Task MarkSentAsync(Guid notificationId, string recipientEmail, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            // recipient_email wird MIT geschrieben: im Testmodus ist der reale
+            // Empfänger die Betriebsadresse — das Journal muss die Wahrheit zeigen.
+            var updated = await ctx.Notifications
+                .Where(n => n.Id == notificationId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(n => n.Status, NotificationStatus.Sent)
+                    .SetProperty(n => n.SentAt, DateTimeOffset.UtcNow)
+                    .SetProperty(n => n.RecipientEmail, recipientEmail)
+                    .SetProperty(n => n.StatusDetail, (string?)null), ct);
+            if (updated == 0)
+                throw new InvalidOperationException($"Notification {notificationId} nicht gefunden (oder fremde Org — RLS).");
+        }, ct);
+
+    public Task MarkBlockedAsync(Guid notificationId, string reason, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var updated = await ctx.Notifications
+                .Where(n => n.Id == notificationId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(n => n.Status, NotificationStatus.Blocked)
+                    .SetProperty(n => n.StatusDetail, reason), ct);
+            if (updated == 0)
+                throw new InvalidOperationException($"Notification {notificationId} nicht gefunden (oder fremde Org — RLS).");
+        }, ct);
+}
+
+/// <summary>
+/// B4: EF-Adapter für IWeeklyDigestDataPort. Grobfilter laut Portvertrag:
+/// terminale Stati (completed/cancelled/failed) fliegen raus — KEINE Zählregel
+/// des WeeklyDigest.Compute braucht sie (überfällig zählt nur offene, fällig
+/// nur due, unbestätigt nur scheduled). Die Regeln selbst bleiben im Domänencode.
+/// </summary>
+public sealed class WeeklyDigestDataEfAdapter(WmDbContext ctx, ITenantContext tenant)
+    : IWeeklyDigestDataPort
+{
+    private static readonly TaskStatus[] Terminal =
+        [TaskStatus.Completed, TaskStatus.Cancelled, TaskStatus.Failed];
+
+    public Task<DigestRecipient?> GetRecipientAsync(CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var orgId = tenant.RequiredOrganizationId;
+            var org = await ctx.Organizations.AsNoTracking()
+                .Where(o => o.Id == orgId)
+                .Select(o => new { o.Name, o.Email })
+                .SingleAsync(ct);
+            return string.IsNullOrWhiteSpace(org.Email)
+                ? null                                    // keine Zieladresse ⇒ kein Digest
+                : new DigestRecipient(org.Name, org.Email);
+        }, ct);
+
+    public Task<IReadOnlyList<WeeklyDigest.TaskInfo>> GetTasksAsync(CancellationToken ct = default)
+        => ctx.InTxAsync<IReadOnlyList<WeeklyDigest.TaskInfo>>(async () =>
+            await ctx.MaintenanceTasks.AsNoTracking()
+                .Where(t => !Terminal.Contains(t.Status))
+                .Select(t => new WeeklyDigest.TaskInfo(
+                    t.Id, t.Status, t.DueFrom, t.DueUntil, t.ScheduledStart))
+                .ToListAsync(ct), ct);
+}
