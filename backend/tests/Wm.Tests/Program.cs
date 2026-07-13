@@ -82,6 +82,9 @@ foreach (var (name, test) in ProtocolCompletionTests.All) Run(name, test);
 Console.WriteLine("\n=== Bulk-Scheduling-Service (AP 5.2) ===");
 foreach (var (name, test) in BulkSchedulingServiceTests.All) Run(name, test);
 
+Console.WriteLine("\n=== Bulk-Assign-Service (B6 §5, Mock-Parität) ===");
+foreach (var (name, test) in BulkAssignServiceTests.All) Run(name, test);
+
 Console.WriteLine("\n=== Defect-Zustandsmaschine (AP 7.4) ===");
 foreach (var (name, test) in DefectStateMachineTests.All) Run(name, test);
 

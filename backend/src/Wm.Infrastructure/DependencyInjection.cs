@@ -63,6 +63,12 @@ public static class DependencyInjection
         services.AddScoped<Repositories.CustomerRepository>();
         services.AddScoped<Repositories.AssetsRepository>();
         services.AddScoped<Repositories.PlanRepository>();
+        services.AddScoped<Repositories.TaskQueryRepository>();
+
+        // B6 §5: bulk-assign (neuer schlanker Service + Adapter). TaskStatusService
+        // und BulkSchedulingService sind bereits oben registriert.
+        services.AddScoped<IBulkAssignPort, Adapters.BulkAssignEfAdapter>();
+        services.AddScoped<BulkAssignService>();
 
         return services;
     }

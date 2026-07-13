@@ -41,6 +41,14 @@ public sealed class Validator
 
     public bool HasErrors => _errors.Count > 0;
 
+    /// <summary>Kurzform: ein einzelner Feldfehler direkt als 422-Result.</summary>
+    public static IResult Single(string field, string message)
+    {
+        var v = new Validator();
+        v.Add(field, message);
+        return v.ToResult()!;
+    }
+
     /// <summary>422-ValidationProblem, wenn Fehler vorliegen; sonst null.</summary>
     public IResult? ToResult()
         => HasErrors

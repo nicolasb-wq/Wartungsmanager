@@ -1,0 +1,81 @@
+using Wm.Api.Common;
+using Wm.Domain.Maintenance;
+using Wm.Domain.Maintenance.Application;
+using Wm.Infrastructure.Adapters;
+using Wm.Infrastructure.Repositories;
+using TaskStatus = Wm.Domain.Maintenance.TaskStatus;
+
+namespace Wm.Api.Tasks;
+
+/// <summary>B6 — Aufgaben & Terminierung (Vertrag §5).</summary>
+public static class TaskEndpoints
+{
+    public static void MapTaskEndpoints(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapGroup("/api").RequireAuthorization();
+
+        // GET /tasks?status=&month=&postalCode=
+        api.MapGet("/tasks", async (
+            string? status, string? month, string? postalCode,
+            TaskQueryRepository repo, CancellationToken ct) =>
+        {
+            var statusFilter = EnumWire.TryParse<TaskStatus>(status, out var s) ? s : (TaskStatus?)null;
+            int? year = null, m = null;
+            if (!string.IsNullOrEmpty(month))
+            {
+                var parts = month.Split('-');
+                if (parts.Length == 2 && int.TryParse(parts[0], out var y) && int.TryParse(parts[1], out var mm))
+                    (year, m) = (y, mm);
+            }
+            var rows = await repo.ListAsync(statusFilter, year, m, postalCode?.Trim(), ct);
+            return Results.Ok(rows.Select(TaskDto.From).ToList());
+        });
+
+        // GET /technicians
+        api.MapGet("/technicians", async (TaskQueryRepository repo, CancellationToken ct) =>
+            Results.Ok((await repo.TechniciansAsync(ct)).Select(TechnicianDto.From).ToList()));
+
+        // POST /tasks/{id}/status  (Domänen-Exceptions → 404/409 via Handler)
+        api.MapPost("/tasks/{id:guid}/status", async (
+            Guid id, StatusChangeRequest req, TaskStatusService service,
+            TaskQueryRepository repo, CancellationToken ct) =>
+        {
+            await service.ChangeStatusAsync(id, req.Target, ct);
+            var row = await repo.GetByIdAsync(id, ct);
+            return row is null
+                ? Results.Problem(statusCode: StatusCodes.Status404NotFound,
+                    title: "Nicht gefunden", detail: "Aufgabe nicht gefunden.")
+                : Results.Ok(TaskDto.From(row));
+        });
+
+        // POST /tasks/bulk-assign
+        api.MapPost("/tasks/bulk-assign", async (
+            BulkAssignRequest req, BulkAssignService service, TaskQueryRepository repo,
+            CancellationToken ct) =>
+        {
+            if (req.TaskIds is not { Count: > 0 })
+                return Validator.Single("taskIds", "Es wurde keine Aufgabe ausgewählt.");
+            if (!await repo.TechnicianExistsAsync(req.TechnicianId, ct))
+                return Validator.Single("technicianId", "Techniker nicht gefunden.");
+
+            var outcomes = await service.AssignAsync(req.TaskIds, req.TechnicianId, ct);
+            return Results.Ok(outcomes.Select(o =>
+                new BulkItemOutcomeDto(o.TaskId, o.Success, o.Error)).ToList());
+        });
+
+        // POST /tasks/bulk-schedule (noch kein UI — Vertrag vollständig umgesetzt)
+        api.MapPost("/tasks/bulk-schedule", async (
+            BulkScheduleRequest req, BulkSchedulingService service, CancellationToken ct) =>
+        {
+            var items = req.Items ?? [];
+            var requests = items
+                .Select(i => new BulkScheduler.Request(i.TaskId, i.TechnicianId, i.Start, i.End))
+                .ToList();
+            var report = await service.ScheduleAsync(requests, req.OverrideConflicts ?? false, ct);
+            return Results.Ok(new BulkReportDto(report.Items.Select(i => new BulkOutcomeDto(
+                i.TaskId, i.Success, i.Error,
+                i.Conflicts.Select(c => new ConflictDto(c.ExistingTaskId, c.OverlapStart, c.OverlapEnd)).ToList()
+            )).ToList()));
+        });
+    }
+}

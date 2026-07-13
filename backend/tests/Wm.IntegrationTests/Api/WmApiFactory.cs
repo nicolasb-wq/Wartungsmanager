@@ -48,14 +48,22 @@ public abstract class ApiTestBase(PostgresFixture fx) : IAsyncLifetime
 
     /// <summary>Registriert einen frischen Betrieb und liefert einen Client mit Bearer-Token.</summary>
     protected async Task<HttpClient> RegisterClientAsync(string? email = null)
+        => (await RegisterAsync(email)).Client;
+
+    /// <summary>Wie RegisterClientAsync, liefert zusätzlich die Org-Id (aus dem JWT)
+    /// — für Tests, die Daten direkt per EF in dieselbe Org seeden.</summary>
+    protected async Task<(HttpClient Client, Guid OrgId)> RegisterAsync(string? email = null)
     {
         var client = Factory.CreateClient();
         email ??= $"api-{Guid.NewGuid():N}@test.de";
         var resp = await client.PostAsJsonAsync("/api/auth/register",
             new { orgName = "API-Testbetrieb", email, password = "passwort-123456" });
         resp.EnsureSuccessStatusCode();
-        var token = (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString();
+        var token = (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
         client.DefaultRequestHeaders.Authorization = new("Bearer", token);
-        return client;
+        var orgId = Guid.Parse(
+            new Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler()
+                .ReadJsonWebToken(token).GetClaim("org").Value);
+        return (client, orgId);
     }
 }

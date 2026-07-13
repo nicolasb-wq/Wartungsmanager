@@ -6,14 +6,21 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
+using System.Text.Json.Serialization;
 using Wm.Api.Assets;
 using Wm.Api.Auth;
 using Wm.Api.Common;
 using Wm.Api.Crm;
+using Wm.Api.Tasks;
 using Wm.Infrastructure;
 using Wm.Infrastructure.Auth;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Enums als snake_case-Strings über den gesamten JSON-Verkehr (Vertrag: 'in_progress',
+// 'ok', 'na' …). Deckt Request-Body-Bindung UND Response-Serialisierung ab.
+builder.Services.ConfigureHttpJsonOptions(o =>
+    o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.SnakeCaseLower)));
 
 // --- Infrastruktur (DbContext als wm_app + Interceptors + Adapter + Services) ---
 var connectionString = builder.Configuration.GetConnectionString("App")
@@ -77,6 +84,7 @@ app.MapAuthEndpoints();
 app.MapCustomerEndpoints();
 app.MapAssetEndpoints();
 app.MapPlanEndpoints();
+app.MapTaskEndpoints();
 
 app.Run();
 
