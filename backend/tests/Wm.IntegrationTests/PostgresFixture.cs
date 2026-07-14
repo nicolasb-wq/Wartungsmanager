@@ -31,6 +31,9 @@ public sealed class PostgresFixture : IAsyncLifetime
     /// <summary>Superuser auf die Test-DB — NUR für Roh-Verifikation (umgeht RLS).</summary>
     public string AdminConnectionString { get; private set; } = "";
 
+    /// <summary>Migrator-Login (Tabellen-Owner) — für den Job-OrgEnumerator (B7).</summary>
+    public string MigratorConnectionString { get; private set; } = "";
+
     public async Task InitializeAsync()
     {
         _host = Environment.GetEnvironmentVariable("PGHOST") ?? _host;
@@ -41,6 +44,7 @@ public sealed class PostgresFixture : IAsyncLifetime
         var adminToPostgres = ConnString("postgres", _superUser, _superPass);
         AdminConnectionString = ConnString(DbName, _superUser, _superPass);
         AppConnectionString = ConnString(DbName, "wm_app", "app_dev_pw");
+        MigratorConnectionString = ConnString(DbName, "wm_migrator", "migrator_dev_pw");
 
         await using (var conn = new NpgsqlConnection(adminToPostgres))
         {

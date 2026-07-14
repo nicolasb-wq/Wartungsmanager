@@ -7,6 +7,7 @@ using Wm.Domain.Maintenance.Application;
 using Wm.Domain.Messaging.Application;
 using Wm.Infrastructure.Adapters;
 using Wm.Infrastructure.Auth;
+using Wm.Infrastructure.Mail;
 using Wm.Infrastructure.Persistence;
 using Wm.Infrastructure.Tenancy;
 
@@ -93,6 +94,38 @@ public static class DependencyInjection
         services.AddSingleton<TokenService>();
         services.AddSingleton<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
         services.AddScoped<AuthService>();
+        return services;
+    }
+
+    /// <summary>
+    /// B8 — Mail-Baustein. Ohne konfigurierten SMTP-Host wird ins Log geschrieben
+    /// statt gesendet (Dev/Test-Sicherheit). Registriert auch die zwei Services,
+    /// die auf die Sender warten (ReminderSend + WeeklyDigest, in B4 zurückgestellt).
+    /// </summary>
+    public static IServiceCollection AddWmMail(this IServiceCollection services, MailOptions options)
+    {
+        services.AddSingleton(options);
+        if (string.IsNullOrEmpty(options.Host))
+            services.AddScoped<IMailTransport, LoggingMailTransport>();
+        else
+            services.AddScoped<IMailTransport, SmtpMailTransport>();
+
+        services.AddScoped<IEmailSender, EmailSender>();
+        services.AddScoped<IInternalMailSender, InternalMailSender>();
+        services.AddScoped<ReminderSendService>();
+        services.AddScoped<WeeklyDigestService>();
+        return services;
+    }
+
+    /// <summary>
+    /// B7 — Job-Orchestratoren. Der OrgEnumerator nutzt die MIGRATOR-Verbindung
+    /// (org_job_read-Policy, Migration 013); die Job-Arbeit läuft je Org als
+    /// wm_app im Tenant-Scope. Hangfire selbst wird im Host verdrahtet (gated).
+    /// </summary>
+    public static IServiceCollection AddWmJobs(this IServiceCollection services, string migratorConnectionString)
+    {
+        services.AddSingleton(new Jobs.OrgEnumerator(migratorConnectionString));
+        services.AddScoped<Jobs.MaintenanceJobs>();
         return services;
     }
 }

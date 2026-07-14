@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using System.Text.Json.Serialization;
+using Hangfire;
+using Hangfire.PostgreSql;
 using Wm.Api.Assets;
 using Wm.Api.Auth;
 using Wm.Api.Common;
@@ -77,6 +79,24 @@ builder.Services.AddSingleton(new FeedOptions { Secret = feedSecret });
 builder.Services.AddScoped(sp => new IcsFeedService(
     sp.GetRequiredService<IIcsFeedPort>(), feedSecret));
 
+// --- B8: Mail (SMTP/Mailpit oder Logging-Fallback) + Reminder-/Digest-Services ---
+var mailOptions = builder.Configuration.GetSection("Mail").Get<Wm.Infrastructure.Mail.MailOptions>()
+    ?? new Wm.Infrastructure.Mail.MailOptions();
+builder.Services.AddWmMail(mailOptions);
+
+// --- B7: Job-Orchestratoren (immer registriert/testbar) + Hangfire (gated) ---
+var migratorConnection = builder.Configuration.GetConnectionString("Migrator") ?? connectionString;
+builder.Services.AddWmJobs(migratorConnection);
+var jobsEnabled = builder.Configuration.GetValue<bool>("Jobs:Enabled");
+if (jobsEnabled)
+{
+    builder.Services.AddHangfire(cfg => cfg
+        .SetDataCompatibilityLevel(Hangfire.CompatibilityLevel.Version_180)
+        .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
+        .UsePostgreSqlStorage(o => o.UseNpgsqlConnection(migratorConnection)));
+    builder.Services.AddHangfireServer();
+}
+
 // --- Rate-Limit gegen Brute-Force auf /auth (Vertrag §1: Pflicht) ---
 builder.Services.AddRateLimiter(limiter =>
 {
@@ -98,6 +118,19 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<TenantClaimMiddleware>();   // org-Claim → RLS-Kontext, NACH der Token-Validierung
 app.UseAuthorization();
+
+// B7: Recurring-Jobs registrieren (nur wenn Hangfire aktiv). Reihenfolge Reminder:
+// Planen (03:00) läuft nach der Generierung (02:00); Digest montags früh.
+if (jobsEnabled)
+{
+    var recurring = app.Services.GetRequiredService<Hangfire.IRecurringJobManager>();
+    recurring.AddOrUpdate<Wm.Infrastructure.Jobs.MaintenanceJobs>(
+        "generate-tasks", j => j.GenerateAllAsync(CancellationToken.None), "0 2 * * *");
+    recurring.AddOrUpdate<Wm.Infrastructure.Jobs.MaintenanceJobs>(
+        "send-reminders", j => j.RunRemindersAsync(CancellationToken.None), "0 3 * * *");
+    recurring.AddOrUpdate<Wm.Infrastructure.Jobs.MaintenanceJobs>(
+        "weekly-digest", j => j.RunWeeklyDigestAsync(CancellationToken.None), "0 6 * * 1");
+}
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapAuthEndpoints();

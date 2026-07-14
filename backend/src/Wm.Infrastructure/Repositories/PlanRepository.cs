@@ -20,6 +20,11 @@ public sealed class PlanRepository(WmDbContext ctx)
             .Where(p => p.AssetId == assetId)
             .Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct)), ct);
 
+    /// <summary>Alle aktiven Plan-Ids der aktuellen Org (B7-Generierungsjob).</summary>
+    public Task<IReadOnlyList<Guid>> ActivePlanIdsAsync(CancellationToken ct = default)
+        => ctx.InTxAsync<IReadOnlyList<Guid>>(async () => await ctx.MaintenancePlans.AsNoTracking()
+            .Where(p => p.IsActive).Select(p => p.Id).ToListAsync(ct), ct);
+
     /// <summary>Upsert: reaktiviert/aktualisiert den Plan der Anlage oder legt ihn an.
     /// null ⇒ Anlage existiert nicht (oder fremde Org). Setzt isActive=true.</summary>
     public Task<MaintenancePlan?> UpsertAsync(

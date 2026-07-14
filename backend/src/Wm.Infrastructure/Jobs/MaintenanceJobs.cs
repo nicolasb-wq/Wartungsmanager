@@ -1,0 +1,64 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Wm.Domain.Maintenance.Application;
+using Wm.Domain.Messaging.Application;
+using Wm.Infrastructure.Repositories;
+using Wm.Infrastructure.Tenancy;
+
+namespace Wm.Infrastructure.Jobs;
+
+/// <summary>
+/// B7 — Die wiederkehrenden Jobs. Jeder iteriert ALLE Orgs und führt die Arbeit
+/// je Org im Tenant-Scope aus (TenantScopeRunner setzt den RLS-GUC pro Iteration).
+/// Ein Fehler in einer Org bricht die anderen NICHT ab (isoliert, geloggt) —
+/// ein defekter Mandant darf nicht den ganzen nächtlichen Lauf killen.
+/// Hangfire hängt nur den Cron an diese Methoden; die Logik ist framework-frei
+/// testbar.
+/// </summary>
+public sealed class MaintenanceJobs(
+    OrgEnumerator orgs, TenantScopeRunner runner, ILogger<MaintenanceJobs> logger)
+{
+    /// <summary>Nächtlich: fehlende Aufgaben für alle aktiven Pläne erzeugen.</summary>
+    public Task GenerateAllAsync(CancellationToken ct = default)
+        => ForEachOrg("GenerateForPlan", async sp =>
+        {
+            var plans = sp.GetRequiredService<PlanRepository>();
+            var service = sp.GetRequiredService<MaintenancePlanService>();
+            foreach (var planId in await plans.ActivePlanIdsAsync(ct))
+                await service.GenerateForPlanAsync(planId, ct);
+        }, ct);
+
+    /// <summary>Nächtlich, REIHENFOLGE: erst planen (queued), dann senden.</summary>
+    public Task RunRemindersAsync(CancellationToken ct = default)
+        => ForEachOrg("Reminder", async sp =>
+        {
+            await sp.GetRequiredService<ReminderPlanningService>().PlanAsync(ct);
+            await sp.GetRequiredService<ReminderSendService>().SendAsync(ct);
+        }, ct);
+
+    /// <summary>Montags früh: interner Wochen-Digest.</summary>
+    public Task RunWeeklyDigestAsync(CancellationToken ct = default)
+        => ForEachOrg("WeeklyDigest", async sp =>
+            await sp.GetRequiredService<WeeklyDigestService>().RunAsync(ct), ct);
+
+    private async Task ForEachOrg(string job, Func<IServiceProvider, Task> work, CancellationToken ct)
+    {
+        var orgIds = await orgs.AllOrganizationIdsAsync(ct);
+        logger.LogInformation("Job {Job}: starte für {Count} Organisation(en).", job, orgIds.Count);
+        int ok = 0, failed = 0;
+        foreach (var orgId in orgIds)
+        {
+            try
+            {
+                await runner.RunAsTenant(orgId, work);
+                ok++;
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                logger.LogError(ex, "Job {Job} für Org {OrgId} fehlgeschlagen — übersprungen.", job, orgId);
+            }
+        }
+        logger.LogInformation("Job {Job}: {Ok} ok, {Failed} fehlgeschlagen.", job, ok, failed);
+    }
+}

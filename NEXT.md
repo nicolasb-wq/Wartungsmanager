@@ -14,9 +14,32 @@
 - ✅ **B5 abgeschlossen**: Auth komplett (Migration 011, AuthService, JWT,
   Endpoints, Rate-Limit), 8 Integrationstests + SQL-Suite A1–A4 + HTTP-Smoke
 - ✅ **B6 abgeschlossen**: ALLE Endpoints des Vertrags (§2–§9) + Migration 012.
-  Aktueller Ist-Stand: **195** .NET · **101** Integration (HTTP+EF) · **6/6**
-  SQL-Suiten · **51** Vitest · tsc sauber
+- ✅ **B7+B8 abgeschlossen** — **PHASE B KOMPLETT (B1–B8)**. Mail-Versand
+  (MailKit/SMTP + Logging-Fallback) und Hangfire-Jobs (Generierung, Reminder
+  Plan→Send, Digest) je Org-Scope. Aktueller Ist-Stand: **195** .NET · **104**
+  Integration (HTTP+EF+Jobs) · **6/6** SQL-Suiten · **51** Vitest · tsc sauber
 - ✅ **Phase A abgeschlossen** (A1–A4), siehe unten
+
+## Session 2026-07-13 (Fortsetzung) — B7 Jobs + B8 Mail (Phase B abgeschlossen)
+- **B8 Mail**: MailKit-SMTP-Adapter (Dev: Mailpit) + LoggingMailTransport-
+  Fallback (ohne SMTP-Host wird nur geloggt — nichts geht versehentlich raus).
+  EmailSender (Testmodus-Banner im Betreff) + InternalMailSender (Digest).
+  AddWmMail aktiviert die in B4 zurückgestellten ReminderSend-/WeeklyDigest-
+  Services. Template-Rendering minimal (Port liefert nur Template-Namen).
+- **B7 Jobs**: Migration 013 (org_job_read-Policy TO wm_migrator, ADR-0008 —
+  KEIN BYPASSRLS). OrgEnumerator (Migrator-Verbindung, Dummy-Org gegen
+  tenant_isolation). MaintenanceJobs: GenerateAll / RunReminders (Plan→Send,
+  Reihenfolge!) / RunWeeklyDigest — je Org via TenantScopeRunner, Fehler pro Org
+  isoliert (ein defekter Mandant killt den Lauf nicht). Hangfire gated hinter
+  Jobs:Enabled (Dev/Test laufen ohne Hangfire-Server), Cron 02/03/Mo-06 Uhr.
+- **Job-Tests (Integration, echtes PG)**: OrgEnumerator sieht alle Orgs über die
+  Policy; RunReminders plant+sendet end-to-end im Testmodus (Umleitung an
+  Betriebsadresse, [TESTMODUS]-Banner) — beweist B7+B8 zusammen; leerer Fall
+  sendet nichts. Fake-IMailTransport zählt statt zu senden.
+- Neue Pins: MailKit 4.17.0 · Hangfire.AspNetCore 1.8.23 · Hangfire.PostgreSql 1.21.1.
+- **Betriebs-Config (ENV in Prod):** Auth__JwtSecret, Feed__Secret (Pflicht
+  außerhalb Dev), Mail__Host/Port/FromEmail (leer ⇒ Logging), Jobs__Enabled=true
+  aktiviert Hangfire, ConnectionStrings__Migrator (für OrgEnumerator).
 
 ## Session 2026-07-13 (Fortsetzung) — B6 Endpoints (Vertrag §2–§9)
 In 5 vertikalen Slices (je committed, je HTTP-integrationsgetestet über
@@ -261,10 +284,12 @@ Reihenfolge strikt, jede Nummer endet grün (in der CI):
       handschriftlich, zentraler RFC-7807-Handler, BulkAssignService (§5).
       101 HTTP-Integrationstests über WebApplicationFactory. ADR-0004 geschrieben.
       Details im Sessionblock oben. NÄCHSTES: B7 (Hangfire-Jobs) + B8 (Mail).
-- [ ] **B7 Hangfire-Jobs**: GenerateForPlan (alle aktiven Pläne), Reminder
-      Planning→Send (Reihenfolge!), montags WeeklyDigest — je im Org-Scope.
-- [ ] **B8 Mail-Versand**: SMTP-Adapter (dev: Mailpit), IEmailSender +
-      IInternalMailSender implementieren. Testmodus-Default AN.
+- [x] **B7 Hangfire-Jobs** ✅ 2026-07-13: MaintenanceJobs (GenerateAll, Reminder
+      Plan→Send, WeeklyDigest) je Org-Scope via TenantScopeRunner, Fehler pro Org
+      isoliert. Migration 013 + OrgEnumerator (ADR-0008). Hangfire gated. 3 Tests.
+- [x] **B8 Mail-Versand** ✅ 2026-07-13: MailKit-SMTP (Dev: Mailpit) +
+      Logging-Fallback. EmailSender (Testmodus-Banner) + InternalMailSender.
+      Reminder-/Digest-Services aktiviert. Durch den Reminder-Job-Test bewiesen.
 
 ## Phase B — (Original-Notizen)
 

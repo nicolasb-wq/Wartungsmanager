@@ -7,6 +7,9 @@
   <ItemGroup>
     <!-- B5: JWT-Validierung (Bearer), Version aus der 10.0.x-Reihe. -->
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.9" />
+    <!-- B7: Hangfire-Scheduler (nur aktiv, wenn Jobs:Enabled=true). -->
+    <PackageReference Include="Hangfire.AspNetCore" Version="1.8.23" />
+    <PackageReference Include="Hangfire.PostgreSql" Version="1.21.1" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Wm.Domain\Wm.Domain.csproj" />

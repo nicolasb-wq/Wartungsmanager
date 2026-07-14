@@ -1,0 +1,11 @@
+-- 013_job_org_enumeration.sql
+-- B7: Die nächtlichen Jobs müssen ALLE Organisationen iterieren (je Org im
+-- Scope). organization ist FORCE RLS (003) — auch der Owner unterliegt den
+-- Policies, wm_app sieht nur die eigene Org. Statt eines pauschalen RLS-Bypass
+-- (BYPASSRLS-Rolle): eine ROLLENSPEZIFISCHE, rein LESENDE Policy für den
+-- Migrator, der die Jobs die Org-Liste beschafft. wm_app bleibt strikt auf
+-- tenant_isolation beschränkt; die eigentliche Job-Arbeit läuft weiter als
+-- wm_app im Tenant-Scope (RLS aktiv). Der Enumerator setzt vorher eine
+-- Dummy-Org, damit die (für alle Rollen geltende) tenant_isolation-Policy
+-- nicht am fehlenden GUC scheitert, sondern sauber false liefert.
+CREATE POLICY org_job_read ON organization FOR SELECT TO wm_migrator USING (true);

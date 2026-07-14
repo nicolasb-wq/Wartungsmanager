@@ -1,0 +1,47 @@
+using Wm.Domain.Messaging.Application;
+
+namespace Wm.Infrastructure.Mail;
+
+/// <summary>
+/// B8 — Vorlagen für externe Kunden-Mails. Der Port übergibt nur den Template-
+/// Namen (keine personalisierten Daten), daher generische, rechtssichere Texte.
+/// HTML/Personalisierung ist Folgearbeit; hier zählt der Versandweg.
+/// </summary>
+internal static class MailTemplates
+{
+    public static (string Subject, string Body) Render(string template) => template switch
+    {
+        "reminder_upcoming" => (
+            "Erinnerung: Ihre Wartung steht an",
+            "Guten Tag,\n\nfür eine Ihrer Anlagen steht demnächst die regelmäßige "
+            + "Wartung an. Ihr Fachbetrieb meldet sich zur Terminabstimmung bei Ihnen.\n\n"
+            + "Mit freundlichen Grüßen\nIhr SHK-Fachbetrieb"),
+        _ => (
+            "Nachricht Ihres Fachbetriebs",
+            "Guten Tag,\n\nIhr Fachbetrieb hat eine Nachricht für Sie hinterlegt.\n\n"
+            + "Mit freundlichen Grüßen\nIhr SHK-Fachbetrieb"),
+    };
+}
+
+/// <summary>
+/// B8 — Externer Versand (Kunden-Erinnerungen). Testmodus-Banner im Betreff, wenn
+/// die Mail an die Betriebsadresse umgeleitet wurde (SendGate/Vertrag AP 6.2 Nr. 5).
+/// </summary>
+public sealed class EmailSender(IMailTransport transport) : IEmailSender
+{
+    public Task SendAsync(string toEmail, string template, bool testModeBanner, CancellationToken ct = default)
+    {
+        var (subject, body) = MailTemplates.Render(template);
+        if (testModeBanner)
+            subject = "[TESTMODUS] " + subject;
+        return transport.SendAsync(new OutgoingMail(toEmail, subject, body), ct);
+    }
+}
+
+/// <summary>B8 — Interner Versand (Wochen-Digest an Büro/Admin). Kein Banner, kein
+/// Testmodus — geht immer an die hinterlegte Betriebsadresse.</summary>
+public sealed class InternalMailSender(IMailTransport transport) : IInternalMailSender
+{
+    public Task SendAsync(string toEmail, string subject, string body, CancellationToken ct = default)
+        => transport.SendAsync(new OutgoingMail(toEmail, subject, body), ct);
+}
