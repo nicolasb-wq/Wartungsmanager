@@ -1,0 +1,33 @@
+# D1/D3 — Caddy: liefert das gebaute Frontend (SPA) UND spiegelt /api + /health
+# auf den API-Container. Auto-HTTPS macht Caddy selbst, sobald WM_DOMAIN ein
+# echter Hostname ist (Let's Encrypt); für lokale Tests WM_DOMAIN=:80 setzen.
+
+{
+    # ACME-Kontakt (Zertifikats-Ablaufwarnungen). Bei :80 ohne TLS ungenutzt.
+    email {$WM_ACME_EMAIL:admin@example.com}
+}
+
+{$WM_DOMAIN::80} {
+    encode gzip zstd
+
+    # API + Health-Probe zum Backend (interner Compose-Hostname "api").
+    @backend path /api/* /health
+    handle @backend {
+        reverse_proxy api:8080
+    }
+
+    # Alles andere: statische SPA mit History-Fallback auf index.html.
+    handle {
+        root * /srv
+        try_files {path} /index.html
+        file_server
+    }
+
+    header {
+        # Schlanke, sinnvolle Defaults. HSTS setzt Caddy bei aktivem TLS selbst.
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy strict-origin-when-cross-origin
+        -Server
+    }
+}

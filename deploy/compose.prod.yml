@@ -1,0 +1,116 @@
+# D1/D2/D3 — Produktions-Compose (Hetzner). Aufruf aus der Repo-Wurzel:
+#   docker compose --env-file deploy/.env -f deploy/compose.prod.yml up -d --build
+#
+# Rollen: postgres (Daten), migrate (einmaliger Schema-/Passwort-Lauf), api
+# (.NET + PDF-Stack), caddy (SPA + Reverse-Proxy + Auto-HTTPS), backup (pg_dump).
+# Secrets kommen aus deploy/.env (siehe .env.example) — NIE committen.
+
+name: wartungsmanager
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      POSTGRES_DB: wartungsmanager
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d wartungsmanager"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # Kein Host-Port: die DB ist nur im internen Compose-Netz erreichbar.
+
+  # Einmaliger Migrationslauf (idempotent). Läuft als Superuser, spielt neue
+  # Migrationen ein und setzt die Rollen-Passwörter aus den Secrets. Danach exit 0.
+  migrate:
+    image: postgres:16
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      PGDATABASE: wartungsmanager
+      WM_APP_PASSWORD: ${WM_APP_PASSWORD}
+      WM_MIGRATOR_PASSWORD: ${WM_MIGRATOR_PASSWORD}
+      MIGRATIONS_DIR: /work/db/migrations
+    volumes:
+      - ../db:/work/db:ro
+      - ./migrate.sh:/work/migrate.sh:ro
+    entrypoint: ["bash", "/work/migrate.sh"]
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    image: wartungsmanager/api:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__App: "Host=postgres;Database=wartungsmanager;Username=wm_app;Password=${WM_APP_PASSWORD}"
+      ConnectionStrings__Migrator: "Host=postgres;Database=wartungsmanager;Username=wm_migrator;Password=${WM_MIGRATOR_PASSWORD}"
+      Auth__JwtSecret: ${WM_JWT_SECRET}
+      Feed__Secret: ${WM_FEED_SECRET}
+      Jobs__Enabled: "true"
+      # Mail: ohne Host wird nur geloggt (B8-Fallback). Für echten Versand setzen.
+      Mail__Host: ${WM_MAIL_HOST:-}
+      Mail__Port: ${WM_MAIL_PORT:-587}
+      Mail__User: ${WM_MAIL_USER:-}
+      Mail__Password: ${WM_MAIL_PASSWORD:-}
+      Mail__FromAddress: ${WM_MAIL_FROM:-}
+    # Kein Host-Port: nur Caddy spricht die API an (internes Netz).
+
+  caddy:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.frontend
+    image: wartungsmanager/frontend:latest
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      WM_DOMAIN: ${WM_DOMAIN}
+      WM_ACME_EMAIL: ${WM_ACME_EMAIL}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data      # Zertifikate — MUSS persistent sein (ACME-Rate-Limits)
+      - caddy_config:/config
+
+  # D3 — nächtliches pg_dump ins Backup-Volume (Rotation im Skript).
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      PGDATABASE: wartungsmanager
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./backup.sh:/usr/local/bin/backup.sh:ro
+      - backups:/backups
+    entrypoint: ["bash", "/usr/local/bin/backup.sh", "loop"]
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+  backups:

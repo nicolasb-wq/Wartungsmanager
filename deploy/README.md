@@ -1,0 +1,106 @@
+# Deploy (Phase D) — Wartungsmanager auf einem Server (z. B. Hetzner)
+
+Vier Container plus ein Backup-Dienst, orchestriert über `compose.prod.yml`:
+
+| Dienst     | Image / Build                     | Aufgabe |
+|------------|-----------------------------------|---------|
+| `postgres` | `postgres:16`                     | Daten (RLS), persistentes Volume `pgdata` |
+| `migrate`  | `postgres:16` + `migrate.sh`      | einmaliger, **idempotenter** Schema-Lauf + Rollen-Passwörter |
+| `api`      | `Dockerfile.api` (.NET + Node + Chromium) | REST-API, Jobs (Hangfire), PDF-Rendering |
+| `caddy`    | `Dockerfile.frontend` (Vite-Build → Caddy) | SPA ausliefern, `/api`+`/health` proxen, **Auto-HTTPS** |
+| `backup`   | `postgres:16` + `backup.sh`       | nächtliches `pg_dump` mit Rotation |
+
+Warum das API-Image so gebaut ist: Das Protokoll-PDF (C2/ADR-0006) rendert über
+Playwright/Chromium. Das Runtime-Image ist deshalb das offizielle
+**Microsoft-Playwright-Image** (Node + Chromium + System-Libs) und die .NET-App
+wird **self-contained** publiziert — so braucht das Runtime-Image keine
+.NET-Runtime, und beide Basis-Images kommen von `mcr.microsoft.com`.
+
+## Voraussetzungen
+
+- Ein Server (Ubuntu 22.04/24.04) mit **Docker + Docker Compose v2**.
+- Eine Domain, deren **A-Record auf die Server-IP** zeigt (für Let's-Encrypt).
+- Offene Ports **80** und **443**.
+
+## Erststart
+
+```bash
+git clone <repo> && cd wartungsmanager
+
+cp deploy/.env.example deploy/.env
+# Secrets erzeugen und eintragen:
+#   openssl rand -base64 48   # je für JWT, Feed, DB-Passwörter
+$EDITOR deploy/.env           # mind. WM_DOMAIN + alle CHANGEME-Werte
+
+docker compose --env-file deploy/.env -f deploy/compose.prod.yml up -d --build
+```
+
+Ablauf beim Start: `postgres` wird gesund → `migrate` spielt alle Migrationen ein
+und setzt die Rollen-Passwörter → `api` startet (wartet auf `migrate`) → `caddy`
+holt automatisch das TLS-Zertifikat. Danach: **https://DEINE-DOMAIN** öffnen →
+„Registrieren" → der C5-Kernpfad läuft (Kunde → Anlage → Plan → Protokoll → PDF).
+
+## Updates / neue Migrationen
+
+```bash
+git pull
+docker compose --env-file deploy/.env -f deploy/compose.prod.yml up -d --build
+```
+
+`migrate` ist idempotent (Tracking-Tabelle `schema_migrations`): nur **neue**
+Migrationsdateien werden angewendet, bereits angewendete übersprungen. Migrationen
+sind append-only — Schemaänderungen als **neue** `db/migrations/NNN_*.sql`-Datei,
+nie bestehende editieren (der Lauf warnt bei geänderter Checksumme).
+
+## Backups & Restore
+
+Der `backup`-Dienst schreibt täglich ~03:30 ein `pg_dump` nach dem Volume
+`backups` (Aufbewahrung `BACKUP_KEEP_DAYS`). Einzel-Dump von Hand:
+
+```bash
+docker compose -f deploy/compose.prod.yml exec backup bash /usr/local/bin/backup.sh once
+```
+
+Restore (Beispiel):
+
+```bash
+docker compose -f deploy/compose.prod.yml exec -T postgres \
+  psql -U postgres -d wartungsmanager < <(gunzip -c /pfad/zu/wartungsmanager-YYYYMMDD-HHMMSS.sql.gz)
+```
+
+**Off-Site dringend empfohlen:** das `backups`-Volume regelmäßig auf Object
+Storage spiegeln (z. B. `rclone sync … remote:wm-backups`) — ein Server-Ausfall
+darf nicht Daten und Backup gleichzeitig treffen.
+
+## Betrieb
+
+- Logs: `docker compose -f deploy/compose.prod.yml logs -f api`
+- Health: `curl -fsS https://DEINE-DOMAIN/health` → `{"status":"ok"}`
+- Caddyfile lokal prüfen: `docker run --rm -v "$PWD/deploy/Caddyfile:/c" caddy:2-alpine caddy validate --config /c`
+
+## In DIESER Sandbox verifiziert (echte Läufe, kein „müsste gehen")
+
+- ✅ **API-Image gebaut** (`deploy/Dockerfile.api`, nur MCR + npmjs) — 4,09 GB.
+- ✅ **PDF-Rendering IM Image** bewiesen: `render-pdf.mjs` erzeugt im Container ein
+  gültiges PDF (`%PDF`, Chromium unter `/ms-playwright/chromium-1194`).
+- ✅ **API-Container bootet in Prod-Konfig** (Jobs an): `/health` = ok, Hangfire
+  legt seine 12 Tabellen im `hangfire`-Schema an (Migration 016).
+- ✅ **Voller C5-Kernpfad grün GEGEN den containerisierten API** (Browser →
+  Registrieren → … → signiertes PDF, ~38 KB) — der Deploy-Artefakt rendert echt.
+- ✅ **`migrate.sh` idempotent**: 16 neu, beim zweiten Lauf 0 neu / 16 vorhanden.
+- ✅ **Frontend-Build** (`VITE_API_MODE=real npm run build`) grün, `dist/` 368 KB.
+
+### NICHT in der Sandbox lauffähig (kein Mangel der Artefakte)
+
+- `docker compose up` als Ganzes: `postgres:16` und `caddy:2-alpine` liegen auf
+  **Docker Hub**, das die Egress-Policy dieser Sandbox blockt (403 auf die
+  Blob-CDN). Auf einem normalen Server (Hetzner) ziehen diese Images regulär.
+  Die API wurde deshalb hier gegen ein **natives** PostgreSQL 16 verifiziert
+  (identische Migrationen, identische Rollen), das Frontend über `caddy validate`
+  bzw. den nachgewiesenen Vite-Build.
+
+## Bekannte Punkte
+
+- Transitiv zieht `Hangfire.PostgreSql` ein altes `Newtonsoft.Json` (Advisory
+  NU1903) herein. Betrifft nur die interne Job-Serialisierung; ein Pin auf eine
+  neuere Version ist ein sinnvoller Folgeschritt (eigener Slice).

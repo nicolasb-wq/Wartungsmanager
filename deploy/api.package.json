@@ -1,0 +1,8 @@
+{
+  "name": "wm-api-pdf-runtime",
+  "private": true,
+  "description": "Nur die Playwright-Laufzeit für die PDF-Node-Brücke (render-pdf.mjs). Die Browser liegen im MCR-Playwright-Image unter /ms-playwright; hier wird nur das playwright-Paket selbst installiert (Version passend zum Image-Tag).",
+  "dependencies": {
+    "playwright": "1.56.1"
+  }
+}

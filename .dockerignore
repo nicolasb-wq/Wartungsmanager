@@ -1,0 +1,12 @@
+# Build-Kontext schlank halten (gilt für beide Images, Kontext = Repo-Wurzel).
+**/bin
+**/obj
+**/node_modules
+frontend/dist
+**/.git
+**/.vs
+**/.idea
+*.user
+deploy/.env
+# Backups/DB-Daten nie in ein Image kopieren:
+**/*.sql.gz

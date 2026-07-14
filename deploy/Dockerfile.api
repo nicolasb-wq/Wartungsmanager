@@ -1,0 +1,67 @@
+# API-Image (Wm.Api) inkl. PDF-Rendering-Stack.
+# Build-Kontext = Repo-Wurzel (wartungsmanager/).
+#
+# Warum diese Basis-Images: Das PDF (C2/ADR-0006) rendert über eine Node-Brücke
+# (render-pdf.mjs) mit Playwright/Chromium. Statt Node + Chromium + System-Libs
+# mühsam in ein .NET-Runtime-Image zu fummeln, ist das RUNTIME-Image das offizielle
+# Microsoft-Playwright-Image (Node + Chromium + alle Abhängigkeiten, versioniert)
+# und die App wird SELF-CONTAINED publiziert — so braucht das Runtime-Image gar
+# keine .NET-Runtime. Beide Images kommen von mcr.microsoft.com.
+#
+# Optionale Sandbox-Args (in normaler Umgebung leer lassen):
+#   --build-arg HTTPS_PROXY=... --network=host \
+#   --secret id=ca_bundle,src=/pfad/zur/ca-bundle.crt
+# In freier Internet-Umgebung (Hetzner) reicht:  docker build -f deploy/Dockerfile.api .
+
+# ---------- Build: .NET SDK (self-contained publish) ----------
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+ARG HTTPS_PROXY=
+ARG HTTP_PROXY=
+ENV HTTPS_PROXY=${HTTPS_PROXY} HTTP_PROXY=${HTTP_PROXY}
+WORKDIR /src
+COPY backend/ ./backend/
+# Restore + Publish in EINEM RUN, damit die (nur in der Sandbox nötige) CA als
+# BuildKit-Secret zur Verfügung steht. linux-x64 passt zum Playwright-Runtime (noble).
+RUN --mount=type=secret,id=ca_bundle \
+    sh -c 'if [ -f /run/secrets/ca_bundle ]; then export SSL_CERT_FILE=/run/secrets/ca_bundle; fi; \
+      dotnet publish backend/src/Wm.Api/Wm.Api.csproj \
+        -c Release -r linux-x64 --self-contained true \
+        -p:PublishTrimmed=false -o /publish'
+
+# ---------- Runtime: Playwright (Node + Chromium + Deps) ----------
+FROM mcr.microsoft.com/playwright:v1.56.1-noble AS runtime
+ARG HTTPS_PROXY=
+ARG HTTP_PROXY=
+WORKDIR /app
+
+# Nur das playwright-Paket installieren (Browser sind im Image unter /ms-playwright).
+COPY deploy/api.package.json ./package.json
+RUN --mount=type=secret,id=ca_bundle \
+    sh -c 'if [ -f /run/secrets/ca_bundle ]; then npm config set cafile /run/secrets/ca_bundle; fi; \
+      if [ -n "'"${HTTPS_PROXY}"'" ]; then npm config set proxy "'"${HTTPS_PROXY}"'"; npm config set https-proxy "'"${HTTPS_PROXY}"'"; fi; \
+      npm install --omit=dev --no-audit --no-fund && npm cache clean --force'
+
+# App (self-contained) + Node-Render-Brücke + Entrypoint.
+COPY --from=build /publish ./
+COPY backend/tools/render-pdf.mjs ./tools/render-pdf.mjs
+COPY deploy/api-entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh ./Wm.Api
+
+# Nicht-root: das Playwright-Image bringt den User "pwuser" mit.
+RUN chown -R pwuser:pwuser /app
+USER pwuser
+
+ENV ASPNETCORE_URLS=http://+:8080 \
+    DOTNET_gcServer=0 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    Pdf__NodePath=node \
+    Pdf__NodeModulesPath=/app/node_modules \
+    Pdf__ScriptPath=/app/tools/render-pdf.mjs \
+    Jobs__Enabled=true \
+    ASPNETCORE_ENVIRONMENT=Production
+
+EXPOSE 8080
+# Deploy-Probe (ASP.NET /health, siehe Program.cs).
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
+  CMD [ "node", "-e", "require('http').get('http://localhost:8080/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))" ]
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

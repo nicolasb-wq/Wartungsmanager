@@ -3,6 +3,10 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Phase D (Deploy) D1–D3 fertig** (2026-07-14): API-Image (nur MCR) gebaut,
+  PDF-Render im Container + **voller C5-Kernpfad grün gegen den containerisierten
+  API**, `migrate.sh` idempotent, Frontend-Build grün, Compose validiert. Nur D4
+  (echter Pilot) braucht den realen Server. Details/Grenzen unter Phase D.
 - ✅ **C5 „arbeitsfähig" ERREICHT** (2026-07-14): echter Browser-E2E-Kernpfad
   grün (Registrieren → … → signiertes Protokoll → PDF-Download). Ebenen:
   **196** .NET-Unit · **107** Integration · **6/6** SQL-Suiten · **51** Vitest ·
@@ -365,12 +369,44 @@ Reihenfolge strikt, jede Nummer endet grün (in der CI):
       Vitest · E2E grün (run-e2e.sh).
 
 ## Phase D — Deploy (Hetzner)
-- [ ] **D1 Docker-Images**: Api + Frontend (Caddy served static + reverse proxy),
-      compose.prod.yml mit PG-Volume, Secrets via .env (nie committen).
-- [ ] **D2 Migrationslauf**: wm_migrator-Rolle im Deploy-Schritt, App läuft als
-      wm_app (Rollen-Trennung ist bereits in den Migrationen angelegt).
-- [ ] **D3 Backups + TLS**: pg_dump-Cron auf Object Storage, Caddy Auto-HTTPS.
+Alle Artefakte unter `deploy/` (+ `docs/decisions/ADR-0010`). Details/Anleitung:
+`deploy/README.md`. In DIESER Sandbox real verifiziert, wo möglich (siehe unten).
+- [x] **D1 Docker-Images** ✅ 2026-07-14: `Dockerfile.api` (ADR-0010: 2-Stufen,
+      **nur mcr.microsoft.com** — SDK-Build → self-contained → Playwright-Image
+      als Runtime, so kommen Node+Chromium fertig mit; `api.package.json` pinnt
+      playwright 1.56.1). `Dockerfile.frontend` (Vite-Build → Caddy). `Caddyfile`
+      (SPA + Reverse-Proxy /api+/health, Auto-HTTPS). `compose.prod.yml` (5 Dienste,
+      PG-Volume, Secrets aus `deploy/.env`, `.env.example` als Vorlage; `.dockerignore`).
+      **Verifiziert:** API-Image gebaut (4,09 GB); PDF-Render IM Container grün
+      (`%PDF`); Container bootet in Prod-Konfig (Jobs an, `/health` ok); **voller
+      C5-Kernpfad grün GEGEN den containerisierten API** (Browser → signiertes PDF
+      ~38 KB); Frontend-Build (`VITE_API_MODE=real`) grün.
+- [x] **D2 Migrationslauf** ✅ 2026-07-14: `deploy/migrate.sh` — idempotent über
+      Tracking-Tabelle `schema_migrations` (Checksumme, Append-only-Warnung), läuft
+      als Superuser (Migrationen brauchen CREATE ROLE/OWNER), setzt danach die
+      **Rollen-Passwörter aus Secrets** (überschreibt die Dev-Defaults aus 002).
+      Als `migrate`-Dienst in Compose vor `api` (`service_completed_successfully`).
+      **Verifiziert:** 1. Lauf 16 neu, 2. Lauf 0 neu / 16 vorhanden. Migration 016
+      neu: `hangfire`-Schema `AUTHORIZATION wm_migrator` (Hangfire durfte sonst als
+      Nicht-DB-Owner sein Schema nicht anlegen → 42501 beim Boot).
+- [x] **D3 Backups + TLS** ✅ 2026-07-14: `deploy/backup.sh` (nächtliches `pg_dump
+      | gzip`, Rotation über `BACKUP_KEEP_DAYS`, Off-Site-Hinweis rclone/S3) als
+      `backup`-Dienst. TLS: Caddy Auto-HTTPS (Let's Encrypt) im `Caddyfile`, sobald
+      `WM_DOMAIN` ein echter Host ist; Zertifikate im Volume `caddy_data`.
 - [ ] **D4 Pilotbetrieb**: 1 echter Betrieb, Testmodus an, Feedbackschleife.
+      (Braucht den echten Server + Domain — nicht in der Sandbox durchführbar.)
+
+### Sandbox-Grenze (ehrlich dokumentiert)
+`docker compose up` als Ganzes lief hier NICHT: `postgres:16` und `caddy:2-alpine`
+liegen auf Docker Hub, dessen Blob-CDN die Egress-Policy der Sandbox mit 403 blockt
+(`mcr.microsoft.com` und npmjs sind frei — daher baut das API-Image). Ersatz-Nachweis:
+API-Container gegen **natives** PostgreSQL 16 (identische Migrationen/Rollen), Compose
+per `docker compose config` validiert, Frontend über den nachgewiesenen Vite-Build.
+Auf dem Zielserver (Hetzner) ziehen die Docker-Hub-Images regulär.
+
+### Bekannter Folgepunkt
+`Hangfire.PostgreSql` zieht transitiv ein altes `Newtonsoft.Json` (Advisory NU1903);
+nur interne Job-Serialisierung. Pin auf neuere Version = eigener kleiner Slice.
 
 ## Meilenstein-Gates (nach jeder Phase, KEIN Weiterschreiten ohne)
 1. Alle Testebenen grün (dann inkl. Integrationstests aus B3)
@@ -395,6 +431,7 @@ mechanische Adapter-Arbeit gegen dokumentierte Verträge, kein Neu-Design.
 - ADR-0003 snake_case-Strategie (bei B2) · ADR-0004 Validierungslib (bei B6)
 - ADR-0006 PDF-Ablage: Object Storage vs. bytea (bei C2)
 - ADR-0009 Unterschrift als Data-URL im Abschluss (bei C5, Migration 015)
+- ADR-0010 Container-Strategie: self-contained .NET auf MCR-Playwright-Image (bei D1)
 
 ## Nächste Schritte (nach C5)
 - **Benutzer-/Techniker-Verwaltung (AP 2.x):** Nutzer anlegen/Rollen, damit
