@@ -12,8 +12,8 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { setAuthToken } from '../client'
 import {
-  createHttpAssets, createHttpCustomers, createHttpFeed, createHttpMe, createHttpProtocols,
-  createHttpTasks, createHttpUsers,
+  createHttpAssets, createHttpCustomers, createHttpFeed, createHttpMe, createHttpOrgSettings,
+  createHttpProtocols, createHttpTasks, createHttpUsers,
 } from '../httpApis'
 import type { CustomerInput } from '../../types'
 
@@ -27,6 +27,7 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
   const feed = createHttpFeed()
   const me = createHttpMe()
   const users = createHttpUsers()
+  const orgSettings = createHttpOrgSettings()
 
   let token = ''
   beforeAll(async () => {
@@ -215,6 +216,23 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
     const outcomes = await tasks.bulkAssign([task.id], tech.id)
     expect(outcomes.every((o) => o.success)).toBe(true)
     expect((await tasks.list()).find((t) => t.id === task.id)?.technicianId).toBe(tech.id)
+  })
+
+  it('D4 Org-Einstellungen: Testmodus-Default AN, Scharfschalten wirkt auch in /me', async () => {
+    const s = await orgSettings.get()
+    expect(s.externalMailTestMode).toBe(true)          // Sicherheits-Default
+    expect((await me.get()).externalMailTestMode).toBe(true)
+
+    const updated = await orgSettings.update({
+      externalMailTestMode: false, externalRemindersEnabled: true, reminderLeadDays: 21,
+    })
+    expect(updated.externalMailTestMode).toBe(false)
+    expect(updated.reminderLeadDays).toBe(21)
+    // /me spiegelt den neuen Testmodus (daran hängt das App-Banner).
+    expect((await me.get()).externalMailTestMode).toBe(false)
+
+    // Zurücksetzen, damit die Reihenfolge anderer Fälle keine Rolle spielt.
+    await orgSettings.update({ externalMailTestMode: true, externalRemindersEnabled: true, reminderLeadDays: 14 })
   })
 
   it('C4 CSV: Import zählt korrekt, Export enthält BOM und die importierte Zeile', async () => {

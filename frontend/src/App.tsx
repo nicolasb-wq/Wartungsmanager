@@ -24,7 +24,7 @@ const nav = [
 ]
 
 export default function App() {
-  const { status, logout } = useAuth()
+  const { status, logout, me } = useAuth()
   const [dark, setDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
   )
@@ -76,6 +76,16 @@ export default function App() {
       </aside>
 
       <main className="p-4 pb-20 md:p-8 md:pb-8">
+        {me?.externalMailTestMode && (
+          <div role="status"
+            className="mb-4 rounded-lg border border-(--color-warn) bg-(--color-surface-raised) px-4 py-2 text-sm">
+            <span className="font-semibold text-(--color-warn)">Testmodus aktiv.</span>{' '}
+            <span className="text-(--color-ink-muted)">
+              Erinnerungs-E-Mails gehen an die Betriebsadresse, nicht an Kunden. Zum
+              Scharfschalten unter „Einstellungen → Versand" deaktivieren.
+            </span>
+          </div>
+        )}
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/kunden" element={<Kunden />} />

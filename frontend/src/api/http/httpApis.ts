@@ -6,9 +6,18 @@ import type {
   Asset, AssetCategory, AssetInput, AssetsApi, AuthApi, AuthSession,
   BulkItemOutcome, Customer, CustomerInput, CustomersApi,
   DefectRow, DefectStatus, FeedApi, ImportResult, MaintenancePlan, MaintenancePlanInput,
-  MaintenanceTask, Me, MeApi, Paged, Property, PropertyInput, Protocol, ProtocolItem,
-  ProtocolsApi, Room, TasksApi, Technician, UserInput, UserRole, UsersApi, UserRow,
+  MaintenanceTask, Me, MeApi, OrgSettings, OrgSettingsApi, Paged, Property, PropertyInput,
+  Protocol, ProtocolItem, ProtocolsApi, Room, TasksApi, Technician,
+  UserInput, UserRole, UsersApi, UserRow,
 } from '../types'
+
+// ---- D4: Org-Versand-/Testmodus-Einstellungen (admin-only) ----
+export function createHttpOrgSettings(): OrgSettingsApi {
+  return {
+    get: () => apiFetch<OrgSettings>('/org/settings'),
+    update: (settings: OrgSettings) => apiFetch<OrgSettings>('/org/settings', { method: 'PUT', body: settings }),
+  }
+}
 
 // ---- AP 2.x: eigenes Profil + Benutzerverwaltung ----
 export function createHttpMe(): MeApi {

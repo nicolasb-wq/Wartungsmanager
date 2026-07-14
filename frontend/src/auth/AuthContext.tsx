@@ -19,6 +19,8 @@ interface AuthState {
   register(orgName: string, email: string, password: string): Promise<void>
   login(email: string, password: string): Promise<void>
   logout(): Promise<void>
+  /** Profil neu laden (z. B. nach Testmodus-Umschalten, damit das Banner stimmt). */
+  refreshMe(): Promise<void>
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -73,7 +75,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [stopTimer])
 
   return (
-    <AuthContext.Provider value={{ status, me, isAdmin: me?.role === 'admin', register, login, logout }}>
+    <AuthContext.Provider value={{
+      status, me, isAdmin: me?.role === 'admin', register, login, logout, refreshMe: loadMe,
+    }}>
       {children}
     </AuthContext.Provider>
   )

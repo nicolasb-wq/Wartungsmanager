@@ -94,7 +94,8 @@ public static class DependencyInjection
         services.AddSingleton<TokenService>();
         services.AddSingleton<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
         services.AddScoped<AuthService>();
-        services.AddScoped<UserService>();   // AP 2.x: Benutzerverwaltung (admin-only)
+        services.AddScoped<UserService>();          // AP 2.x: Benutzerverwaltung (admin-only)
+        services.AddScoped<OrgSettingsService>();   // D4: Versand-/Testmodus-Einstellungen (admin-only)
         return services;
     }
 

@@ -105,6 +105,19 @@ export interface UsersApi {
   setPassword(id: string, password: string): Promise<void>
 }
 
+// ---- D4: Versand-/Testmodus-Einstellungen der Org (admin-only) ----
+export interface OrgSettings {
+  /** Testmodus: solange AN, gehen externe Erinnerungen an die Betriebsadresse, nicht an Kunden. */
+  externalMailTestMode: boolean
+  externalRemindersEnabled: boolean
+  reminderLeadDays: number
+}
+
+export interface OrgSettingsApi {
+  get(): Promise<OrgSettings>
+  update(settings: OrgSettings): Promise<OrgSettings>
+}
+
 // ---- Aufgaben (AP 4.4 / 5.2) — spiegelt die künftigen Task-Endpoints ----
 import type { TaskStatus } from '../lib/ampel'
 

@@ -1,9 +1,17 @@
 // AP 2.x: Mock der Benutzerverwaltung (Demo-/Mock-Modus). Der eingeloggte Nutzer
 // gilt als Admin (Chef), damit die Benutzerverwaltung im Demo sichtbar ist. Die
 // echte Rollen-/RLS-/Passwortlogik steckt im Backend und wird im Real-Modus gefahren.
-import type { Me, MeApi, UserInput, UserRole, UsersApi, UserRow } from './types'
+import type {
+  Me, MeApi, OrgSettings, OrgSettingsApi, UserInput, UserRole, UsersApi, UserRow,
+} from './types'
 
 const ADMIN_ID = '00000000-0000-0000-0000-0000000000a1'
+
+// Geteilter Demo-Zustand: der Testmodus wird von mockMe (für das Banner) UND
+// mockOrgSettings gelesen/geschrieben, damit ein Umschalten im Demo sofort wirkt.
+const demoOrg: OrgSettings = {
+  externalMailTestMode: true, externalRemindersEnabled: true, reminderLeadDays: 14,
+}
 
 export function createMockMe(): MeApi {
   return {
@@ -11,8 +19,20 @@ export function createMockMe(): MeApi {
       return {
         id: ADMIN_ID, email: 'chef@demo-betrieb.de', displayName: 'Chef (Demo)',
         role: 'admin', organizationId: '00000000-0000-0000-0000-0000000000b1',
-        orgName: 'Demo-Betrieb', externalMailTestMode: true,
+        orgName: 'Demo-Betrieb', externalMailTestMode: demoOrg.externalMailTestMode,
       }
+    },
+  }
+}
+
+export function createMockOrgSettings(): OrgSettingsApi {
+  return {
+    async get() { return { ...demoOrg } },
+    async update(settings: OrgSettings) {
+      demoOrg.externalMailTestMode = settings.externalMailTestMode
+      demoOrg.externalRemindersEnabled = settings.externalRemindersEnabled
+      demoOrg.reminderLeadDays = settings.reminderLeadDays
+      return { ...demoOrg }
     },
   }
 }

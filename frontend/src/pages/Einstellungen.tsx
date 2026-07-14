@@ -3,11 +3,11 @@
 // mit Kopieren und Rotieren (macht alte URLs ungültig). Weitere Bereiche (z. B.
 // Benutzerverwaltung) kommen hier dazu.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { feedApi, usersApi } from '../api'
+import { useEffect, useState } from 'react'
+import { feedApi, orgSettingsApi, usersApi } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
-import type { UserRole } from '../api/types'
+import type { OrgSettings, UserRole } from '../api/types'
 
 const ROLLEN: { value: UserRole; label: string }[] = [
   { value: 'admin', label: 'Administrator' },
@@ -21,8 +21,92 @@ export default function Einstellungen() {
     <section className="mx-auto max-w-2xl">
       <h1 className="text-xl font-semibold">Einstellungen</h1>
       <KalenderAbo />
+      {isAdmin && <VersandEinstellungen />}
       {isAdmin && <Benutzerverwaltung />}
     </section>
+  )
+}
+
+function VersandEinstellungen() {
+  const { refreshMe } = useAuth()
+  const { data, isPending } = useQuery({ queryKey: ['org-settings'], queryFn: orgSettingsApi.get })
+  const [form, setForm] = useState<OrgSettings | null>(null)
+  useEffect(() => { if (data) setForm(data) }, [data])
+
+  const save = useMutation({
+    mutationFn: (s: OrgSettings) => orgSettingsApi.update(s),
+    onSuccess: async (s) => { setForm(s); await refreshMe() },   // Banner aktualisieren
+  })
+
+  if (isPending || !form) {
+    return (
+      <div className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
+        <h2 className="font-semibold">Versand</h2>
+        <p className="mt-2 text-sm text-(--color-ink-muted)">Lädt …</p>
+      </div>
+    )
+  }
+
+  const leadUngueltig = form.reminderLeadDays < 1 || form.reminderLeadDays > 90
+  return (
+    <div className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
+      <h2 className="font-semibold">Versand</h2>
+
+      <label className="mt-3 flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={form.externalMailTestMode} className="mt-0.5"
+          onChange={(e) => {
+            const an = e.target.checked
+            // Scharfschalten (Testmodus AUS) ist bewusst — echte Kunden-E-Mails.
+            if (!an && !window.confirm(
+              'Testmodus deaktivieren? Erinnerungen gehen danach an ECHTE Kunden. Nur bestätigen, wenn der Betrieb bereit ist.'))
+              return
+            setForm({ ...form, externalMailTestMode: an })
+          }} />
+        <span>
+          <span className="font-medium">Testmodus</span>
+          <span className="block text-(--color-ink-muted)">
+            AN: externe Erinnerungen gehen an die Betriebsadresse statt an Kunden (empfohlen im Pilotbetrieb).
+          </span>
+        </span>
+      </label>
+
+      <label className="mt-3 flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={form.externalRemindersEnabled} className="mt-0.5"
+          onChange={(e) => setForm({ ...form, externalRemindersEnabled: e.target.checked })} />
+        <span>
+          <span className="font-medium">Externe Erinnerungen aktiv</span>
+          <span className="block text-(--color-ink-muted)">Aus: es werden gar keine Kunden-Erinnerungen versendet.</span>
+        </span>
+      </label>
+
+      <label className="mt-3 block text-sm text-(--color-ink-muted)">
+        Vorlauf (Tage vor Fälligkeit)
+        <input type="number" min={1} max={90} value={form.reminderLeadDays}
+          onChange={(e) => setForm({ ...form, reminderLeadDays: Number(e.target.value) })}
+          className={`mt-1 block w-24 rounded border px-3 py-2 text-sm bg-(--color-surface) ${
+            leadUngueltig ? 'border-(--color-overdue)' : 'border-(--color-line)'}`} />
+      </label>
+
+      <div className="mt-4 flex items-center gap-3">
+        <button
+          disabled={leadUngueltig || save.isPending
+            || (data && form.externalMailTestMode === data.externalMailTestMode
+              && form.externalRemindersEnabled === data.externalRemindersEnabled
+              && form.reminderLeadDays === data.reminderLeadDays)}
+          onClick={() => save.mutate(form)}
+          className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
+          {save.isPending ? 'Speichert …' : 'Speichern'}
+        </button>
+        {save.isSuccess && !save.isPending && (
+          <span className="text-sm text-(--color-ok)">Gespeichert ✓</span>
+        )}
+        {save.isError && (
+          <span role="alert" className="text-sm text-(--color-overdue)">
+            {save.error instanceof ApiError ? save.error.message : 'Speichern fehlgeschlagen.'}
+          </span>
+        )}
+      </div>
+    </div>
   )
 }
 

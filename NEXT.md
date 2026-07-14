@@ -3,6 +3,10 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **D4-Software fertig** (2026-07-14): Testmodus steuerbar (Banner + Org-Versand-
+  Einstellungen, admin-only), Go-Live-Smoke-Test (`deploy/smoke-test.mjs`, lokal
+  grün inkl. PDF) + Pilot-Runbook (`deploy/PILOT.md`). Live-Betrieb = Nutzeraktion.
+  Ebenen: **196** Unit · **118** Integration · **6** SQL · **51** Vitest · Durchstich 9.
 - ✅ **C3/C4 + Benutzerverwaltung (AP 2.x) fertig** (2026-07-14): ICS-Feed- und
   CSV-UI angebunden (Frontend-Drift zu); Benutzer-/Techniker-Verwaltung
   (backend admin-only + /me + UI). Ebenen: **196** Unit · **113** Integration ·
@@ -409,7 +413,20 @@ Alle Artefakte unter `deploy/` (+ `docs/decisions/ADR-0010`). Details/Anleitung:
       | gzip`, Rotation über `BACKUP_KEEP_DAYS`, Off-Site-Hinweis rclone/S3) als
       `backup`-Dienst. TLS: Caddy Auto-HTTPS (Let's Encrypt) im `Caddyfile`, sobald
       `WM_DOMAIN` ein echter Host ist; Zertifikate im Volume `caddy_data`.
-- [ ] **D4 Pilotbetrieb**: 1 echter Betrieb, Testmodus an, Feedbackschleife.
+- [~] **D4 Pilotbetrieb** — Software fertig & verifiziert (2026-07-14), der
+      eigentliche Live-Betrieb bleibt Nutzeraktion (echter Server/Domain/Betrieb):
+      * **Testmodus steuerbar gemacht** (war die Lücke): Org-Versand-Einstellungen
+        `GET/PUT /api/org/settings` (admin-only) — Testmodus/Erinnerungen/Vorlauf.
+        App-weites **„Testmodus aktiv"-Banner** + Bereich „Einstellungen → Versand"
+        mit Go-Live-Rückfrage. Der globale Kill-Switch bleibt bewusst ops-only.
+      * **Go-Live-Smoke-Test** `deploy/smoke-test.mjs` (reines HTTP, keine Deps):
+        Health → Registrieren → Kunde → Anlage → Plan → Protokoll (signiert) →
+        **PDF** gegen die Live-URL. Lokal grün (53 KB PDF). Auch als Health-Probe.
+      * **Runbook** `deploy/PILOT.md`: Preflight → Deploy → Smoke → Admin →
+        Testmodus → Onboarding → Feedbackschleife → Scharfschalten.
+      * Verifiziert: 5 Integrationstests (Default AN, Toggle, 422, admin-only 403,
+        RLS), Durchstich-Fall (Toggle wirkt in /me). Alle Ebenen grün:
+        196 Unit · 118 Integration · 6 SQL · 51 Vitest · Smoke-Test grün.
       (Braucht den echten Server + Domain — nicht in der Sandbox durchführbar.)
 
 ### Sandbox-Grenze (ehrlich dokumentiert)
@@ -475,7 +492,9 @@ Admins Benutzer/Techniker anlegen, Terminierung/Zuweisung läuft über die UI.
   Kalender-/Datumszuweisung statt nur Direktstart; Konflikterkennung ist im
   Backend fertig (`BulkScheduler`).
 - **Newtonsoft.Json-Pin** (NU1903, transitiv über Hangfire.PostgreSql) — eigener Slice.
-- **D4 Pilotbetrieb** (echter Server + Domain) · echtes Google/Outlook-Abo (C3-DoD).
+- **D4 Live-Betrieb** (Nutzeraktion): echten Server + Domain aufsetzen, `deploy/
+  PILOT.md` abarbeiten, echten Pilotbetrieb onboarden, echtes Google/Outlook-Abo
+  gegen die Live-URL testen (C3-DoD). Die Software dafür ist fertig + smoke-getestet.
 
 ## Sandbox-Betriebswissen
 - PostgreSQL stirbt zwischen Tool-Aufrufen: `pg_ctlcluster 16 main start`

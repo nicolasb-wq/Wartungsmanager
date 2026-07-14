@@ -145,6 +145,7 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapAuthEndpoints();
 app.MapMeEndpoints();
 app.MapUserEndpoints();
+app.MapOrgSettingsEndpoints();
 app.MapCustomerEndpoints();
 app.MapAssetEndpoints();
 app.MapPlanEndpoints();
