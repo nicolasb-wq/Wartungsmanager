@@ -12,6 +12,7 @@ import KundenDetail from './pages/KundenDetail'
 import Heute from './pages/Heute'
 import Protokoll from './pages/Protokoll'
 import Verkaufschancen from './pages/Verkaufschancen'
+import Einstellungen from './pages/Einstellungen'
 
 const nav = [
   { to: '/', label: 'Übersicht' },
@@ -19,6 +20,7 @@ const nav = [
   { to: '/kunden', label: 'Kunden' },
   { to: '/aufgaben', label: 'Aufgaben' },
   { to: '/chancen', label: 'Chancen' },
+  { to: '/einstellungen', label: 'Einstellungen' },
 ]
 
 export default function App() {
@@ -82,6 +84,7 @@ export default function App() {
           <Route path="/heute" element={<Heute />} />
           <Route path="/protokoll/:protocolId" element={<Protokoll />} />
           <Route path="/chancen" element={<Verkaufschancen />} />
+          <Route path="/einstellungen" element={<Einstellungen />} />
         </Routes>
       </main>
 

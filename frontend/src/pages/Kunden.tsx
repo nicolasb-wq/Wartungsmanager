@@ -1,10 +1,10 @@
 // AP 3.1 Schritt 4: Kundenliste (Suche, Pagination) + Anlege-/Bearbeiten-Formular.
 // Bewusst MVP-schlicht (Plan-Stolperfalle: UI-Perfektionismus) — Modal, Tabelle, fertig.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { customersApi } from '../api'
-import type { Customer, CustomerInput } from '../api/types'
+import type { Customer, CustomerInput, ImportResult } from '../api/types'
 
 const PAGE_SIZE = 10
 
@@ -26,6 +26,29 @@ export default function Kunden() {
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ['customers'] })
   const create = useMutation({ mutationFn: customersApi.create, onSuccess: invalidate })
+
+  // §9 CSV: Export (Download) + Import (Datei-Upload mit Ergebnisbericht).
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [importReport, setImportReport] = useState<ImportResult | null>(null)
+  const [csvBusy, setCsvBusy] = useState(false)
+
+  async function exportieren() {
+    setCsvBusy(true)
+    try {
+      const blob = await customersApi.exportCsv()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url; a.download = 'kunden.csv'
+      document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } finally { setCsvBusy(false) }
+  }
+
+  const importieren = useMutation({
+    mutationFn: (file: File) => customersApi.importCsv(file),
+    onSuccess: (report) => { setImportReport(report); invalidate() },
+    onSettled: () => { if (fileRef.current) fileRef.current.value = '' },
+  })
   const update = useMutation({
     mutationFn: (p: { id: string; input: CustomerInput }) => customersApi.update(p.id, p.input),
     onSuccess: invalidate,
@@ -39,15 +62,44 @@ export default function Kunden() {
 
   return (
     <section>
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">Kunden</h1>
-        <button
-          onClick={() => setEditing('neu')}
-          className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink)"
-        >
-          Kunde anlegen
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={exportieren} disabled={csvBusy}
+            className="rounded border border-(--color-line) px-3 py-2 text-sm disabled:opacity-40">
+            {csvBusy ? 'Export …' : 'CSV-Export'}
+          </button>
+          <button
+            onClick={() => fileRef.current?.click()} disabled={importieren.isPending}
+            className="rounded border border-(--color-line) px-3 py-2 text-sm disabled:opacity-40">
+            {importieren.isPending ? 'Import …' : 'CSV-Import'}
+          </button>
+          <input
+            ref={fileRef} type="file" accept=".csv,text/csv" className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) importieren.mutate(f) }} />
+          <button
+            onClick={() => setEditing('neu')}
+            className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink)">
+            Kunde anlegen
+          </button>
+        </div>
       </div>
+
+      {importReport && (
+        <div className="mt-3 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-3 text-sm">
+          <p className="font-medium">
+            {importReport.imported} importiert, {importReport.skipped} übersprungen.
+          </p>
+          {importReport.errors.length > 0 && (
+            <ul className="mt-1 max-h-40 overflow-y-auto text-(--color-ink-muted)">
+              {importReport.errors.map((e, i) => <li key={i}>• {e}</li>)}
+            </ul>
+          )}
+          <button onClick={() => setImportReport(null)}
+            className="mt-2 text-(--color-ink-muted) hover:underline">Ausblenden</button>
+        </div>
+      )}
 
       <input
         value={search}

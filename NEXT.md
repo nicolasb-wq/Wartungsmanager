@@ -328,9 +328,21 @@ Reihenfolge strikt, jede Nummer endet grün (in der CI):
       **Deploy-Konsequenz (D):** API-Container braucht Node + Playwright + Chromium.
       Befund beim Test: Seed muss den echten Flow nachbilden (Items im Draft
       anlegen, DANN completed) — sonst blockt der Item-Freeze-Trigger den Insert.
-- [ ] **C3 ICS-Feed live**: Endpoint außerhalb Auth-Middleware, 404-einheitlich;
-      DoD aus AP 5.3: echtes Google/Outlook-Abo gegen deployte URL testen.
-- [ ] **C4 CSV-Import/Export-Endpoints**: Streaming-Response (Logik fertig).
+- [x] **C3 ICS-Feed live** ✅ 2026-07-14: Backend war fertig (anonymer Endpoint
+      außerhalb Auth, 404-einheitlich, HMAC + tokenVersion-Widerruf; ICS ist
+      RFC-5545-konform — Folding auf 75 Oktette UTF-8-sicher, CRLF, Escaping, UTC).
+      **Geschlossene Lücke: Frontend-Drift** — es gab keine UI. Neu: `feedApi`
+      (real+mock), Einstellungen-Seite „Kalender-Abo" (URL anzeigen/kopieren/
+      rotieren). **Live verifiziert** (Durchstich, echter Client↔API): getUrl →
+      gültiges VCALENDAR-Dokument über anonymen Abruf, Rotieren macht die alte URL
+      404. DoD-Rest (echtes Google/Outlook-Abo) braucht die deployte URL (Phase D).
+- [x] **C4 CSV-Import/Export** ✅ 2026-07-14: Backend war fertig (Export streaming,
+      UTF-8-BOM, `;`+CRLF, Formel-Injection-Härtung; Import multipart mit
+      imported/skipped/errors). **Geschlossene Lücke: Frontend-Drift** — neu:
+      `CustomersApi.exportCsv/importCsv` (real+mock), Buttons auf der Kunden-Seite
+      (Export-Download, Import mit Ergebnisbericht). **Live verifiziert**
+      (Durchstich): Import zählt korrekt (1 importiert, 1 übersprungen, ≥1 Fehler),
+      Export trägt BOM und die importierte Zeile. Durchstich jetzt 7 Fälle.
 - [x] **C5 E2E-Kernpfad** ✅ 2026-07-14: Ein echter Browser-Test (Chromium via
       global installiertem Playwright) fährt die UI gegen die ECHTE API im
       real-Modus: Registrieren → Kunde → Objekt → Anlage (Katalogtyp Gastherme,

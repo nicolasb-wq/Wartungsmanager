@@ -111,6 +111,34 @@ export async function apiFetchBlob(path: string, opts: RequestOptions = {}): Pro
   return await res.blob()
 }
 
+/** Multipart-POST (CSV-Import, §9). Content-Type NICHT setzen — der Browser
+ *  setzt die multipart-Boundary selbst. RFC-7807-Fehler wie in apiFetch. */
+export async function apiPostForm<T>(path: string, form: FormData): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (authToken) headers['Authorization'] = `Bearer ${authToken}`
+
+  let res: Response
+  try {
+    res = await fetch(buildUrl(path), { method: 'POST', headers, body: form })
+  } catch (netErr) {
+    throw new ApiError(0, 'Netzwerkfehler – Server nicht erreichbar.',
+      netErr instanceof Error ? netErr.message : undefined)
+  }
+
+  if (!res.ok) {
+    let title = `Fehler ${res.status}`
+    let detail: string | undefined
+    try {
+      const problem = await res.json() as { title?: string; detail?: string }
+      title = problem.title ?? title
+      detail = problem.detail
+    } catch { /* kein problem+json */ }
+    throw new ApiError(res.status, detail ?? title, detail)
+  }
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
+}
+
 /** Variante, die 404 in null übersetzt (für get()/findDraft()-Verträge). */
 export async function apiFetchOrNull<T>(path: string, opts: RequestOptions = {}): Promise<T | null> {
   try {

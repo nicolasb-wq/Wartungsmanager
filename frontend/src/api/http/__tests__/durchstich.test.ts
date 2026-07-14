@@ -12,7 +12,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { setAuthToken } from '../client'
 import {
-  createHttpAssets, createHttpCustomers, createHttpProtocols, createHttpTasks,
+  createHttpAssets, createHttpCustomers, createHttpFeed, createHttpProtocols, createHttpTasks,
 } from '../httpApis'
 import type { CustomerInput } from '../../types'
 
@@ -23,6 +23,7 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
   const assets = createHttpAssets()
   const tasks = createHttpTasks()
   const protocols = createHttpProtocols()
+  const feed = createHttpFeed()
 
   let token = ''
   beforeAll(async () => {
@@ -156,5 +157,42 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
     // Verkaufschance ist entstanden
     const defects = await protocols.listDefects()
     expect(defects.some((d) => d.assetLabel === 'Gastherme-Protokoll' && d.severity === 'high')).toBe(true)
+  })
+
+  it('C3 ICS-Feed: URL ausgeben, gültiges Kalender-Dokument, Rotieren macht alt ungültig', async () => {
+    const url = await feed.getUrl()
+    expect(url).toContain('/feed/')
+    expect(url.endsWith('.ics')).toBe(true)
+
+    // Anonymer Abruf (OHNE Bearer — Kalender-Apps können sich nicht einloggen).
+    const ics = await (await fetch(url)).text()
+    expect(ics.startsWith('BEGIN:VCALENDAR')).toBe(true)
+    expect(ics).toContain('VERSION:2.0')
+    expect(ics).toContain('PRODID:')
+    expect(ics).toContain('\r\n')                    // RFC 5545: CRLF-Zeilenenden
+    expect(ics.trimEnd().endsWith('END:VCALENDAR')).toBe(true)
+
+    // Rotieren ⇒ neue URL; die ALTE Adresse ist danach ungültig (404).
+    const neu = await feed.rotate()
+    expect(neu).not.toBe(url)
+    expect((await fetch(url)).status).toBe(404)
+    expect((await fetch(neu)).status).toBe(200)
+  })
+
+  it('C4 CSV: Import zählt korrekt, Export enthält BOM und die importierte Zeile', async () => {
+    const marker = `CSV-Import ${Date.now()}`
+    // Eine valide Zeile, eine namenlose (Fehler ⇒ skipped).
+    const csv = `Name;PLZ;Ort\n${marker};20095;Hamburg\n;22763;Hamburg\n`
+    const report = await customers.importCsv(
+      new File([csv], 'kunden.csv', { type: 'text/csv' }))
+    expect(report.imported).toBe(1)
+    expect(report.skipped).toBe(1)
+    expect(report.errors.length).toBeGreaterThanOrEqual(1)
+
+    // Export: UTF-8-BOM + die eben importierte Zeile.
+    const blob = await customers.exportCsv()
+    const buf = new Uint8Array(await blob.arrayBuffer())
+    expect([buf[0], buf[1], buf[2]]).toEqual([0xef, 0xbb, 0xbf])   // UTF-8-BOM
+    expect(new TextDecoder().decode(buf)).toContain(marker)
   })
 })

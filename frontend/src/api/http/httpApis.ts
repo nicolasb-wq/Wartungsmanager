@@ -1,14 +1,22 @@
 // A4: HTTP-Implementierungen der vier API-Interfaces, exakt gegen
 // docs/api-contract.md. Jede Methode entspricht einem Endpoint dort. Kommentare
 // verweisen auf den Vertragsabschnitt. Noch NICHT integrationsgetestet (Phase C).
-import { apiFetch, apiFetchBlob, apiFetchOrNull, setAuthToken } from './client'
+import { apiFetch, apiFetchBlob, apiFetchOrNull, apiPostForm, setAuthToken } from './client'
 import type {
   Asset, AssetCategory, AssetInput, AssetsApi, AuthApi, AuthSession,
   BulkItemOutcome, Customer, CustomerInput, CustomersApi,
-  DefectRow, DefectStatus, MaintenancePlan, MaintenancePlanInput,
+  DefectRow, DefectStatus, FeedApi, ImportResult, MaintenancePlan, MaintenancePlanInput,
   MaintenanceTask, Paged, Property, PropertyInput, Protocol, ProtocolItem,
   ProtocolsApi, Room, TasksApi, Technician,
 } from '../types'
+
+// ---- §8 ICS-Feed-URL (Kalender-Abo) ----
+export function createHttpFeed(): FeedApi {
+  return {
+    getUrl: () => apiFetch<{ url: string }>('/me/feed-url').then((r) => r.url),
+    rotate: () => apiFetch<{ url: string }>('/me/feed-url/rotate', { method: 'POST' }).then((r) => r.url),
+  }
+}
 
 // ---- §1 Auth (Register/Login/Refresh/Logout) ----
 export function createHttpAuth(): AuthApi {
@@ -44,6 +52,12 @@ export function createHttpCustomers(): CustomersApi {
     update: (id, input: CustomerInput) =>
       apiFetch<Customer>(`/customers/${id}`, { method: 'PUT', body: input }),
     remove: (id) => apiFetch<void>(`/customers/${id}`, { method: 'DELETE' }),
+    exportCsv: () => apiFetchBlob('/customers/export.csv'),
+    importCsv: (file: File) => {
+      const form = new FormData()
+      form.append('file', file, file.name)
+      return apiPostForm<ImportResult>('/customers/import', form)
+    },
   }
 }
 

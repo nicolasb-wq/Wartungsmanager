@@ -1,7 +1,7 @@
 // In-Memory-Implementierung der CustomersApi — exakt dieselbe Schnittstelle wie
 // später das echte Backend, damit der Austausch (api/index.ts) ein Einzeiler ist.
 // Suche/Pagination/Soft-Delete hier implementiert = per Vitest testbar.
-import type { Customer, CustomerInput, CustomersApi, Paged } from './types'
+import type { Customer, CustomerInput, CustomersApi, ImportResult, Paged } from './types'
 
 export function createMockStore(seed: Customer[] = defaultSeed()): CustomersApi & {
   _all(): Customer[]
@@ -48,6 +48,55 @@ export function createMockStore(seed: Customer[] = defaultSeed()): CustomersApi 
       if (!data.some((c) => c.id === id)) throw new Error('Kunde nicht gefunden.')
       deleted.add(id)   // Soft-Delete: bleibt im Store, verschwindet aus Listen
     },
+
+    async exportCsv() {
+      // Demo-CSV (Name;PLZ;Ort;E-Mail), UTF-8-BOM + CRLF wie das Backend. Die
+      // exakte Spalten-/Quoting-Parität prüft der Durchstich im Real-Modus.
+      const esc = (v: string) =>
+        /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v
+      const lines = ['Name;PLZ;Ort;E-Mail']
+      for (const c of data.filter((x) => !deleted.has(x.id)))
+        lines.push([c.displayName, c.postalCode ?? '', c.city ?? '', c.email ?? '']
+          .map((v) => esc(v)).join(';'))
+      return new Blob(['﻿' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' })
+    },
+
+    async importCsv(file: File): Promise<ImportResult> {
+      // Minimaler Parser mit der Backend-Semantik: Header mit Name/PLZ/Ort,
+      // leerer Name = Fehler, Duplikat (Name+PLZ) = übersprungen.
+      const text = (await file.text()).replace(/^﻿/, '')
+      const rows = text.split(/\r?\n/).filter((l) => l.trim() !== '')
+      if (rows.length === 0) return { imported: 0, skipped: 0, errors: [] }
+      const header = rows[0].split(';').map((h) => h.trim().toLowerCase())
+      const col = (name: string) => header.findIndex((h) => h.startsWith(name))
+      const iName = col('name') >= 0 ? col('name') : col('kunde')
+      const iPlz = col('plz'), iOrt = col('ort'), iMail = col('mail') >= 0 ? col('mail') : col('e-mail')
+
+      let imported = 0, skipped = 0
+      const errors: string[] = []
+      const key = (n: string, p: string) => `${n.toLowerCase()}|${p}`
+      const seen = new Set(data.filter((c) => !deleted.has(c.id))
+        .map((c) => key(c.displayName, c.postalCode ?? '')))
+
+      for (let r = 1; r < rows.length; r++) {
+        const cells = rows[r].split(';')
+        const name = (iName >= 0 ? cells[iName] ?? '' : '').trim()
+        const plz = (iPlz >= 0 ? cells[iPlz] ?? '' : '').trim()
+        if (name === '') { skipped++; errors.push(`Zeile ${r + 1} (Name): Der Name darf nicht leer sein.`); continue }
+        if (seen.has(key(name, plz))) { skipped++; continue }
+        seen.add(key(name, plz))
+        data.push({
+          id: crypto.randomUUID(), displayName: name,
+          email: iMail >= 0 ? (cells[iMail]?.trim() || null) : null, phone: null,
+          street: null, postalCode: plz || null,
+          city: iOrt >= 0 ? (cells[iOrt]?.trim() || null) : null,
+          emailConsent: false, notes: null,
+        })
+        imported++
+      }
+      return { imported, skipped, errors }
+    },
+
     _all: () => data,
   }
 }

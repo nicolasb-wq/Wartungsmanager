@@ -38,12 +38,30 @@ export interface Paged<T> {
   total: number
 }
 
+/** Ergebnis des CSV-Imports (Vertrag §9): {imported, skipped, errors[]}. */
+export interface ImportResult {
+  imported: number
+  skipped: number
+  errors: string[]
+}
+
 export interface CustomersApi {
   list(search: string, page: number, pageSize?: number): Promise<Paged<Customer>>
   get(id: string): Promise<Customer | null>
   create(input: CustomerInput): Promise<Customer>
   update(id: string, input: CustomerInput): Promise<Customer>
   remove(id: string): Promise<void>   // Soft-Delete (AP 3.1)
+  /** §9 CSV-Export (Streaming, UTF-8-BOM, deutsches Excel) — Bearer nötig ⇒ Blob. */
+  exportCsv(): Promise<Blob>
+  /** §9 CSV-Import (multipart); Backend zählt importiert/übersprungen/Fehler. */
+  importCsv(file: File): Promise<ImportResult>
+}
+
+/** §8 ICS-Feed pro Benutzer (Kalender-Abo). URL trägt einen HMAC-Token; Rotieren
+ *  zählt die tokenVersion hoch und macht alle alten URLs ungültig. */
+export interface FeedApi {
+  getUrl(): Promise<string>
+  rotate(): Promise<string>
 }
 
 // ---- Aufgaben (AP 4.4 / 5.2) — spiegelt die künftigen Task-Endpoints ----
