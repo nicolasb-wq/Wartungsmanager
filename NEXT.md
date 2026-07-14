@@ -3,6 +3,10 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **C3/C4 + Benutzerverwaltung (AP 2.x) fertig** (2026-07-14): ICS-Feed- und
+  CSV-UI angebunden (Frontend-Drift zu); Benutzer-/Techniker-Verwaltung
+  (backend admin-only + /me + UI). Ebenen: **196** Unit · **113** Integration ·
+  **6** SQL · **51** Vitest · Durchstich 8 Fälle. Details unten (Phase C / AP 2.x).
 - ✅ **Phase D (Deploy) D1–D3 fertig** (2026-07-14): API-Image (nur MCR) gebaut,
   PDF-Render im Container + **voller C5-Kernpfad grün gegen den containerisierten
   API**, `migrate.sh` idempotent, Frontend-Build grün, Compose validiert. Nur D4
@@ -445,13 +449,33 @@ mechanische Adapter-Arbeit gegen dokumentierte Verträge, kein Neu-Design.
 - ADR-0009 Unterschrift als Data-URL im Abschluss (bei C5, Migration 015)
 - ADR-0010 Container-Strategie: self-contained .NET auf MCR-Playwright-Image (bei D1)
 
-## Nächste Schritte (nach C5)
-- **Benutzer-/Techniker-Verwaltung (AP 2.x):** Nutzer anlegen/Rollen, damit
-  Terminierung + Zuweisung (BulkSchedule/BulkAssign) auch über die UI laufen —
-  aktuell startet der Ein-Personen-Betrieb die Wartung direkt aus der Liste.
-- **C3 ICS-Feed live · C4 CSV-Endpoints** (Logik fertig, nur Live-Nachweis offen).
-- **Phase D Deploy:** Der API-Container braucht Node + Playwright + Chromium
-  (PDF-Rendering, C2) — beim Image-Bau berücksichtigen.
+## Benutzer-/Techniker-Verwaltung (AP 2.x) ✅ 2026-07-14
+Schließt die Lücke, die den Techniker-Umweg bei C5 blockierte — jetzt können
+Admins Benutzer/Techniker anlegen, Terminierung/Zuweisung läuft über die UI.
+- **Backend:** `UserService` (list/create/update/setPassword, RLS-scoped, Identity-
+  Hasher). `GET /api/me` (Profil inkl. Rolle + Org). `/api/users`-CRUD **admin-only**
+  über die neue Autorisierungs-Policy „admin" (`RequireRole`, Rolle steckt schon im
+  JWT als ClaimTypes.Role). Validierung (E-Mail/Passwort≥10/Rolle), Doppel-E-Mail
+  ⇒ 409, **Selbst-Aussperr-Schutz** (eigene Admin-Rolle/Aktivierung nicht entziehbar).
+  Keine Migration nötig (app_user existiert seit 001). **6 Integrationstests**:
+  /me-Rolle, Admin legt Techniker an (→ zuweisbar + login-fähig), Nicht-Admin ⇒ 403,
+  Doppel-E-Mail ⇒ 409 / ungültige Rolle ⇒ 422, Deaktivieren + Selbst-Schutz,
+  Mandantenisolation.
+- **Frontend:** `meApi` + `usersApi` (real+mock), `AuthContext` lädt `/me` und
+  stellt `isAdmin` bereit; Einstellungen-Seite „Benutzer"-Bereich (Liste, Anlegen,
+  Rolle/Aktiv ändern) — nur für Admins sichtbar. Damit füllt sich das
+  Techniker-Dropdown in „Aufgaben"/„Heute".
+- **Live verifiziert (Durchstich, jetzt 8 Fälle):** /me = admin, Admin legt Techniker
+  an → erscheint in `technicians()` → Aufgabe per `bulkAssign` zugewiesen
+  (technicianId gesetzt).
+- Alle Ebenen grün: **196** Unit · **113** Integration (+6) · **6** SQL · **51** Vitest.
+
+## Nächste Schritte
+- **Terminierung mit Datum (BulkSchedule) in der UI** (Techniker gibt es jetzt):
+  Kalender-/Datumszuweisung statt nur Direktstart; Konflikterkennung ist im
+  Backend fertig (`BulkScheduler`).
+- **Newtonsoft.Json-Pin** (NU1903, transitiv über Hangfire.PostgreSql) — eigener Slice.
+- **D4 Pilotbetrieb** (echter Server + Domain) · echtes Google/Outlook-Abo (C3-DoD).
 
 ## Sandbox-Betriebswissen
 - PostgreSQL stirbt zwischen Tool-Aufrufen: `pg_ctlcluster 16 main start`

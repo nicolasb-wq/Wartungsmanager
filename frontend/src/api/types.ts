@@ -64,6 +64,47 @@ export interface FeedApi {
   rotate(): Promise<string>
 }
 
+// ---- Benutzerverwaltung (AP 2.x) ----
+export type UserRole = 'admin' | 'office' | 'technician'
+
+/** Profil des eingeloggten Nutzers (GET /me) — die UI liest u. a. die Rolle. */
+export interface Me {
+  id: string
+  email: string
+  displayName: string
+  role: UserRole
+  organizationId: string
+  orgName: string
+  externalMailTestMode: boolean
+}
+
+export interface UserRow {
+  id: string
+  email: string
+  displayName: string
+  role: UserRole
+  isActive: boolean
+}
+
+export interface UserInput {
+  email: string
+  displayName: string
+  role: UserRole
+  password: string
+}
+
+export interface MeApi {
+  get(): Promise<Me>
+}
+
+/** Benutzerverwaltung der eigenen Org (nur Admins erreichen die Endpoints). */
+export interface UsersApi {
+  list(): Promise<UserRow[]>
+  create(input: UserInput): Promise<UserRow>
+  update(id: string, patch: { displayName: string; role: UserRole; isActive: boolean }): Promise<UserRow>
+  setPassword(id: string, password: string): Promise<void>
+}
+
 // ---- Aufgaben (AP 4.4 / 5.2) — spiegelt die künftigen Task-Endpoints ----
 import type { TaskStatus } from '../lib/ampel'
 

@@ -6,9 +6,25 @@ import type {
   Asset, AssetCategory, AssetInput, AssetsApi, AuthApi, AuthSession,
   BulkItemOutcome, Customer, CustomerInput, CustomersApi,
   DefectRow, DefectStatus, FeedApi, ImportResult, MaintenancePlan, MaintenancePlanInput,
-  MaintenanceTask, Paged, Property, PropertyInput, Protocol, ProtocolItem,
-  ProtocolsApi, Room, TasksApi, Technician,
+  MaintenanceTask, Me, MeApi, Paged, Property, PropertyInput, Protocol, ProtocolItem,
+  ProtocolsApi, Room, TasksApi, Technician, UserInput, UserRole, UsersApi, UserRow,
 } from '../types'
+
+// ---- AP 2.x: eigenes Profil + Benutzerverwaltung ----
+export function createHttpMe(): MeApi {
+  return { get: () => apiFetch<Me>('/me') }
+}
+
+export function createHttpUsers(): UsersApi {
+  return {
+    list: () => apiFetch<UserRow[]>('/users'),
+    create: (input: UserInput) => apiFetch<UserRow>('/users', { method: 'POST', body: input }),
+    update: (id, patch: { displayName: string; role: UserRole; isActive: boolean }) =>
+      apiFetch<UserRow>(`/users/${id}`, { method: 'PUT', body: patch }),
+    setPassword: (id, password) =>
+      apiFetch<void>(`/users/${id}/password`, { method: 'POST', body: { password } }),
+  }
+}
 
 // ---- §8 ICS-Feed-URL (Kalender-Abo) ----
 export function createHttpFeed(): FeedApi {

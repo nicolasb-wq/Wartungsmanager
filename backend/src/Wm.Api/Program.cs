@@ -17,6 +17,7 @@ using Wm.Api.Defects;
 using Wm.Api.Feed;
 using Wm.Api.Protocols;
 using Wm.Api.Tasks;
+using Wm.Api.Users;
 using Wm.Domain.Maintenance.Application;
 using Wm.Infrastructure;
 using Wm.Infrastructure.Auth;
@@ -64,7 +65,10 @@ builder.Services
             ClockSkew = TimeSpan.FromMinutes(1),
         };
     });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(o =>
+    // AP 2.x: Benutzerverwaltung ist admin-only. Rolle steckt als ClaimTypes.Role
+    // ("admin"/"office"/"technician") im JWT (TokenService).
+    o.AddPolicy("admin", p => p.RequireRole("admin")));
 
 // --- ICS-Feed (§8): HMAC-Secret + Service mit Secret verdrahten ---
 var feedSecretRaw = builder.Configuration["Feed:Secret"];
@@ -139,6 +143,8 @@ if (jobsEnabled)
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapAuthEndpoints();
+app.MapMeEndpoints();
+app.MapUserEndpoints();
 app.MapCustomerEndpoints();
 app.MapAssetEndpoints();
 app.MapPlanEndpoints();

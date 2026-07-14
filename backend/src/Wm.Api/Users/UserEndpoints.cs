@@ -1,0 +1,89 @@
+using Wm.Api.Common;
+using Wm.Domain.Identity;
+using Wm.Infrastructure.Auth;
+
+namespace Wm.Api.Users;
+
+public sealed record UserDto(Guid Id, string Email, string DisplayName, string Role, bool IsActive)
+{
+    public static UserDto From(AppUser u)
+        => new(u.Id, u.Email, u.DisplayName, EnumWire.ToWire(u.Role), u.IsActive);
+}
+
+public sealed record CreateUserRequest(string? Email, string? DisplayName, string? Role, string? Password);
+public sealed record UpdateUserRequest(string? DisplayName, string? Role, bool IsActive);
+public sealed record SetPasswordRequest(string? Password);
+
+/// <summary>
+/// AP 2.x — Benutzerverwaltung der eigenen Organisation. NUR Admins (Policy
+/// "admin"). RLS bindet alles an die eigene Org; Doppel-E-Mail ⇒ 409. Ein Admin
+/// kann sich NICHT selbst die Admin-Rolle entziehen oder sich deaktivieren
+/// (Selbst-Aussperr-Schutz).
+/// </summary>
+public static class UserEndpoints
+{
+    public static void MapUserEndpoints(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapGroup("/api/users").RequireAuthorization("admin");
+
+        api.MapGet("/", async (UserService svc, CancellationToken ct) =>
+            Results.Ok((await svc.ListAsync(ct)).Select(UserDto.From).ToList()));
+
+        api.MapPost("/", async (CreateUserRequest req, UserService svc, CancellationToken ct) =>
+        {
+            var v = new Validator()
+                .Require("displayName", req.DisplayName, "Der Name darf nicht leer sein.")
+                .Email("email", req.Email)
+                .Require("email", req.Email, "Bitte eine gültige E-Mail-Adresse angeben.")
+                .Check(req.Password is { Length: >= 10 }, "password", "Das Passwort braucht mindestens 10 Zeichen.")
+                .Check(TryRole(req.Role, out var role), "role", "Ungültige Rolle (admin, office oder technician).");
+            if (v.ToResult() is { } problem) return problem;
+
+            try
+            {
+                var user = await svc.CreateAsync(req.Email!.Trim(), req.DisplayName!.Trim(), role, req.Password!, ct);
+                return Results.Created($"/api/users/{user.Id}", UserDto.From(user));
+            }
+            catch (DuplicateEmailException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: StatusCodes.Status409Conflict,
+                    title: "E-Mail bereits vergeben");
+            }
+        });
+
+        api.MapPut("/{id:guid}", async (
+            Guid id, UpdateUserRequest req, HttpContext http, UserService svc, CancellationToken ct) =>
+        {
+            var v = new Validator()
+                .Require("displayName", req.DisplayName, "Der Name darf nicht leer sein.")
+                .Check(TryRole(req.Role, out var role), "role", "Ungültige Rolle (admin, office oder technician).");
+            if (v.ToResult() is { } problem) return problem;
+
+            // Selbst-Aussperr-Schutz: die eigene Admin-Rolle/Aktivierung nicht entziehen.
+            var self = Guid.Parse(http.User.FindFirst("sub")!.Value);
+            if (id == self && (role != UserRole.Admin || !req.IsActive))
+                return Validator.Single("role",
+                    "Du kannst dir nicht selbst die Admin-Rolle entziehen oder dich deaktivieren.");
+
+            var user = await svc.UpdateAsync(id, req.DisplayName!.Trim(), role, req.IsActive, ct);
+            return user is null
+                ? Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
+                    detail: "Benutzer nicht gefunden.")
+                : Results.Ok(UserDto.From(user));
+        });
+
+        api.MapPost("/{id:guid}/password", async (
+            Guid id, SetPasswordRequest req, UserService svc, CancellationToken ct) =>
+        {
+            if (req.Password is not { Length: >= 10 })
+                return Validator.Single("password", "Das Passwort braucht mindestens 10 Zeichen.");
+            return await svc.SetPasswordAsync(id, req.Password, ct)
+                ? Results.NoContent()
+                : Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
+                    detail: "Benutzer nicht gefunden.");
+        });
+    }
+
+    private static bool TryRole(string? wire, out UserRole role)
+        => EnumWire.TryParse(wire, out role);
+}

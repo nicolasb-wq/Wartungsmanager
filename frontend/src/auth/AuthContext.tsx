@@ -8,10 +8,14 @@ import {
   createContext, useCallback, useContext, useEffect, useRef, useState,
   type ReactNode,
 } from 'react'
-import { authApi } from '../api'
+import { authApi, meApi } from '../api'
+import type { Me } from '../api/types'
 
 interface AuthState {
   status: 'loading' | 'anonymous' | 'authenticated'
+  /** Profil des eingeloggten Nutzers (Rolle steuert z. B. die Benutzerverwaltung). */
+  me: Me | null
+  isAdmin: boolean
   register(orgName: string, email: string, password: string): Promise<void>
   login(email: string, password: string): Promise<void>
   logout(): Promise<void>
@@ -24,7 +28,14 @@ const REFRESH_INTERVAL_MS = 12 * 60 * 1000
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthState['status']>('loading')
+  const [me, setMe] = useState<Me | null>(null)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  // Profil laden, sobald ein Token gesetzt ist (Rolle steuert die UI). Ein Fehler
+  // hier sperrt nicht aus — die App läuft, nur die Admin-Bereiche bleiben verborgen.
+  const loadMe = useCallback(async () => {
+    try { setMe(await meApi.get()) } catch { setMe(null) }
+  }, [])
 
   const stopTimer = useCallback(() => {
     if (timer.current) { clearInterval(timer.current); timer.current = null }
@@ -37,32 +48,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Stiller Wiedereinstieg beim ersten Laden.
   useEffect(() => {
     let cancelled = false
-    void authApi.restore().then((session) => {
+    void authApi.restore().then(async (session) => {
       if (cancelled) return
-      if (session) { setStatus('authenticated'); startTimer() }
+      if (session) { await loadMe(); setStatus('authenticated'); startTimer() }
       else setStatus('anonymous')
     })
     return () => { cancelled = true; stopTimer() }
-  }, [startTimer, stopTimer])
+  }, [startTimer, stopTimer, loadMe])
 
   const register = useCallback(async (orgName: string, email: string, password: string) => {
     await authApi.register(orgName, email, password)
-    setStatus('authenticated'); startTimer()
-  }, [startTimer])
+    await loadMe(); setStatus('authenticated'); startTimer()
+  }, [startTimer, loadMe])
 
   const login = useCallback(async (email: string, password: string) => {
     await authApi.login(email, password)
-    setStatus('authenticated'); startTimer()
-  }, [startTimer])
+    await loadMe(); setStatus('authenticated'); startTimer()
+  }, [startTimer, loadMe])
 
   const logout = useCallback(async () => {
     stopTimer()
     await authApi.logout()
-    setStatus('anonymous')
+    setMe(null); setStatus('anonymous')
   }, [stopTimer])
 
   return (
-    <AuthContext.Provider value={{ status, register, login, logout }}>
+    <AuthContext.Provider value={{ status, me, isAdmin: me?.role === 'admin', register, login, logout }}>
       {children}
     </AuthContext.Provider>
   )

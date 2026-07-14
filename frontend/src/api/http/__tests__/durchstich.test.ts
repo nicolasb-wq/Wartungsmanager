@@ -12,7 +12,8 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { setAuthToken } from '../client'
 import {
-  createHttpAssets, createHttpCustomers, createHttpFeed, createHttpProtocols, createHttpTasks,
+  createHttpAssets, createHttpCustomers, createHttpFeed, createHttpMe, createHttpProtocols,
+  createHttpTasks, createHttpUsers,
 } from '../httpApis'
 import type { CustomerInput } from '../../types'
 
@@ -24,6 +25,8 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
   const tasks = createHttpTasks()
   const protocols = createHttpProtocols()
   const feed = createHttpFeed()
+  const me = createHttpMe()
+  const users = createHttpUsers()
 
   let token = ''
   beforeAll(async () => {
@@ -177,6 +180,41 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
     expect(neu).not.toBe(url)
     expect((await fetch(url)).status).toBe(404)
     expect((await fetch(neu)).status).toBe(200)
+  })
+
+  it('AP 2.x Benutzer: /me ist Admin, angelegter Techniker ist zuweisbar', async () => {
+    // Der Registrierende ist Admin.
+    expect((await me.get()).role).toBe('admin')
+
+    // Admin legt einen Techniker an → erscheint in der Techniker-Liste.
+    const email = `tech-${Date.now()}@test.de`
+    const tech = await users.create({
+      email, displayName: 'Max Techniker', role: 'technician', password: 'techniker-123456',
+    })
+    expect(tech.role).toBe('technician')
+    const list = await users.list()
+    expect(list.some((u) => u.id === tech.id)).toBe(true)
+    expect((await tasks.technicians()).some((t) => t.id === tech.id)).toBe(true)
+
+    // Eine Aufgabe erzeugen und dem Techniker zuweisen (bulkAssign klappt jetzt).
+    const customer = await customers.create(mkCustomer({ displayName: 'Zuweis-Kunde' }))
+    const property = await assets.createProperty({
+      customerId: customer.id, label: 'Objekt', street: null,
+      postalCode: '20095', city: 'Hamburg', accessNotes: null,
+    })
+    const asset = await assets.createAsset({
+      propertyId: property.id, roomId: null, categoryId: null, label: `Anlage ${Date.now()}`,
+      manufacturer: null, model: null, serialNumber: null, installedOn: null,
+    })
+    await assets.savePlan({
+      assetId: asset.id, intervalMonths: 12, preferredMonth: new Date().getMonth() + 1,
+      isActive: true, lastCompletedOn: null,
+    })
+    const task = (await tasks.list()).find((t) => t.assetLabel === asset.label)!
+    expect(task).toBeTruthy()
+    const outcomes = await tasks.bulkAssign([task.id], tech.id)
+    expect(outcomes.every((o) => o.success)).toBe(true)
+    expect((await tasks.list()).find((t) => t.id === task.id)?.technicianId).toBe(tech.id)
   })
 
   it('C4 CSV: Import zählt korrekt, Export enthält BOM und die importierte Zeile', async () => {
