@@ -1,4 +1,22 @@
 // Typen spiegeln die DTOs des Backends (AP 3.1: DTOs strikt von Entities getrennt)
+
+// ---- Auth (Vertrag §1 / B5) — C5: die UI-Anbindung an register/login/refresh ----
+export interface AuthSession {
+  /** Access-Token (JWT HS256). Lebt NUR im RAM (setAuthToken); der Refresh-Token
+   *  liegt im HttpOnly-Cookie und ist für JS unsichtbar. */
+  token: string
+}
+
+export interface AuthApi {
+  /** Legt Betrieb + Admin an, meldet direkt an (Vertrag §1). 409 ⇒ ApiError. */
+  register(orgName: string, email: string, password: string): Promise<AuthSession>
+  /** 401 ⇒ ApiError (keine Nutzer-Enumeration im Backend). */
+  login(email: string, password: string): Promise<AuthSession>
+  /** Stiller Wiedereinstieg beim Laden über das Refresh-Cookie; null = keine Sitzung. */
+  restore(): Promise<AuthSession | null>
+  logout(): Promise<void>
+}
+
 export interface Customer {
   id: string
   displayName: string
@@ -187,6 +205,10 @@ export interface ProtocolsApi {
 
   listDefects(): Promise<DefectRow[]>   // ALLE Status (Name war irreführend)
   setDefectStatus(defectId: string, status: DefectStatus): Promise<DefectRow>
+
+  /** C5 (AP 8): PDF des abgeschlossenen Protokolls als Blob (Auth-Header nötig,
+   *  daher kein simpler <a href> — Download über fetch + Object-URL). */
+  downloadPdf(protocolId: string): Promise<Blob>
 }
 
 // ---- Wartungspläne (AP 4.1) ----

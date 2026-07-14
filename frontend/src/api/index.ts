@@ -7,24 +7,28 @@ import { createMockStore } from './mockStore'
 import { createMockTasks } from './mockTasks'
 import { createMockAssets } from './mockAssets'
 import { createMockProtocols } from './mockProtocols'
+import { createMockAuth } from './mockAuth'
 import {
-  createHttpCustomers, createHttpTasks, createHttpAssets, createHttpProtocols,
+  createHttpAuth, createHttpCustomers, createHttpTasks, createHttpAssets, createHttpProtocols,
 } from './http/httpApis'
-import type { AssetsApi, CustomersApi, ProtocolsApi, TasksApi } from './types'
+import type { AssetsApi, AuthApi, CustomersApi, ProtocolsApi, TasksApi } from './types'
 
 const useReal = import.meta.env.VITE_API_MODE === 'real'
 
+let authApi: AuthApi
 let customersApi: CustomersApi
 let tasksApi: TasksApi
 let assetsApi: AssetsApi
 let protocolsApi: ProtocolsApi
 
 if (useReal) {
+  authApi = createHttpAuth()
   customersApi = createHttpCustomers()
   tasksApi = createHttpTasks()
   assetsApi = createHttpAssets()
   protocolsApi = createHttpProtocols()
 } else {
+  authApi = createMockAuth()
   customersApi = createMockStore()
   const mockTasks = createMockTasks()
   tasksApi = mockTasks
@@ -37,4 +41,4 @@ if (useReal) {
   )
 }
 
-export { customersApi, tasksApi, assetsApi, protocolsApi }
+export { authApi, customersApi, tasksApi, assetsApi, protocolsApi }

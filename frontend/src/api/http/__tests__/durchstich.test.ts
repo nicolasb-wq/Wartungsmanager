@@ -1,4 +1,5 @@
 // @vitest-environment node
+/// <reference types="node" />
 //
 // C1 — Durchstich Frontend-HTTP-Client ↔ echte API.
 // Fährt die ECHTEN httpApis-Module (client.ts + httpApis.ts) gegen eine laufende

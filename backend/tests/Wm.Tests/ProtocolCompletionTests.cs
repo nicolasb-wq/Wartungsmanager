@@ -12,6 +12,7 @@ file sealed class FakeProtocolPort : IProtocolPort
         public Guid PlanId = Guid.NewGuid();
         public ProtocolStatus Status = ProtocolStatus.Draft;
         public string? ContentHash;
+        public string? Signature;
         public List<ProtocolHash.ProtocolItemContent> Items = [];
         public int CompleteCallCount;
     }
@@ -32,8 +33,8 @@ file sealed class FakeProtocolPort : IProtocolPort
     public Task<IReadOnlyList<ProtocolHash.ProtocolItemContent>> GetItemsAsync(Guid id, CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<ProtocolHash.ProtocolItemContent>>(Rows[id].Items);
 
-    public Task CompleteAsync(Guid id, string hash, string? signer, bool absent,
-        Guid taskId, Guid planId, DateOnly on, CancellationToken ct = default)
+    public Task CompleteAsync(Guid id, string hash, string? signer, string? signatureDataUrl,
+        bool absent, Guid taskId, Guid planId, DateOnly on, CancellationToken ct = default)
     {
         var r = Rows[id];
         // Freeze-Trigger-Spiegel: ein zweites CompleteAsync auf ein bereits
@@ -42,6 +43,7 @@ file sealed class FakeProtocolPort : IProtocolPort
             throw new InvalidOperationException("DB-Freeze: UPDATE auf abgeschlossenes Protokoll (Trigger).");
         r.Status = ProtocolStatus.Completed;
         r.ContentHash = hash;
+        r.Signature = signatureDataUrl;
         r.CompleteCallCount++;
         return Task.CompletedTask;
     }
@@ -60,10 +62,22 @@ public static class ProtocolCompletionTests
             var port = new FakeProtocolPort();
             var r = port.Seed(Item(10), Item(20));
             var svc = new ProtocolCompletionService(port);
-            var result = svc.CompleteAsync(r.Id, "M. Meyer", false, Today).GetAwaiter().GetResult();
+            var result = svc.CompleteAsync(r.Id, "M. Meyer", "data:image/png;base64,AAAA", false, Today)
+                .GetAwaiter().GetResult();
             Assert.False(result.WasAlreadyComplete);
             Assert.Equal(64, result.ContentHash.Length);
             Assert.Equal(ProtocolStatus.Completed, port.Rows[r.Id].Status);
+            // C5: Unterschrift wird beim Abschluss persistiert (wandert ins PDF).
+            Assert.Equal("data:image/png;base64,AAAA", port.Rows[r.Id].Signature);
+        }),
+
+        ("'Kunde nicht anwesend' verwirft die Unterschrift (keine Signatur ohne Anwesenheit)", () =>
+        {
+            var port = new FakeProtocolPort();
+            var r = port.Seed(Item());
+            new ProtocolCompletionService(port)
+                .CompleteAsync(r.Id, null, "data:image/png;base64,AAAA", true, Today).GetAwaiter().GetResult();
+            Assert.True(port.Rows[r.Id].Signature is null);   // absent ⇒ Signatur bewusst null
         }),
 
         ("Hash entspricht ProtocolHash über dieselben Items (Konsistenz mit Renderer/Revision)", () =>
@@ -72,7 +86,7 @@ public static class ProtocolCompletionTests
             var items = new[] { Item(10), Item(20) };
             var r = port.Seed(items);
             var result = new ProtocolCompletionService(port)
-                .CompleteAsync(r.Id, "X", false, Today).GetAwaiter().GetResult();
+                .CompleteAsync(r.Id, "X", null, false, Today).GetAwaiter().GetResult();
             Assert.Equal(ProtocolHash.ComputeContentHash(items), result.ContentHash);
         }),
 
@@ -81,8 +95,8 @@ public static class ProtocolCompletionTests
             var port = new FakeProtocolPort();
             var r = port.Seed(Item());
             var svc = new ProtocolCompletionService(port);
-            var first = svc.CompleteAsync(r.Id, "X", false, Today).GetAwaiter().GetResult();
-            var second = svc.CompleteAsync(r.Id, "X", false, Today).GetAwaiter().GetResult();   // Retry
+            var first = svc.CompleteAsync(r.Id, "X", null, false, Today).GetAwaiter().GetResult();
+            var second = svc.CompleteAsync(r.Id, "X", null, false, Today).GetAwaiter().GetResult();   // Retry
             Assert.Equal(first.ContentHash, second.ContentHash);
             Assert.True(second.WasAlreadyComplete);
             Assert.Equal(1, port.Rows[r.Id].CompleteCallCount);   // NUR einmal geschrieben — kein Trigger-Crash
@@ -94,7 +108,7 @@ public static class ProtocolCompletionTests
             var r = port.Seed(Item());
             Assert.Throws<ProtocolIncompleteException>(() =>
             {
-                try { new ProtocolCompletionService(port).CompleteAsync(r.Id, "  ", false, Today).GetAwaiter().GetResult(); }
+                try { new ProtocolCompletionService(port).CompleteAsync(r.Id, "  ", null, false, Today).GetAwaiter().GetResult(); }
                 catch (AggregateException e) { throw e.InnerException!; }
             });
             Assert.Equal(ProtocolStatus.Draft, port.Rows[r.Id].Status);   // nichts geschrieben
@@ -105,7 +119,7 @@ public static class ProtocolCompletionTests
             var port = new FakeProtocolPort();
             var r = port.Seed(Item());
             var result = new ProtocolCompletionService(port)
-                .CompleteAsync(r.Id, null, true, Today).GetAwaiter().GetResult();
+                .CompleteAsync(r.Id, null, null, true, Today).GetAwaiter().GetResult();
             Assert.False(result.WasAlreadyComplete);
             Assert.Equal(ProtocolStatus.Completed, port.Rows[r.Id].Status);
         }),
@@ -116,7 +130,7 @@ public static class ProtocolCompletionTests
             var r = port.Seed();   // keine Items
             Assert.Throws<ProtocolIncompleteException>(() =>
             {
-                try { new ProtocolCompletionService(port).CompleteAsync(r.Id, "X", false, Today).GetAwaiter().GetResult(); }
+                try { new ProtocolCompletionService(port).CompleteAsync(r.Id, "X", null, false, Today).GetAwaiter().GetResult(); }
                 catch (AggregateException e) { throw e.InnerException!; }
             });
         }),
@@ -126,7 +140,7 @@ public static class ProtocolCompletionTests
             Assert.Throws<ProtocolNotFoundException>(() =>
             {
                 try { new ProtocolCompletionService(new FakeProtocolPort())
-                    .CompleteAsync(Guid.NewGuid(), "X", false, Today).GetAwaiter().GetResult(); }
+                    .CompleteAsync(Guid.NewGuid(), "X", null, false, Today).GetAwaiter().GetResult(); }
                 catch (AggregateException e) { throw e.InnerException!; }
             });
         }),

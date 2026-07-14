@@ -20,8 +20,8 @@ public interface IProtocolPort
     /// last_completed_on am Plan. MUSS transaktional sein (alles oder nichts).
     /// </summary>
     Task CompleteAsync(Guid protocolId, string contentHash, string? signerName,
-        bool customerAbsent, Guid taskId, Guid planId, DateOnly completedOn,
-        CancellationToken ct = default);
+        string? signatureDataUrl, bool customerAbsent, Guid taskId, Guid planId,
+        DateOnly completedOn, CancellationToken ct = default);
 }
 
 public sealed record ProtocolState(

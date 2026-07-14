@@ -37,7 +37,7 @@ public sealed class ProtocolPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
                 where p.Id == protocolId
                 select new
                 {
-                    p.Status, p.ContentHash, p.SignerName, p.CustomerAbsent, p.CompletedAt,
+                    p.Status, p.ContentHash, p.SignerName, p.SignatureDataUrl, p.CustomerAbsent, p.CompletedAt,
                     OrgName = o.Name, CustomerName = c.DisplayName,
                     c.Street, c.PostalCode, c.City,
                     AssetLabel = a.Label, PropCity = pr.City, PropStreet = pr.Street, PropPlz = pr.PostalCode,
@@ -71,7 +71,7 @@ public sealed class ProtocolPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
                 Items: items.Select(i => i.ToContent()).ToList(),
                 Defects: defects.Select(d => new ProtocolHtmlDocument.DefectView(
                     d.Description, d.Severity, d.RepairRecommended, [])).ToList(),
-                Signature: null,
+                Signature: head.CustomerAbsent ? null : ParseDataUri(head.SignatureDataUrl),
                 SignerName: head.SignerName,
                 CustomerAbsent: head.CustomerAbsent,
                 ContentHash: head.ContentHash ?? "");
@@ -93,5 +93,27 @@ public sealed class ProtocolPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
         var cityLine = string.Join(" ", new[] { plz, city }.Where(s => !string.IsNullOrWhiteSpace(s)));
         var parts = new[] { street, cityLine }.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
         return parts.Length == 0 ? null : string.Join(", ", parts);
+    }
+
+    /// <summary>Zerlegt eine Data-URL („data:image/png;base64,…") in den ImageRef,
+    /// den der Renderer erwartet. Fremdformate/Unparsbares ⇒ null (PDF ohne Bild
+    /// statt Render-Abbruch — das eingefrorene Protokoll bleibt abrufbar).</summary>
+    private static ProtocolHtmlDocument.ImageRef? ParseDataUri(string? dataUri)
+    {
+        if (string.IsNullOrEmpty(dataUri) || !dataUri.StartsWith("data:", StringComparison.Ordinal))
+            return null;
+        var comma = dataUri.IndexOf(',');
+        if (comma < 0) return null;
+        var header = dataUri[5..comma];            // z. B. "image/png;base64"
+        if (!header.Contains("base64", StringComparison.OrdinalIgnoreCase)) return null;
+        var mime = header.Split(';', 2)[0];
+        try
+        {
+            return new ProtocolHtmlDocument.ImageRef(mime, Convert.FromBase64String(dataUri[(comma + 1)..]));
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
     }
 }

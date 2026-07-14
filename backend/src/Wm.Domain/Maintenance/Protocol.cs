@@ -20,6 +20,9 @@ public class Protocol : ITenantEntity
     public ProtocolStatus Status { get; set; } = ProtocolStatus.Draft;
     public string? ContentHash { get; set; }
     public string? SignerName { get; set; }
+    /// <summary>Unterschriftsbild als Data-URL (PNG), beim Abschluss atomar gesetzt
+    /// (Migration 015). Null bei „Kunde nicht anwesend" oder unsignierten Altfällen.</summary>
+    public string? SignatureDataUrl { get; set; }
     public bool CustomerAbsent { get; set; }
     public DateTimeOffset StartedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }

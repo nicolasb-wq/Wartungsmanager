@@ -58,7 +58,8 @@ public static class ProtocolEndpoints
             Guid id, CompleteRequest req, ProtocolCompletionService service,
             ProtocolRepository repo, CancellationToken ct) =>
         {
-            await service.CompleteAsync(id, req.SignerName, req.CustomerAbsent, req.CompletedOn, ct);
+            await service.CompleteAsync(id, req.SignerName, req.SignatureDataUrl,
+                req.CustomerAbsent, req.CompletedOn, ct);
             var p = await repo.GetAsync(id, ct);
             return p is null ? NotFound("Protokoll nicht gefunden.") : Results.Ok(ProtocolDto.From(p));
         });

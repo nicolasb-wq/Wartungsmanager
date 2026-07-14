@@ -1,7 +1,10 @@
 // AP 2.3: App-Shell — Sidebar (Desktop) / Bottom-Tabs (Mobil), Dark-Mode-Umschalter.
-// Geschützte Routen kommen mit AP 2.1 (Auth); bis dahin ist die Shell offen.
+// AP 2.1 (C5): Die Shell ist jetzt hinter Auth — ohne Sitzung erscheint die
+// Anmeldeseite, mit Sitzung die geschützten Routen (+ Abmelden-Knopf).
 import { NavLink, Route, Routes } from 'react-router-dom'
 import { useEffect, useState } from 'react'
+import { useAuth } from './auth/AuthContext'
+import Anmelden from './pages/Anmelden'
 import Dashboard from './pages/Dashboard'
 import Kunden from './pages/Kunden'
 import Aufgaben from './pages/Aufgaben'
@@ -19,12 +22,20 @@ const nav = [
 ]
 
 export default function App() {
+  const { status, logout } = useAuth()
   const [dark, setDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
   )
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
   }, [dark])
+
+  // Auth-Gate: solange die Sitzung geprüft wird, ein schlichter Ladezustand;
+  // ohne Sitzung die Anmeldeseite; erst mit Sitzung die geschützte Shell.
+  if (status === 'loading')
+    return <div className="flex min-h-dvh items-center justify-center text-(--color-ink-muted)">Lädt …</div>
+  if (status === 'anonymous')
+    return <Anmelden />
 
   const linkStyle = ({ isActive }: { isActive: boolean }) =>
     `block rounded px-3 py-2 text-sm ${
@@ -53,6 +64,12 @@ export default function App() {
           className="mt-8 w-full rounded border border-(--color-line) px-3 py-2 text-sm text-(--color-ink-muted) hover:text-(--color-ink)"
         >
           {dark ? 'Helles Design' : 'Dunkles Design'}
+        </button>
+        <button
+          onClick={() => void logout()}
+          className="mt-2 w-full rounded border border-(--color-line) px-3 py-2 text-sm text-(--color-ink-muted) hover:text-(--color-ink)"
+        >
+          Abmelden
         </button>
       </aside>
 

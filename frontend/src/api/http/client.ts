@@ -84,6 +84,33 @@ export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Prom
   return (text ? JSON.parse(text) : undefined) as T
 }
 
+/** Binär-Download (PDF, AP 8) mit Bearer-Header. RFC-7807-Fehler werden wie in
+ *  apiFetch übersetzt; Erfolg liefert den rohen Blob (application/pdf). */
+export async function apiFetchBlob(path: string, opts: RequestOptions = {}): Promise<Blob> {
+  const headers: Record<string, string> = {}
+  if (authToken) headers['Authorization'] = `Bearer ${authToken}`
+
+  let res: Response
+  try {
+    res = await fetch(buildUrl(path, opts.query), { method: opts.method ?? 'GET', headers })
+  } catch (netErr) {
+    throw new ApiError(0, 'Netzwerkfehler – Server nicht erreichbar.',
+      netErr instanceof Error ? netErr.message : undefined)
+  }
+
+  if (!res.ok) {
+    let title = `Fehler ${res.status}`
+    let detail: string | undefined
+    try {
+      const problem = await res.json() as { title?: string; detail?: string }
+      title = problem.title ?? title
+      detail = problem.detail
+    } catch { /* kein problem+json — Standardtext behalten */ }
+    throw new ApiError(res.status, detail ?? title, detail)
+  }
+  return await res.blob()
+}
+
 /** Variante, die 404 in null übersetzt (für get()/findDraft()-Verträge). */
 export async function apiFetchOrNull<T>(path: string, opts: RequestOptions = {}): Promise<T | null> {
   try {

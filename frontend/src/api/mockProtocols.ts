@@ -154,5 +154,18 @@ export function createMockProtocols(
       d.status = status
       return structuredClone(d)
     },
+
+    async downloadPdf(protocolId) {
+      // Mock rendert kein echtes PDF (das echte Chromium-Rendering steckt im
+      // Backend, C2). Im Demo-/Mock-Modus liefert der „Download" einen kurzen
+      // Platzhalter — der echte Kernpfad (inkl. PDF) läuft im Real-Modus (C5).
+      const p = protocols.get(protocolId)
+      if (!p) throw new Error('Protokoll nicht gefunden.')
+      if (p.status !== 'completed') throw new Error('Protokoll ist noch nicht abgeschlossen.')
+      return new Blob(
+        [`Demo-Modus: Das echte PDF entsteht im Real-Betrieb (Backend/Chromium).\n`
+          + `Protokoll ${protocolId}, Prüfsumme ${p.contentHash}.`],
+        { type: 'text/plain' })
+    },
   }
 }

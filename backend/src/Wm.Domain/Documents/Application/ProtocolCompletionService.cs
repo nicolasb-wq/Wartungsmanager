@@ -19,7 +19,7 @@ public sealed class ProtocolCompletionService(IProtocolPort port)
     /// erneut zu schreiben — verträgt Client-Retries (AP 7.2 Idempotency-Key).
     /// </summary>
     public async Task<Result> CompleteAsync(
-        Guid protocolId, string? signerName, bool customerAbsent,
+        Guid protocolId, string? signerName, string? signatureDataUrl, bool customerAbsent,
         DateOnly completedOn, CancellationToken ct = default)
     {
         var state = await port.GetStateAsync(protocolId, ct)
@@ -43,7 +43,10 @@ public sealed class ProtocolCompletionService(IProtocolPort port)
 
         var hash = ProtocolHash.ComputeContentHash(items);
 
-        await port.CompleteAsync(protocolId, hash, signerName, customerAbsent,
+        // Unterschrift nur speichern, wenn der Kunde anwesend war — „nicht anwesend"
+        // heißt ausdrücklich ohne Unterschrift (Parität zum Mock und zum PDF-Renderer).
+        await port.CompleteAsync(protocolId, hash, signerName,
+            customerAbsent ? null : signatureDataUrl, customerAbsent,
             state.TaskId, state.PlanId, completedOn, ct);
 
         return new Result(hash, WasAlreadyComplete: false);

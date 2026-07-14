@@ -1,14 +1,37 @@
 // A4: HTTP-Implementierungen der vier API-Interfaces, exakt gegen
 // docs/api-contract.md. Jede Methode entspricht einem Endpoint dort. Kommentare
 // verweisen auf den Vertragsabschnitt. Noch NICHT integrationsgetestet (Phase C).
-import { apiFetch, apiFetchOrNull } from './client'
+import { apiFetch, apiFetchBlob, apiFetchOrNull, setAuthToken } from './client'
 import type {
-  Asset, AssetCategory, AssetInput, AssetsApi,
+  Asset, AssetCategory, AssetInput, AssetsApi, AuthApi, AuthSession,
   BulkItemOutcome, Customer, CustomerInput, CustomersApi,
   DefectRow, DefectStatus, MaintenancePlan, MaintenancePlanInput,
   MaintenanceTask, Paged, Property, PropertyInput, Protocol, ProtocolItem,
   ProtocolsApi, Room, TasksApi, Technician,
 } from '../types'
+
+// ---- §1 Auth (Register/Login/Refresh/Logout) ----
+export function createHttpAuth(): AuthApi {
+  // Der Access-Token wird nach jedem Erfolg in den Client gesetzt (Bearer für alle
+  // weiteren Calls); der Refresh-Token lebt im HttpOnly-Cookie (Path /api/auth).
+  const adopt = (s: AuthSession) => { setAuthToken(s.token); return s }
+  return {
+    register: (orgName, email, password) =>
+      apiFetch<AuthSession>('/auth/register',
+        { method: 'POST', body: { orgName, email, password } }).then(adopt),
+    login: (email, password) =>
+      apiFetch<AuthSession>('/auth/login',
+        { method: 'POST', body: { email, password } }).then(adopt),
+    restore: () =>
+      // Stiller Wiedereinstieg: kein Cookie ⇒ 401 ⇒ ApiError ⇒ null (keine Sitzung).
+      apiFetch<AuthSession>('/auth/refresh', { method: 'POST' }).then(adopt)
+        .catch(() => { setAuthToken(null); return null }),
+    logout: () =>
+      apiFetch<void>('/auth/logout', { method: 'POST' })
+        .catch(() => undefined)   // Netzfehler beim Logout darf die UI nicht blockieren
+        .then(() => { setAuthToken(null) }),
+  }
+}
 
 // ---- §2 Kunden ----
 export function createHttpCustomers(): CustomersApi {
@@ -97,6 +120,7 @@ export function createHttpProtocols(): ProtocolsApi {
         body: {
           signerName: abschluss.signerName,
           customerAbsent: abschluss.customerAbsent,
+          signatureDataUrl: abschluss.signatureDataUrl,
           completedOn: new Date().toISOString().slice(0, 10),
         },
       }),
@@ -105,5 +129,8 @@ export function createHttpProtocols(): ProtocolsApi {
     setDefectStatus: (defectId, status: DefectStatus) =>
       apiFetch<DefectRow>(`/defects/${defectId}/status`,
         { method: 'POST', body: { target: status } }),
+
+    // C5 (AP 8): PDF als Blob laden (Bearer nötig ⇒ apiFetchBlob, kein <a href>).
+    downloadPdf: (protocolId) => apiFetchBlob(`/protocols/${protocolId}/pdf`),
   }
 }

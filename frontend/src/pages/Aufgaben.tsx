@@ -2,8 +2,9 @@
 // MVP-Disziplin laut Plan: Checkboxen + Dropdown — kein Drag & Drop, keine Karte.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import { tasksApi } from '../api'
-import type { BulkItemOutcome } from '../api/types'
+import { useNavigate } from 'react-router-dom'
+import { protocolsApi, tasksApi } from '../api'
+import type { BulkItemOutcome, MaintenanceTask } from '../api/types'
 import { ampelClass, ampelFor, statusLabel, type TaskStatus } from '../lib/ampel'
 
 const TODAY = new Date().toISOString().slice(0, 10)
@@ -11,8 +12,23 @@ const OFFEN: TaskStatus[] = ['due', 'scheduled', 'confirmed', 'in_progress', 'po
 
 export default function Aufgaben() {
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const { data: tasks } = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
   const { data: techniker } = useQuery({ queryKey: ['technicians'], queryFn: tasksApi.technicians })
+  const [starting, setStarting] = useState<string | null>(null)
+
+  // Direktstart (Ein-Personen-Betrieb): Wartung ohne Techniker-Umweg aus der
+  // Aufgabenliste beginnen. Wiedereinstieg zuerst (laufender Entwurf), sonst neu.
+  async function starten(task: MaintenanceTask) {
+    setStarting(task.id)
+    try {
+      const laufend = await protocolsApi.findDraftByTask(task.id)
+      const p = laufend ?? await protocolsApi.start(task.id, crypto.randomUUID())
+      navigate(`/protokoll/${p.id}`)
+    } finally {
+      setStarting(null)
+    }
+  }
 
   const [statusFilter, setStatusFilter] = useState<'alle' | 'offen' | TaskStatus>('offen')
   const [monatFilter, setMonatFilter] = useState('alle')
@@ -123,11 +139,12 @@ export default function Aufgaben() {
               <th className="hidden p-3 font-medium md:table-cell">PLZ / Ort</th>
               <th className="p-3 font-medium">Status</th>
               <th className="hidden p-3 font-medium md:table-cell">Techniker</th>
+              <th className="p-3" />
             </tr>
           </thead>
           <tbody>
             {gefiltert.length === 0 && (
-              <tr><td className="p-3 text-(--color-ink-muted)" colSpan={6}>
+              <tr><td className="p-3 text-(--color-ink-muted)" colSpan={7}>
                 Keine Aufgaben für diese Filter.
               </td></tr>
             )}
@@ -156,6 +173,14 @@ export default function Aufgaben() {
                   </td>
                   <td className="hidden p-3 text-(--color-ink-muted) md:table-cell">
                     {techName(t.technicianId)}
+                  </td>
+                  <td className="p-3 text-right whitespace-nowrap">
+                    {t.status !== 'completed' && (
+                      <button disabled={starting === t.id} onClick={() => starten(t)}
+                        className="rounded bg-(--color-accent) px-3 py-1.5 text-xs font-semibold text-(--color-accent-ink) disabled:opacity-40">
+                        {t.status === 'in_progress' ? 'Fortsetzen' : 'Wartung starten'}
+                      </button>
+                    )}
                   </td>
                 </tr>
               )

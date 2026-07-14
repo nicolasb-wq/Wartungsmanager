@@ -292,6 +292,31 @@ function AbschlussDialog(props: { protokoll: Protocol; onClose: () => void }) {
 
 function Abgeschlossen({ protokoll }: { protokoll: Protocol }) {
   const maengel = protokoll.items.filter((i) => i.result === 'defect')
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const [pdfFehler, setPdfFehler] = useState<string | null>(null)
+
+  async function pdfLaden() {
+    setPdfBusy(true)
+    setPdfFehler(null)
+    try {
+      // AP 8: PDF mit Bearer-Header laden und als Datei anbieten (Object-URL).
+      const blob = await protocolsApi.downloadPdf(protokoll.id)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `protokoll-${protokoll.id}.pdf`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      // Kurz warten, bis der Download-Klick greift, dann den Speicher freigeben.
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch {
+      setPdfFehler('PDF konnte nicht geladen werden. Bitte erneut versuchen.')
+    } finally {
+      setPdfBusy(false)
+    }
+  }
+
   return (
     <section className="mx-auto max-w-xl">
       <Link to="/heute" className="text-sm text-(--color-ink-muted) hover:underline">← Heute</Link>
@@ -308,8 +333,16 @@ function Abgeschlossen({ protokoll }: { protokoll: Protocol }) {
             className="mt-2 max-h-20 rounded border border-(--color-line) bg-white" />
         )}
         <p className="mt-2 break-all text-xs text-(--color-ink-muted)">
-          Prüfsumme: <code>{protokoll.contentHash}</code> (PDF folgt per Hintergrund-Job)
+          Prüfsumme: <code>{protokoll.contentHash}</code>
         </p>
+
+        <button onClick={() => void pdfLaden()} disabled={pdfBusy}
+          className="mt-4 w-full rounded-lg bg-(--color-accent) py-2.5 text-sm font-semibold text-(--color-accent-ink) disabled:opacity-40">
+          {pdfBusy ? 'PDF wird erzeugt …' : 'PDF herunterladen'}
+        </button>
+        {pdfFehler && (
+          <p role="alert" className="mt-2 text-sm text-(--color-overdue)">{pdfFehler}</p>
+        )}
       </div>
     </section>
   )

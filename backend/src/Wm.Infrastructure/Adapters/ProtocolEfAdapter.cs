@@ -39,16 +39,19 @@ public sealed class ProtocolEfAdapter(WmDbContext ctx) : IProtocolPort
         }, ct);
 
     public Task CompleteAsync(Guid protocolId, string contentHash, string? signerName,
-        bool customerAbsent, Guid taskId, Guid planId, DateOnly completedOn,
-        CancellationToken ct = default)
+        string? signatureDataUrl, bool customerAbsent, Guid taskId, Guid planId,
+        DateOnly completedOn, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
+            // Unterschrift im SELBEN draft→completed-UPDATE (OLD.status='draft' ⇒
+            // Freeze-Trigger lässt es durch; danach ist auch das Bild eingefroren).
             var frozen = await ctx.Protocols
                 .Where(p => p.Id == protocolId && p.Status == ProtocolStatus.Draft)
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(p => p.Status, ProtocolStatus.Completed)
                     .SetProperty(p => p.ContentHash, contentHash)
                     .SetProperty(p => p.SignerName, signerName)
+                    .SetProperty(p => p.SignatureDataUrl, signatureDataUrl)
                     .SetProperty(p => p.CustomerAbsent, customerAbsent)
                     .SetProperty(p => p.CompletedAt, DateTimeOffset.UtcNow), ct);
             if (frozen == 0)

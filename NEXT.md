@@ -1,8 +1,12 @@
-# NEXT.md — Roadmap bis zur arbeitsfähigen Software (Stand: 2026-07-13)
+# NEXT.md — Roadmap bis zur arbeitsfähigen Software (Stand: 2026-07-14)
 
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **C5 „arbeitsfähig" ERREICHT** (2026-07-14): echter Browser-E2E-Kernpfad
+  grün (Registrieren → … → signiertes Protokoll → PDF-Download). Ebenen:
+  **196** .NET-Unit · **107** Integration · **6/6** SQL-Suiten · **51** Vitest ·
+  **E2E grün** (`frontend/e2e/run-e2e.sh`) · tsc sauber. Details unter Phase C.
 - ✅ **191** .NET-Tests · **67** EF-Integrationstests (43 B3 + 24 B4) · **5/5**
   SQL-Suiten (jetzt inkl. Migration 010) · **51** Vitest · tsc sauber
 - ✅ **B1/B2 VERIFIZIERT**: Wm.Infrastructure + Wm.Api kompilieren erstmals
@@ -323,9 +327,42 @@ Reihenfolge strikt, jede Nummer endet grün (in der CI):
 - [ ] **C3 ICS-Feed live**: Endpoint außerhalb Auth-Middleware, 404-einheitlich;
       DoD aus AP 5.3: echtes Google/Outlook-Abo gegen deployte URL testen.
 - [ ] **C4 CSV-Import/Export-Endpoints**: Streaming-Response (Logik fertig).
-- [ ] **C5 E2E-Kernpfad**: 1 Playwright-Test: Registrieren → Kunde → Anlage →
-      Plan → Aufgabe terminieren → Protokoll abschließen → PDF-Download.
-      Dieser eine Test IST die Definition von „arbeitsfähig".
+- [x] **C5 E2E-Kernpfad** ✅ 2026-07-14: Ein echter Browser-Test (Chromium via
+      global installiertem Playwright) fährt die UI gegen die ECHTE API im
+      real-Modus: Registrieren → Kunde → Objekt → Anlage (Katalogtyp Gastherme,
+      bringt Checkliste) → Plan → Aufgabe → Wartung starten → Checkliste + echte
+      Canvas-Unterschrift → abschließen → **PDF-Download** (58 KB, `%PDF`, mit
+      eingebetteter Unterschrift). Dieser eine grüne Lauf IST „arbeitsfähig".
+      Skript: `frontend/e2e/kernpfad.mjs`; Orchestrierung `frontend/e2e/run-e2e.sh`
+      (frische DB migrieren → API :5000 → Vite :5173 → Browser → Abbau).
+      **Drei Lücken geschlossen, die C5 erst möglich machten** (der Plan hatte
+      Auth-UI auf „AP 2.1 später" vertagt, aber der Kernpfad beginnt mit
+      Registrieren):
+      1. **Auth-UI + Gate:** `pages/Anmelden.tsx` (Login/Register), `auth/
+         AuthContext.tsx` (Access-Token im RAM, stiller Refresh beim Laden +
+         Timer, Abmelden), `App.tsx` hinter dem Gate. Auth-API real+mock
+         (`createHttpAuth`/`createMockAuth`), im HTTP-Client verdrahtet. Der
+         Mock-Modus bleibt „offen" (auto-angemeldet) — Demo ohne Backend bleibt
+         reibungslos.
+      2. **Unterschrift persistiert (ADR-0009, Migration 015):** Bisher landete
+         das Signaturbild nie in der DB (`Signature: null` im PDF). Jetzt reist es
+         als PNG-Data-URL im `complete`-Request und wird im selben atomaren
+         `draft→completed`-UPDATE gespeichert (Freeze-Trigger lässt genau diesen
+         Übergang durch), danach im PDF gerendert.
+      3. **PDF-Download-Knopf** in der Abgeschlossen-Ansicht + Blob-Fetch mit
+         Bearer (`apiFetchBlob`/`downloadPdf`) — vorher stand dort nur „PDF folgt
+         per Job", kein UI-Weg zum PDF.
+      **Direktstart** (Ein-Personen-Betrieb): „Wartung starten" direkt aus der
+      Aufgabenliste (kein Techniker-Umweg) — nutzt, dass `StartAsync` auf einer
+      `due`-Aufgabe erlaubt ist. Terminierung/Zuweisung mit Techniker bleibt für
+      einen späteren Slice (braucht Benutzer-/Techniker-Verwaltung, AP 2.x).
+      **Testbefund (kein Bug):** Ein frischer Plan (Intervall 12 Mon., ohne
+      bevorzugten Monat) legt die erste Fälligkeit auf Anlagemonat+12 — knapp
+      HINTER den 12-Monats-Horizont, also noch keine Aufgabe (korrektes
+      Domänenverhalten, `TaskGeneration` Regel 3c). Der E2E wählt daher den
+      aktuellen Monat als bevorzugten Monat.
+      Alle Ebenen grün: 196 .NET-Unit · 107 Integration · 6 SQL-Suiten · 51
+      Vitest · E2E grün (run-e2e.sh).
 
 ## Phase D — Deploy (Hetzner)
 - [ ] **D1 Docker-Images**: Api + Frontend (Caddy served static + reverse proxy),
@@ -357,6 +394,15 @@ mechanische Adapter-Arbeit gegen dokumentierte Verträge, kein Neu-Design.
 ## Offene Entscheidungen
 - ADR-0003 snake_case-Strategie (bei B2) · ADR-0004 Validierungslib (bei B6)
 - ADR-0006 PDF-Ablage: Object Storage vs. bytea (bei C2)
+- ADR-0009 Unterschrift als Data-URL im Abschluss (bei C5, Migration 015)
+
+## Nächste Schritte (nach C5)
+- **Benutzer-/Techniker-Verwaltung (AP 2.x):** Nutzer anlegen/Rollen, damit
+  Terminierung + Zuweisung (BulkSchedule/BulkAssign) auch über die UI laufen —
+  aktuell startet der Ein-Personen-Betrieb die Wartung direkt aus der Liste.
+- **C3 ICS-Feed live · C4 CSV-Endpoints** (Logik fertig, nur Live-Nachweis offen).
+- **Phase D Deploy:** Der API-Container braucht Node + Playwright + Chromium
+  (PDF-Rendering, C2) — beim Image-Bau berücksichtigen.
 
 ## Sandbox-Betriebswissen
 - PostgreSQL stirbt zwischen Tool-Aufrufen: `pg_ctlcluster 16 main start`

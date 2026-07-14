@@ -59,13 +59,16 @@ public sealed class ProtocolDefectAdapterTests(PostgresFixture fx)
         var port = new ProtocolEfAdapter(ctx);
         var completedOn = new DateOnly(2027, 4, 12);
 
-        await port.CompleteAsync(s.ProtocolId, "hash-abc", "Frau Meier", false,
-            s.TaskId, s.PlanId, completedOn);
+        await port.CompleteAsync(s.ProtocolId, "hash-abc", "Frau Meier",
+            "data:image/png;base64,iVBORw0KGgo=", false, s.TaskId, s.PlanId, completedOn);
 
         Assert.Equal("completed", await fx.RawScalar(
             "SELECT status FROM protocol WHERE id = @id", ("id", s.ProtocolId)));
         Assert.Equal("hash-abc", await fx.RawScalar(
             "SELECT content_hash FROM protocol WHERE id = @id", ("id", s.ProtocolId)));
+        // C5 (Migration 015): die Unterschrift wird im selben Freeze-UPDATE persistiert.
+        Assert.Equal("data:image/png;base64,iVBORw0KGgo=", await fx.RawScalar(
+            "SELECT signature_data_url FROM protocol WHERE id = @id", ("id", s.ProtocolId)));
         Assert.Equal("completed", await fx.RawScalar(
             "SELECT status FROM maintenance_task WHERE id = @id", ("id", s.TaskId)));
         Assert.Equal(completedOn, await fx.RawScalar(
@@ -74,7 +77,7 @@ public sealed class ProtocolDefectAdapterTests(PostgresFixture fx)
         // Zweiter DIREKTER Port-Aufruf (Race-Verlierer): 0 Zeilen im Draft-Filter ⇒ wirft,
         // OHNE in den Freeze-Trigger zu laufen — B6 übersetzt das in 409.
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => port.CompleteAsync(s.ProtocolId, "hash-anders", null, true,
+            () => port.CompleteAsync(s.ProtocolId, "hash-anders", null, null, true,
                 s.TaskId, s.PlanId, completedOn));
         Assert.Contains("nicht (mehr) im Entwurfsstatus", ex.Message);
         Assert.Equal("hash-abc", await fx.RawScalar(
@@ -88,11 +91,11 @@ public sealed class ProtocolDefectAdapterTests(PostgresFixture fx)
         await using var ctx = fx.CreateContext(s.Tenant);
         var service = new ProtocolCompletionService(new ProtocolEfAdapter(ctx));
 
-        var first = await service.CompleteAsync(s.ProtocolId, "Herr Kunz", false, new DateOnly(2027, 5, 3));
+        var first = await service.CompleteAsync(s.ProtocolId, "Herr Kunz", null, false, new DateOnly(2027, 5, 3));
         Assert.False(first.WasAlreadyComplete);
 
         // Client-Retry (Idempotency): liefert den GESPEICHERTEN Hash, schreibt nichts.
-        var second = await service.CompleteAsync(s.ProtocolId, "Herr Kunz", false, new DateOnly(2027, 5, 3));
+        var second = await service.CompleteAsync(s.ProtocolId, "Herr Kunz", null, false, new DateOnly(2027, 5, 3));
         Assert.True(second.WasAlreadyComplete);
         Assert.Equal(first.ContentHash, second.ContentHash);
     }
@@ -106,7 +109,7 @@ public sealed class ProtocolDefectAdapterTests(PostgresFixture fx)
 
         // Falsche PlanId ⇒ dritter Schritt findet 0 Zeilen ⇒ GESAMTE Transaktion zurück.
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => port.CompleteAsync(s.ProtocolId, "hash-x", "X", false,
+            () => port.CompleteAsync(s.ProtocolId, "hash-x", "X", null, false,
                 s.TaskId, Guid.NewGuid(), new DateOnly(2027, 6, 1)));
 
         Assert.Equal("draft", await fx.RawScalar(

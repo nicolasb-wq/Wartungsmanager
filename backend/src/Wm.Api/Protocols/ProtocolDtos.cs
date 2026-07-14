@@ -28,9 +28,11 @@ public sealed record ProtocolDto(
 {
     public static ProtocolDto From(Protocol p) => new(
         p.Id, p.TaskId, p.Status, p.Items.Select(ProtocolItemDto.From).ToList(),
-        // signatureDataUrl: Unterschriftsbild reist separat (Upload), kein DB-Feld.
-        p.ContentHash, p.SignerName, p.CustomerAbsent, null);
+        // signatureDataUrl: beim Abschluss persistiert (Migration 015) — die
+        // Abgeschlossen-Ansicht und der PDF-Renderer zeigen dasselbe Bild.
+        p.ContentHash, p.SignerName, p.CustomerAbsent, p.SignatureDataUrl);
 }
 
 public sealed record StartProtocolRequest(Guid ClientProtocolId);
-public sealed record CompleteRequest(string? SignerName, bool CustomerAbsent, DateOnly CompletedOn);
+public sealed record CompleteRequest(
+    string? SignerName, bool CustomerAbsent, DateOnly CompletedOn, string? SignatureDataUrl);
