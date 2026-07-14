@@ -294,8 +294,20 @@ Reihenfolge strikt, jede Nummer endet grün (in der CI):
 ## Phase B — (Original-Notizen)
 
 ## Phase C — Durchstich & Härtung
-- [ ] **C1 Frontend auf HTTP**: `VITE_API=http`, alle Seiten gegen echte API;
-      Mock bleibt für Vitest bestehen (Parität weiterhin Pflicht).
+- [x] **C1 Frontend↔Backend-Durchstich** ✅ 2026-07-13: `frontend/src/api/http/
+      __tests__/durchstich.test.ts` fährt die ECHTEN httpApis-Module (client.ts +
+      httpApis.ts) gegen eine laufende Wm.Api. 5 Tests inkl. vollem Protokoll-
+      Kernpfad (Kunde→Objekt→Anlage→Plan→Aufgabe→Protokoll starten→Prüfpunkt mit
+      Mangel→abschließen→Verkaufschance) — der C5-Kern, nur ohne Browser/PDF.
+      **ERGEBNIS: KEIN Drift** — die nie ausgeführte A4-HTTP-Schicht passt zu den
+      B6-Endpoints (Routen, Feldnamen, Enum-Drahtwerte, Statuscodes/404→null).
+      Test wird ohne WM_API_URL übersprungen (npm test bleibt 51 grün + 5 skip).
+      Lauf: DB migrieren → API auf :5210 starten → `WM_API_URL=http://127.0.0.1:5210
+      VITE_API_BASE=http://127.0.0.1:5210/api npx vitest run durchstich`.
+      Zwei Test-Eigenbefunde (keine Code-Bugs): PUT plan recalculiert schon (kein
+      separater generate nötig); Anlagenlabels müssen im geteilten Org-Scope
+      eindeutig sein. Verbleibend für „alle Seiten auf HTTP": die UI-Komponenten
+      selbst gegen die echte API (Browser) — Teil von C5.
 - [ ] **C2 PDF (AP 8)**: Playwright/Chromium im Container; ProtocolHtmlDocument
       rendern → PDF; print-CSS-Punkte aus Archiv prüfen (footer je Seite,
       Umlaute/Fonts im Container). PDF an Protokoll speichern (Object Storage

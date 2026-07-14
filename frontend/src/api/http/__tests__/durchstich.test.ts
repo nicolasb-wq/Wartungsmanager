@@ -1,0 +1,159 @@
+// @vitest-environment node
+//
+// C1 — Durchstich Frontend-HTTP-Client ↔ echte API.
+// Fährt die ECHTEN httpApis-Module (client.ts + httpApis.ts) gegen eine laufende
+// Wm.Api-Instanz. Findet Drift zwischen Frontend-Erwartung und Backend-Realität,
+// den weder tsc (nur Typen) noch die Mock-Vitests (nur gegen den Mock) sehen.
+//
+// Übersprungen, wenn WM_API_URL nicht gesetzt ist (npm test bleibt grün).
+// Lauf: WM_API_URL=http://127.0.0.1:5210 VITE_API_BASE=http://127.0.0.1:5210/api \
+//         npx vitest run durchstich
+import { beforeAll, describe, expect, it } from 'vitest'
+import { setAuthToken } from '../client'
+import {
+  createHttpAssets, createHttpCustomers, createHttpProtocols, createHttpTasks,
+} from '../httpApis'
+import type { CustomerInput } from '../../types'
+
+const HOST = process.env.WM_API_URL
+
+describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
+  const customers = createHttpCustomers()
+  const assets = createHttpAssets()
+  const tasks = createHttpTasks()
+  const protocols = createHttpProtocols()
+
+  let token = ''
+  beforeAll(async () => {
+    const email = `durchstich-${Date.now()}@test.de`
+    const resp = await fetch(`${HOST}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orgName: 'Durchstich-Betrieb', email, password: 'passwort-123456' }),
+    })
+    if (!resp.ok) throw new Error(`Registrierung fehlgeschlagen: ${resp.status}`)
+    const body = await resp.json() as { token: string }
+    token = body.token
+    setAuthToken(token)
+  })
+
+  const mkCustomer = (over: Partial<CustomerInput> = {}): CustomerInput => ({
+    displayName: 'Bäckerei Petersen', email: 'info@petersen.de', phone: null,
+    street: null, postalCode: '20095', city: 'Hamburg', emailConsent: true, notes: null,
+    ...over,
+  })
+
+  it('Kunden-CRUD über den echten Client', async () => {
+    const created = await customers.create(mkCustomer())
+    expect(created.id).toBeTruthy()
+    expect(created.emailConsent).toBe(true)
+
+    const fetched = await customers.get(created.id)
+    expect(fetched?.displayName).toBe('Bäckerei Petersen')
+
+    const updated = await customers.update(created.id, mkCustomer({ displayName: 'Bäckerei Petersen KG' }))
+    expect(updated.displayName).toBe('Bäckerei Petersen KG')
+
+    const page = await customers.list('Petersen', 1)
+    expect(page.total).toBeGreaterThanOrEqual(1)
+    expect(page.items.some((c) => c.id === created.id)).toBe(true)
+
+    await customers.remove(created.id)
+    expect(await customers.get(created.id)).toBeNull()   // Soft-Delete ⇒ 404 ⇒ null
+  })
+
+  it('Objekt → Anlage → Plan über den echten Client', async () => {
+    const customer = await customers.create(mkCustomer({ displayName: 'Objektkunde' }))
+
+    const property = await assets.createProperty({
+      customerId: customer.id, label: 'Hauptgebäude',
+      street: 'Weg 1', postalCode: '20095', city: 'Hamburg', accessNotes: null,
+    })
+    expect(property.id).toBeTruthy()
+    expect((await assets.propertiesByCustomer(customer.id)).length).toBe(1)
+
+    const room = await assets.createRoom(property.id, 'Heizungskeller')
+    expect(room.name).toBe('Heizungskeller')
+
+    const asset = await assets.createAsset({
+      propertyId: property.id, roomId: room.id, categoryId: null, label: 'Gastherme',
+      manufacturer: 'Vaillant', model: null, serialNumber: null, installedOn: null,
+    })
+    expect(asset.roomId).toBe(room.id)
+
+    const plan = await assets.savePlan({
+      assetId: asset.id, intervalMonths: 12, preferredMonth: 5,
+      isActive: true, lastCompletedOn: null,
+    })
+    expect(plan.intervalMonths).toBe(12)
+    expect((await assets.planByAsset(asset.id))?.preferredMonth).toBe(5)
+  })
+
+  it('Katalog-Suche liefert Systemkategorien', async () => {
+    const cats = await assets.categories()
+    expect(cats.length).toBeGreaterThan(5)
+    expect(cats.every((c) => c.isSystem)).toBe(true)
+    const wp = await assets.searchCategories('warmepumpe')
+    expect(wp.every((c) => c.name.includes('Wärmepumpe'))).toBe(true)
+  })
+
+  it('Aufgaben + Techniker + Verkaufschancen (leer) laden', async () => {
+    expect(Array.isArray(await tasks.list())).toBe(true)
+    expect(Array.isArray(await tasks.technicians())).toBe(true)
+    expect(Array.isArray(await protocols.listDefects())).toBe(true)
+  })
+
+  it('Protokoll-Kernpfad: generieren → starten → prüfen → abschließen → Verkaufschance', async () => {
+    // Gastherme-Anlage anlegen (Kategorie liefert die Checklisten-Vorlage)
+    const cats = await assets.categories()
+    const gastherme = cats.find((c) => c.name.startsWith('Gastherme'))!
+    const customer = await customers.create(mkCustomer({ displayName: 'Protokoll-Kunde' }))
+    const property = await assets.createProperty({
+      customerId: customer.id, label: 'Objekt', street: null,
+      postalCode: '20095', city: 'Hamburg', accessNotes: null,
+    })
+    const asset = await assets.createAsset({
+      propertyId: property.id, roomId: null, categoryId: gastherme.id, label: 'Gastherme-Protokoll',
+      manufacturer: null, model: null, serialNumber: null, installedOn: null,
+    })
+    // Plan mit weit zurückliegendem Abschluss ⇒ savePlan (PUT) recalculiert bereits
+    // und legt die fällige Aufgabe an (kein separater generate-Aufruf nötig).
+    const lastYear = new Date()
+    lastYear.setMonth(lastYear.getMonth() - 13)
+    await assets.savePlan({
+      assetId: asset.id, intervalMonths: 12, preferredMonth: null,
+      isActive: true, lastCompletedOn: lastYear.toISOString().slice(0, 10),
+    })
+
+    // Aufgabe dieser Anlage finden und Protokoll starten
+    const list = await tasks.list()
+    const task = list.find((t) => t.assetLabel === 'Gastherme-Protokoll')!
+    expect(task).toBeTruthy()
+    const clientProtocolId = crypto.randomUUID()
+    const protocol = await protocols.start(task.id, clientProtocolId)
+    expect(protocol.status).toBe('draft')
+    expect(protocol.items.length).toBe(12)
+
+    // Idempotenz: gleiche Client-UUID ⇒ dasselbe Protokoll
+    expect((await protocols.start(task.id, clientProtocolId)).id).toBe(protocol.id)
+
+    // Einen Prüfpunkt mit Mangel patchen
+    const item = protocol.items[0]
+    const patched = await protocols.patchItem(protocol.id, item.id, {
+      result: 'defect',
+      defect: { description: 'Wärmetauscher verrußt', severity: 'high', repairRecommended: true, photoDataUrl: null },
+    })
+    expect(patched.result).toBe('defect')
+
+    // Abschließen (mit Unterschrift) → completed + Hash
+    const done = await protocols.complete(protocol.id, {
+      signerName: 'Herr Petersen', customerAbsent: false, signatureDataUrl: null,
+    })
+    expect(done.status).toBe('completed')
+    expect(done.contentHash).toBeTruthy()
+
+    // Verkaufschance ist entstanden
+    const defects = await protocols.listDefects()
+    expect(defects.some((d) => d.assetLabel === 'Gastherme-Protokoll' && d.severity === 'high')).toBe(true)
+  })
+})
