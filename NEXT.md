@@ -3,6 +3,20 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Voll-Review + Härtung** (2026-07-14): tiefer Durchgang Datei für Datei.
+  Behoben (jeweils mit Test): **(Sicherheit/Korrektheit)** ForwardedHeaders —
+  hinter Caddy teilten sich sonst ALLE Clients einen Rate-Limit-Eimer und die
+  ICS-Feed-URL wurde mit dem internen `http://api:8080` statt `https://<domain>`
+  gebaut; Frontend-401-Handling — tote/widerrufene Sitzung führt jetzt zur
+  Anmeldeseite statt stiller Fehler. **(Performance)** Migration 016 — 7 fehlende
+  FK-Indizes (Postgres legt für FKs keine an → Seq-Scans + langsame FK-Prüfungen).
+  **(Robustheit)** `/health/ready` prüft die DB-Verbindung (Liveness `/health`
+  bleibt reine Prozess-Probe). **(UX)** „Heute" defaultet auf den eingeloggten
+  Nutzer statt einer fest verdrahteten Mock-Techniker-ID. Befund ohne Fix
+  (dokumentiert): BulkScheduler hat ein TOCTOU-Fenster (Doppelbuchung bei echt
+  paralleler Terminierung) — bewusst advisory, echte Absicherung = DB-Exclusion-
+  Constraint, eigener Slice. Ebenen nach Review: **196** Unit · **120** Integration
+  (+2) · **6** SQL · **51** Vitest · Smoke-Test grün.
 - ✅ **D4-Software fertig** (2026-07-14): Testmodus steuerbar (Banner + Org-Versand-
   Einstellungen, admin-only), Go-Live-Smoke-Test (`deploy/smoke-test.mjs`, lokal
   grün inkl. PDF) + Pilot-Runbook (`deploy/PILOT.md`). Live-Betrieb = Nutzeraktion.

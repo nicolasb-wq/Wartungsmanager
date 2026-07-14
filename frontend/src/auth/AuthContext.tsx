@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { authApi, meApi } from '../api'
+import { setAuthToken, setUnauthorizedHandler } from '../api/http/client'
 import type { Me } from '../api/types'
 
 interface AuthState {
@@ -42,10 +43,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const stopTimer = useCallback(() => {
     if (timer.current) { clearInterval(timer.current); timer.current = null }
   }, [])
+
+  // Sitzung ist tot (abgelaufen/widerrufen): Timer stoppen, RAM-Token löschen,
+  // zurück zur Anmeldeseite — statt stiller 401-Fehler quer durch die App.
+  const becomeAnonymous = useCallback(() => {
+    stopTimer()
+    setAuthToken(null)
+    setMe(null)
+    setStatus('anonymous')
+  }, [stopTimer])
+
   const startTimer = useCallback(() => {
     stopTimer()
-    timer.current = setInterval(() => { void authApi.restore() }, REFRESH_INTERVAL_MS)
-  }, [stopTimer])
+    // Proaktive Erneuerung; scheitert sie (Refresh-Token weg/rotiert), ausloggen.
+    timer.current = setInterval(() => {
+      void authApi.restore().then((s) => { if (!s) becomeAnonymous() })
+    }, REFRESH_INTERVAL_MS)
+  }, [stopTimer, becomeAnonymous])
+
+  // Ein 401 auf eine authentifizierte Anfrage (Sitzung tot) → zurück zur Anmeldung.
+  useEffect(() => {
+    setUnauthorizedHandler(() => becomeAnonymous())
+    return () => setUnauthorizedHandler(null)
+  }, [becomeAnonymous])
 
   // Stiller Wiedereinstieg beim ersten Laden.
   useEffect(() => {

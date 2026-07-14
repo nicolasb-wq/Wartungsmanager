@@ -2,19 +2,30 @@
 // Auth existiert noch nicht (Phase 2 braucht NuGet) — bis dahin wählt ein
 // Dropdown den Techniker; wird später durch den eingeloggten Nutzer ersetzt.
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { protocolsApi, tasksApi } from '../api'
+import { useAuth } from '../auth/AuthContext'
 import type { MaintenanceTask } from '../api/types'
 
 const AKTIV = ['scheduled', 'confirmed', 'in_progress'] as const
 
 export default function Heute() {
   const navigate = useNavigate()
+  const { me } = useAuth()
   const { data: techniker } = useQuery({ queryKey: ['technicians'], queryFn: tasksApi.technicians })
   const { data: tasks } = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
-  const [wer, setWer] = useState('t-meyer')
+  const [wer, setWer] = useState('')
   const [starting, setStarting] = useState<string | null>(null)
+
+  // Sinnvoller Default statt eines fest verdrahteten Mock-Technikers: der
+  // eingeloggte Nutzer, falls er selbst Techniker ist — sonst der erste in der
+  // Liste. Erst setzen, wenn die Technikerliste geladen ist (leer im Real-Modus,
+  // bis unter „Einstellungen → Benutzer" Techniker angelegt wurden).
+  useEffect(() => {
+    if (wer !== '' || !techniker?.length) return
+    setWer(techniker.some((t) => t.id === me?.id) ? me!.id : techniker[0].id)
+  }, [techniker, me, wer])
 
   const meine = (tasks ?? []).filter(
     (t) => t.technicianId === wer && (AKTIV as readonly string[]).includes(t.status))

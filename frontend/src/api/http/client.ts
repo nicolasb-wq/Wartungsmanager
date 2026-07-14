@@ -23,6 +23,20 @@ export function setAuthToken(token: string | null): void {
   authToken = token
 }
 
+let onUnauthorized: (() => void) | null = null
+/** Wird gerufen, wenn eine AUTHENTIFIZIERTE Anfrage (Token gesetzt, kein /auth-
+ *  Endpoint) 401 liefert — d. h. die Sitzung ist tot/widerrufen. Der AuthContext
+ *  hängt sich hier ein, um zur Anmeldeseite zurückzukehren statt stiller Fehler. */
+export function setUnauthorizedHandler(fn: (() => void) | null): void {
+  onUnauthorized = fn
+}
+
+/** Meldet abgelaufene/widerrufene Sitzungen — aber NICHT fehlgeschlagene Logins
+ *  (die /auth-Endpoints liefern 401 als normale Fachantwort). */
+function noteAuthStatus(status: number, path: string): void {
+  if (status === 401 && authToken && !path.startsWith('/auth')) onUnauthorized?.()
+}
+
 interface RequestOptions {
   method?: string
   body?: unknown
@@ -61,6 +75,7 @@ export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Prom
       netErr instanceof Error ? netErr.message : undefined)
   }
 
+  noteAuthStatus(res.status, path)
   if (res.status === 204) return undefined as T
   if (res.status === 404) {
     // Vertrag: 404 ist für get()-artige Endpoints ein legitimes „nicht vorhanden".
@@ -98,6 +113,7 @@ export async function apiFetchBlob(path: string, opts: RequestOptions = {}): Pro
       netErr instanceof Error ? netErr.message : undefined)
   }
 
+  noteAuthStatus(res.status, path)
   if (!res.ok) {
     let title = `Fehler ${res.status}`
     let detail: string | undefined
@@ -125,6 +141,7 @@ export async function apiPostForm<T>(path: string, form: FormData): Promise<T> {
       netErr instanceof Error ? netErr.message : undefined)
   }
 
+  noteAuthStatus(res.status, path)
   if (!res.ok) {
     let title = `Fehler ${res.status}`
     let detail: string | undefined

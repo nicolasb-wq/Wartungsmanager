@@ -4,6 +4,7 @@
 
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using System.Text.Json.Serialization;
@@ -23,6 +24,20 @@ using Wm.Infrastructure;
 using Wm.Infrastructure.Auth;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// --- Reverse-Proxy (Caddy): X-Forwarded-* auswerten. OHNE das wäre HINTER dem
+// Proxy (a) die Rate-Limit-Partition für ALLE Clients die eine Proxy-IP (ein
+// gemeinsamer 10/min-Eimer statt pro Angreifer) und (b) die ICS-Feed-URL würde
+// mit dem internen "http://api:8080" statt "https://<domain>" gebaut. Die API
+// hat im Compose KEINEN Host-Port (nur Caddy erreicht sie), daher ist genau
+// diesem einen Proxy zu vertrauen — sonst würden nur localhost-Proxys zählen. ---
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor
+        | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+    o.KnownNetworks.Clear();
+    o.KnownProxies.Clear();
+});
 
 // Enums als snake_case-Strings über den gesamten JSON-Verkehr (Vertrag: 'in_progress',
 // 'ok', 'na' …). Deckt Request-Body-Bindung UND Response-Serialisierung ab.
@@ -122,7 +137,8 @@ builder.Services.AddRateLimiter(limiter =>
 
 var app = builder.Build();
 
-app.UseExceptionHandler();   // ganz vorn: übersetzt Domänen-Exceptions in RFC-7807
+app.UseForwardedHeaders();   // ZUERST: korrigiert Scheme/Host/RemoteIp aus den Proxy-Headern
+app.UseExceptionHandler();   // übersetzt Domänen-Exceptions in RFC-7807
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<TenantClaimMiddleware>();   // org-Claim → RLS-Kontext, NACH der Token-Validierung
@@ -141,7 +157,14 @@ if (jobsEnabled)
         "weekly-digest", j => j.RunWeeklyDigestAsync(CancellationToken.None), "0 6 * * 1");
 }
 
+// Liveness: läuft der Prozess? (Docker-HEALTHCHECK, immer ok, kein DB-Zugriff).
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+// Readiness: ist die DB erreichbar? (Deploy-/Smoke-Gate, 503 wenn nicht).
+app.MapGet("/health/ready", async (Wm.Infrastructure.Persistence.WmDbContext db, CancellationToken ct) =>
+    await db.Database.CanConnectAsync(ct)
+        ? Results.Ok(new { status = "ready" })
+        : Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+            title: "Nicht bereit", detail: "Datenbank nicht erreichbar."));
 app.MapAuthEndpoints();
 app.MapMeEndpoints();
 app.MapUserEndpoints();
