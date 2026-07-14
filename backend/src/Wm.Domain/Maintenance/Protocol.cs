@@ -58,6 +58,16 @@ public class ProtocolItem : ITenantEntity
         MeasuredValue, Unit, Note);
 }
 
+/// <summary>C2 (ADR-0006): gecachtes Protokoll-PDF. Eigene Tabelle wegen Freeze-Trigger.</summary>
+public class ProtocolPdf : ITenantEntity
+{
+    public Guid ProtocolId { get; set; }   // PK (1:1 zum Protokoll)
+    public Guid OrganizationId { get; set; }
+    public required byte[] PdfBytes { get; set; }
+    public required string ContentHash { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
 public class Defect : ITenantEntity
 {
     public Guid Id { get; set; }

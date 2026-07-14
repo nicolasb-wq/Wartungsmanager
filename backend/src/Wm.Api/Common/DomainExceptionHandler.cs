@@ -47,6 +47,8 @@ public sealed class DomainExceptionHandler(
                 => (StatusCodes.Status409Conflict, ex.Message, "Statusübergang nicht erlaubt"),
             ProtocolIncompleteException
                 => (StatusCodes.Status422UnprocessableEntity, ex.Message, "Protokoll unvollständig"),
+            Wm.Infrastructure.Pdf.ProtocolNotCompletedException
+                => (StatusCodes.Status409Conflict, ex.Message, "Kein PDF verfügbar"),
             DuplicateEmailException
                 => (StatusCodes.Status409Conflict, ex.Message, "E-Mail bereits vergeben"),
             _ when ex.GetType().Name.EndsWith("NotFoundException", StringComparison.Ordinal)

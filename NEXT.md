@@ -308,10 +308,18 @@ Reihenfolge strikt, jede Nummer endet grün (in der CI):
       separater generate nötig); Anlagenlabels müssen im geteilten Org-Scope
       eindeutig sein. Verbleibend für „alle Seiten auf HTTP": die UI-Komponenten
       selbst gegen die echte API (Browser) — Teil von C5.
-- [ ] **C2 PDF (AP 8)**: Playwright/Chromium im Container; ProtocolHtmlDocument
-      rendern → PDF; print-CSS-Punkte aus Archiv prüfen (footer je Seite,
-      Umlaute/Fonts im Container). PDF an Protokoll speichern (Object Storage
-      oder DB-bytea, Entscheidung als ADR-0006).
+- [x] **C2 PDF (AP 8)** ✅ 2026-07-13: ProtocolHtmlDocument → PDF via
+      Playwright/Chromium über eine Node-Brücke (render-pdf.mjs; das .NET-Binding
+      hätte Versions-Matching-Risiko mit dem vorinstallierten Browser). ADR-0006:
+      bytea in eigener Tabelle protocol_pdf (Migration 014) — NICHT Spalte an
+      protocol (Freeze-Trigger blockt sonst das nachträgliche Befüllen). Lazy +
+      Cache: erster GET /protocols/{id}/pdf rendert+speichert, weitere liefern
+      das gespeicherte PDF (eingefrorenes Protokoll ⇒ nie stale). Draft⇒409,
+      unbekannt⇒404. 3 HTTP-Tests gegen ECHTES Chromium (Render-Test skippt ohne
+      Browser). Demo-PDF (2 Seiten, Umlaute/Footer/Hash) visuell verifiziert.
+      **Deploy-Konsequenz (D):** API-Container braucht Node + Playwright + Chromium.
+      Befund beim Test: Seed muss den echten Flow nachbilden (Items im Draft
+      anlegen, DANN completed) — sonst blockt der Item-Freeze-Trigger den Insert.
 - [ ] **C3 ICS-Feed live**: Endpoint außerhalb Auth-Middleware, 404-einheitlich;
       DoD aus AP 5.3: echtes Google/Outlook-Abo gegen deployte URL testen.
 - [ ] **C4 CSV-Import/Export-Endpoints**: Streaming-Response (Logik fertig).

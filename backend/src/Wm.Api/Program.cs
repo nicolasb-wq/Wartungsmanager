@@ -87,6 +87,11 @@ builder.Services.AddWmMail(mailOptions);
 // --- B7: Job-Orchestratoren (immer registriert/testbar) + Hangfire (gated) ---
 var migratorConnection = builder.Configuration.GetConnectionString("Migrator") ?? connectionString;
 builder.Services.AddWmJobs(migratorConnection);
+// --- C2: PDF-Rendering (Playwright/Chromium via Node) ---
+var pdfOptions = builder.Configuration.GetSection("Pdf").Get<Wm.Infrastructure.Pdf.PdfRenderOptions>()
+    ?? new Wm.Infrastructure.Pdf.PdfRenderOptions();
+builder.Services.AddWmPdf(pdfOptions);
+
 var jobsEnabled = builder.Configuration.GetValue<bool>("Jobs:Enabled");
 if (jobsEnabled)
 {
@@ -139,6 +144,7 @@ app.MapAssetEndpoints();
 app.MapPlanEndpoints();
 app.MapTaskEndpoints();
 app.MapProtocolEndpoints();
+app.MapPdfEndpoint();
 app.MapDefectEndpoints();
 app.MapFeedEndpoints();
 app.MapCsvEndpoints();

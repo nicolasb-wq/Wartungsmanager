@@ -53,6 +53,7 @@ internal static class WmModelConfig
         [typeof(ChecklistItemTemplate)] = "checklist_item_template",
         [typeof(Protocol)] = "protocol",
         [typeof(ProtocolItem)] = "protocol_item",
+        [typeof(ProtocolPdf)] = "protocol_pdf",
         [typeof(Defect)] = "defect",
     };
 
@@ -80,6 +81,9 @@ internal static class WmModelConfig
         MapEnum(b, (Defect e) => e.Severity, DefectSeverityMap);
         MapEnum(b, (Defect e) => e.Status, DefectStatusMap);
         MapEnum(b, (AppUser e) => e.Role, UserRoleMap);
+
+        // ProtocolPdf hat kein "Id" — PK ist die ProtocolId (1:1 zum Protokoll).
+        b.Entity<ProtocolPdf>().HasKey(p => p.ProtocolId);
 
         // Soft-Delete-Filter auf Customer (RLS schützt Tenant, DeletedAt schützt vor
         // Anzeige gelöschter Datensätze — kombiniert mit dem Tenant-Filter in WmDbContext).
@@ -114,7 +118,7 @@ internal static class WmModelConfig
         // nullable Org für System-Katalog/-Vorlagen.)
         Org<AppUser>(b); Org<RefreshToken>(b); Org<Customer>(b); Org<Property>(b); Org<Room>(b);
         Org<Asset>(b); Org<MaintenancePlan>(b); Org<MaintenanceTask>(b);
-        Org<Notification>(b); Org<Protocol>(b); Org<ProtocolItem>(b); Org<Defect>(b);
+        Org<Notification>(b); Org<Protocol>(b); Org<ProtocolItem>(b); Org<ProtocolPdf>(b); Org<Defect>(b);
         Org<AssetCategory>(b); Org<ChecklistTemplate>(b); Org<ChecklistItemTemplate>(b);
 
         b.Entity<RefreshToken>().HasOne<AppUser>().WithMany()
@@ -152,6 +156,8 @@ internal static class WmModelConfig
             .HasForeignKey(i => i.TemplateId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Protocol>().HasMany(p => p.Items).WithOne()
             .HasForeignKey(i => i.ProtocolId).OnDelete(DeleteBehavior.Cascade);   // 008: ON DELETE CASCADE
+        b.Entity<ProtocolPdf>().HasOne<Protocol>().WithOne()
+            .HasForeignKey<ProtocolPdf>(p => p.ProtocolId).OnDelete(DeleteBehavior.Cascade);   // 014: ON DELETE CASCADE
     }
 
     /// <summary>FK organization_id → organization(id), ohne Navigation (bewusst).</summary>

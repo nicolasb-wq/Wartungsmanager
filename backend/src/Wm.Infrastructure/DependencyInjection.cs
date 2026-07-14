@@ -128,4 +128,13 @@ public static class DependencyInjection
         services.AddScoped<Jobs.MaintenanceJobs>();
         return services;
     }
+
+    /// <summary>C2 — PDF-Rendering (Playwright/Chromium via Node) + Ablage/Service.</summary>
+    public static IServiceCollection AddWmPdf(this IServiceCollection services, Pdf.PdfRenderOptions options)
+    {
+        services.AddSingleton(options);
+        services.AddSingleton<Pdf.IProtocolPdfRenderer, Pdf.NodePlaywrightPdfRenderer>();
+        services.AddScoped<Pdf.ProtocolPdfService>();
+        return services;
+    }
 }
