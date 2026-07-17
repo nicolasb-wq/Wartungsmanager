@@ -78,3 +78,21 @@ export function localTime(d: Date): string {
 export function durationMinutes(t: Termin): number {
   return Math.round((t.end.getTime() - t.start.getTime()) / 60000)
 }
+
+/** 8-Stunden-Richttag als Bezugsgröße für die Auslastungsanzeige. */
+export const WORKDAY_MINUTES = 480
+
+/** Summe der belegten Minuten einer Terminliste (Auslastung). */
+export function bookedMinutes(termine: Termin[]): number {
+  return termine.reduce((s, t) => s + durationMinutes(t), 0)
+}
+
+/** Belegte Minuten als „H:MM h" (z. B. 90 → „1:30 h"). */
+export function formatHours(min: number): string {
+  return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')} h`
+}
+
+/** Auslastung in Prozent eines Richttags (kann > 100 sein = Überbuchung). */
+export function utilizationPct(min: number, workday = WORKDAY_MINUTES): number {
+  return Math.round((min / workday) * 100)
+}

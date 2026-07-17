@@ -3,6 +3,14 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Auslastungs-Indikator im Plan** (2026-07-17): Jeder Techniker zeigt jetzt
+  seine belegte Zeit gegen einen 8-h-Richttag. Tagesansicht: „N Termine · H:MM h" +
+  Balken je Techniker (Akzent < 85 %, warn bis 100 %, rot bei Überbuchung > 100 %).
+  Wochenansicht: Wochensumme „H:MM h / Woche" je Techniker + Mini-Balken je Tag.
+  Rein Frontend, read-only, Backend unberührt. Pure Logik + Tests in `lib/plan.ts`
+  (`bookedMinutes`, `formatHours`, `utilizationPct` — inkl. Überbuchung > 100 %).
+  Ebenen: **197** Unit · **126** Integration · **8** SQL-Suiten · **72** Vitest (+3)
+  · Durchstich 10 · beide Builds grün.
 - ✅ **Wochenansicht im Plan** (2026-07-17): Die „Plan"-Seite hat jetzt einen
   Tag/Woche-Umschalter. Wochenansicht = Mo–So-Überblick je Techniker (Wochenstart
   Montag, deutscher Standard), der Vor/Zurück-Stepper springt dann in 7-Tage-

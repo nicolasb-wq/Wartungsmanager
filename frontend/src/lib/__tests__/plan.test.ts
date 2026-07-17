@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { MaintenanceTask } from '../../api/types'
 import {
-  durationMinutes, localDay, localTime, shiftDay, slotIso, termineFor,
-  weekDays, weekStart, weekdayLabel, type Termin,
+  bookedMinutes, durationMinutes, formatHours, localDay, localTime, shiftDay, slotIso,
+  termineFor, utilizationPct, weekDays, weekStart, weekdayLabel, type Termin,
 } from '../plan'
 import type { TaskStatus } from '../ampel'
 
@@ -94,5 +94,27 @@ describe('plan: slotIso / durationMinutes', () => {
       start: new Date(iso(2026, 7, 20, 8, 0)), end: new Date(iso(2026, 7, 20, 9, 30)),
     }
     expect(durationMinutes(t)).toBe(90)
+  })
+})
+
+describe('plan: Auslastung', () => {
+  const termin = (h: number, dauerMin: number): Termin => ({
+    task: mk('scheduled', 't-meyer'),
+    start: new Date(iso(2026, 7, 20, h, 0)),
+    end: new Date(new Date(iso(2026, 7, 20, h, 0)).getTime() + dauerMin * 60000),
+  })
+  it('bookedMinutes summiert die Termindauern', () => {
+    expect(bookedMinutes([termin(8, 60), termin(9, 90)])).toBe(150)
+    expect(bookedMinutes([])).toBe(0)
+  })
+  it('formatHours schreibt H:MM h', () => {
+    expect(formatHours(0)).toBe('0:00 h')
+    expect(formatHours(90)).toBe('1:30 h')
+    expect(formatHours(480)).toBe('8:00 h')
+  })
+  it('utilizationPct bezieht sich auf den 8-h-Richttag (Überbuchung > 100)', () => {
+    expect(utilizationPct(240)).toBe(50)
+    expect(utilizationPct(480)).toBe(100)
+    expect(utilizationPct(600)).toBe(125)
   })
 })

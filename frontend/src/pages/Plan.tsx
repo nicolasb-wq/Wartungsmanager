@@ -10,11 +10,24 @@ import { tasksApi } from '../api'
 import type { BulkScheduleOutcome } from '../api/types'
 import { statusLabel } from '../lib/ampel'
 import {
-  durationMinutes, localDay, localTime, shiftDay, slotIso, termineFor, weekDays,
-  weekdayLabel, type Termin,
+  bookedMinutes, durationMinutes, formatHours, localDay, localTime, shiftDay, slotIso,
+  termineFor, utilizationPct, weekDays, weekdayLabel, type Termin,
 } from '../lib/plan'
 
 const HEUTE = localDay(new Date())
+
+// Auslastungsbalken: Anteil belegter Zeit am 8-h-Richttag. > 100 % = Überbuchung
+// (rot), knapp voll = warn, sonst Akzent. Nur ein Indikator, kein hartes Limit.
+function Auslastung({ min, className = '' }: { min: number; className?: string }) {
+  const pct = utilizationPct(min)
+  const farbe = pct > 100 ? 'var(--color-overdue)' : pct > 85 ? 'var(--color-warn)' : 'var(--color-accent)'
+  return (
+    <div className={`h-1.5 rounded bg-(--color-line) ${className}`}
+      title={`${pct} % von 8 h (${formatHours(min)})`}>
+      <div className="h-full rounded" style={{ width: `${Math.min(100, pct)}%`, background: farbe }} />
+    </div>
+  )
+}
 
 interface EditState {
   taskId: string
@@ -109,14 +122,19 @@ export default function Plan() {
         <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {(techniker ?? []).map((tk) => {
             const termine = termineFor(tasks ?? [], tk.id, tag)
+            const belegt = bookedMinutes(termine)
             return (
               <div key={tk.id}
                 className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-3">
-                <div className="flex items-center justify-between border-b border-(--color-line) pb-2">
-                  <span className="font-medium">{tk.name}</span>
-                  <span className="text-xs text-(--color-ink-muted)">
-                    {termine.length === 0 ? 'frei' : `${termine.length} Termin${termine.length > 1 ? 'e' : ''}`}
-                  </span>
+                <div className="border-b border-(--color-line) pb-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium">{tk.name}</span>
+                    <span className="text-xs text-(--color-ink-muted)">
+                      {termine.length === 0 ? 'frei'
+                        : `${termine.length} Termin${termine.length > 1 ? 'e' : ''} · ${formatHours(belegt)}`}
+                    </span>
+                  </div>
+                  {termine.length > 0 && <Auslastung min={belegt} className="mt-2" />}
                 </div>
                 <div className="mt-2 space-y-2">
                   {termine.length === 0 && <p className="text-sm text-(--color-ink-muted)">—</p>}
@@ -185,36 +203,47 @@ export default function Plan() {
         </div>
       ) : (
         <div className="mt-4 space-y-4">
-          {(techniker ?? []).map((tk) => (
-            <div key={tk.id}
-              className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-3">
-              <span className="font-medium">{tk.name}</span>
-              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-                {weekDays(tag).map((d) => {
-                  const termine = termineFor(tasks ?? [], tk.id, d)
-                  return (
-                    <button key={d} onClick={() => springeZuTag(d)}
-                      className={`rounded border p-2 text-left text-xs ${d === HEUTE
-                        ? 'border-(--color-accent)' : 'border-(--color-line)'}`}>
-                      <div className="flex items-baseline justify-between">
-                        <span className="font-medium">{weekdayLabel(d)}</span>
-                        <span className="text-(--color-ink-muted)">{d.slice(8, 10)}.{d.slice(5, 7)}.</span>
-                      </div>
-                      <div className="mt-1 space-y-1">
-                        {termine.length === 0 && <span className="text-(--color-ink-muted)">—</span>}
-                        {termine.map((t) => (
-                          <div key={t.task.id} className="truncate">
-                            <span className="tabular-nums text-(--color-ink-muted)">{localTime(t.start)}</span>{' '}
-                            {t.task.assetLabel}
-                          </div>
-                        ))}
-                      </div>
-                    </button>
-                  )
-                })}
+          {(techniker ?? []).map((tk) => {
+            const wocheMin = weekDays(tag).reduce(
+              (s, d) => s + bookedMinutes(termineFor(tasks ?? [], tk.id, d)), 0)
+            return (
+              <div key={tk.id}
+                className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium">{tk.name}</span>
+                  <span className="text-xs text-(--color-ink-muted)">
+                    {formatHours(wocheMin)} / Woche
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+                  {weekDays(tag).map((d) => {
+                    const termine = termineFor(tasks ?? [], tk.id, d)
+                    const belegt = bookedMinutes(termine)
+                    return (
+                      <button key={d} onClick={() => springeZuTag(d)}
+                        className={`rounded border p-2 text-left text-xs ${d === HEUTE
+                          ? 'border-(--color-accent)' : 'border-(--color-line)'}`}>
+                        <div className="flex items-baseline justify-between">
+                          <span className="font-medium">{weekdayLabel(d)}</span>
+                          <span className="text-(--color-ink-muted)">{d.slice(8, 10)}.{d.slice(5, 7)}.</span>
+                        </div>
+                        {termine.length > 0 && <Auslastung min={belegt} className="mt-1" />}
+                        <div className="mt-1 space-y-1">
+                          {termine.length === 0 && <span className="text-(--color-ink-muted)">—</span>}
+                          {termine.map((t) => (
+                            <div key={t.task.id} className="truncate">
+                              <span className="tabular-nums text-(--color-ink-muted)">{localTime(t.start)}</span>{' '}
+                              {t.task.assetLabel}
+                            </div>
+                          ))}
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </section>
