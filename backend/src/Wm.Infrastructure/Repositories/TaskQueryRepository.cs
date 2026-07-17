@@ -8,7 +8,8 @@ namespace Wm.Infrastructure.Repositories;
 /// <summary>Denormalisierte Aufgabenzeile fürs Büro (Vertrag §5 TaskDto).</summary>
 public sealed record TaskRow(
     Guid Id, string AssetLabel, string CustomerName, string PostalCode, string City,
-    TaskStatus Status, DateOnly DueFrom, DateOnly DueUntil, Guid? TechnicianId);
+    TaskStatus Status, DateOnly DueFrom, DateOnly DueUntil, Guid? TechnicianId,
+    DateTimeOffset? ScheduledStart, DateTimeOffset? ScheduledEnd);
 
 public sealed record TechnicianRow(Guid Id, string Name);
 
@@ -45,7 +46,8 @@ public sealed class TaskQueryRepository(WmDbContext ctx)
                 .OrderBy(x => x.t.DueFrom).ThenBy(x => x.c.DisplayName)
                 .Select(x => new TaskRow(
                     x.t.Id, x.a.Label, x.c.DisplayName, x.pr.PostalCode ?? "", x.pr.City ?? "",
-                    x.t.Status, x.t.DueFrom, x.t.DueUntil, x.t.AssignedUserId))
+                    x.t.Status, x.t.DueFrom, x.t.DueUntil, x.t.AssignedUserId,
+                    x.t.ScheduledStart, x.t.ScheduledEnd))
                 .ToListAsync(ct);
         }, ct);
 
@@ -59,7 +61,8 @@ public sealed class TaskQueryRepository(WmDbContext ctx)
             where c.DeletedAt == null && t.Id == id
             select new TaskRow(
                 t.Id, a.Label, c.DisplayName, pr.PostalCode ?? "", pr.City ?? "",
-                t.Status, t.DueFrom, t.DueUntil, t.AssignedUserId)
+                t.Status, t.DueFrom, t.DueUntil, t.AssignedUserId,
+                t.ScheduledStart, t.ScheduledEnd)
         ).SingleOrDefaultAsync(ct), ct);
 
     public Task<IReadOnlyList<TechnicianRow>> TechniciansAsync(CancellationToken ct = default)

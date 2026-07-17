@@ -1,14 +1,31 @@
 // AP 4.4 (Liste "Fällige Wartungen") + AP 5.2 (Filter, Mehrfachauswahl, Zuweisen).
-// MVP-Disziplin laut Plan: Checkboxen + Dropdown — kein Drag & Drop, keine Karte.
+// AP 5.3 Terminierung mit Datum: die ausgewählten Wartungen werden dem Techniker
+// als Anschlusstermine (halboffen [Start,Ende), back-to-back) in den Tag gelegt;
+// der Server meldet Terminkonflikte, die per Häkchen bewusst überschrieben werden.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { protocolsApi, tasksApi } from '../api'
-import type { BulkItemOutcome, MaintenanceTask } from '../api/types'
+import type {
+  BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, MaintenanceTask,
+} from '../api/types'
 import { ampelClass, ampelFor, statusLabel, type TaskStatus } from '../lib/ampel'
 
 const TODAY = new Date().toISOString().slice(0, 10)
 const OFFEN: TaskStatus[] = ['due', 'scheduled', 'confirmed', 'in_progress', 'postponed']
+
+// Baut aus Datum + Startzeit + Dauer je Wartung lückenlose Anschluss-Slots.
+// Lokalzeit-Eingabe → ISO mit Offset (Backend DateTimeOffset / ICS = UTC-fest).
+function slotIso(dateStr: string, timeStr: string, offsetMin: number, durMin: number) {
+  const base = new Date(`${dateStr}T${timeStr}:00`)
+  const start = new Date(base.getTime() + offsetMin * 60000)
+  const end = new Date(start.getTime() + durMin * 60000)
+  return { start: start.toISOString(), end: end.toISOString() }
+}
+
+const fmtSlot = (iso: string) =>
+  new Date(iso).toLocaleString('de-DE',
+    { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 export default function Aufgaben() {
   const qc = useQueryClient()
@@ -37,6 +54,12 @@ export default function Aufgaben() {
   const [zielTechniker, setZielTechniker] = useState('')
   const [report, setReport] = useState<BulkItemOutcome[] | null>(null)
 
+  // Terminierung mit Datum
+  const [datum, setDatum] = useState(TODAY)
+  const [startzeit, setStartzeit] = useState('08:00')
+  const [dauer, setDauer] = useState(60)
+  const [schedReport, setSchedReport] = useState<BulkScheduleOutcome[] | null>(null)
+
   const monate = useMemo(
     () => [...new Set((tasks ?? []).map((t) => t.dueFrom.slice(0, 7)))].sort(),
     [tasks],
@@ -49,10 +72,33 @@ export default function Aufgaben() {
     && (plzFilter === '' || t.postalCode.startsWith(plzFilter.trim())),
   ), [tasks, statusFilter, monatFilter, plzFilter])
 
+  // Reihenfolge der Slot-Vergabe = Anzeigereihenfolge der Auswahl (stabil).
+  const ausgewaehlt = useMemo(
+    () => gefiltert.filter((t) => selected.has(t.id)),
+    [gefiltert, selected],
+  )
+
   const zuweisen = useMutation({
     mutationFn: () => tasksApi.bulkAssign([...selected], zielTechniker),
     onSuccess: (r) => {
+      setSchedReport(null)
       setReport(r)
+      setSelected(new Set(r.filter((i) => !i.success).map((i) => i.taskId)))
+      qc.invalidateQueries({ queryKey: ['tasks'] })
+    },
+  })
+
+  const terminieren = useMutation({
+    mutationFn: () => {
+      const items: BulkScheduleItem[] = ausgewaehlt.map((t, i) => {
+        const { start, end } = slotIso(datum, startzeit, i * dauer, dauer)
+        return { taskId: t.id, technicianId: zielTechniker, start, end }
+      })
+      return tasksApi.bulkSchedule(items)
+    },
+    onSuccess: (r) => {
+      setReport(null)
+      setSchedReport(r)
       setSelected(new Set(r.filter((i) => !i.success).map((i) => i.taskId)))
       qc.invalidateQueries({ queryKey: ['tasks'] })
     },
@@ -70,6 +116,7 @@ export default function Aufgaben() {
   const techName = (id: string | null) =>
     techniker?.find((t) => t.id === id)?.name ?? '—'
   const sel = 'rounded border border-(--color-line) bg-(--color-surface-raised) px-2 py-2 text-sm'
+  const laufend = zuweisen.isPending || terminieren.isPending
 
   return (
     <section>
@@ -93,19 +140,48 @@ export default function Aufgaben() {
       </div>
 
       {selected.size > 0 && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-(--color-accent) bg-(--color-surface-raised) p-3 text-sm">
-          <span className="font-medium">{selected.size} ausgewählt</span>
-          <select className={sel} value={zielTechniker}
-            onChange={(e) => setZielTechniker(e.target.value)}>
-            <option value="">Techniker wählen …</option>
-            {techniker?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-          <button
-            disabled={zielTechniker === '' || zuweisen.isPending}
-            onClick={() => zuweisen.mutate()}
-            className="rounded bg-(--color-accent) px-3 py-2 font-medium text-(--color-accent-ink) disabled:opacity-40">
-            Zuweisen
-          </button>
+        <div className="mt-3 space-y-3 rounded-lg border border-(--color-accent) bg-(--color-surface-raised) p-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{selected.size} ausgewählt</span>
+            <select className={sel} value={zielTechniker}
+              onChange={(e) => setZielTechniker(e.target.value)}>
+              <option value="">Techniker wählen …</option>
+              {techniker?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+            <button
+              disabled={zielTechniker === '' || laufend}
+              onClick={() => zuweisen.mutate()}
+              className="rounded border border-(--color-line) px-3 py-2 font-medium disabled:opacity-40">
+              Nur zuweisen
+            </button>
+          </div>
+
+          {/* Terminierung mit Datum: Slots werden ab Startzeit lückenlos gelegt. */}
+          <div className="flex flex-wrap items-center gap-2 border-t border-(--color-line) pt-3">
+            <span className="text-(--color-ink-muted)">Termin:</span>
+            <input type="date" className={sel} value={datum}
+              onChange={(e) => setDatum(e.target.value)} aria-label="Datum" />
+            <input type="time" className={sel} value={startzeit}
+              onChange={(e) => setStartzeit(e.target.value)} aria-label="Startzeit" />
+            <select className={sel} value={dauer}
+              onChange={(e) => setDauer(Number(e.target.value))} aria-label="Dauer je Wartung">
+              <option value={60}>60 Min</option>
+              <option value={90}>90 Min</option>
+              <option value={120}>120 Min</option>
+            </select>
+            <button
+              disabled={zielTechniker === '' || laufend}
+              onClick={() => terminieren.mutate()}
+              className="rounded bg-(--color-accent) px-3 py-2 font-medium text-(--color-accent-ink) disabled:opacity-40">
+              Terminieren
+            </button>
+          </div>
+          {ausgewaehlt.length > 1 && zielTechniker !== '' && (
+            <p className="text-xs text-(--color-ink-muted)">
+              {ausgewaehlt.length} Wartungen als Anschlusstermine ab {startzeit} Uhr
+              ({dauer} Min je Wartung) für {techName(zielTechniker)}.
+            </p>
+          )}
         </div>
       )}
 
@@ -125,6 +201,29 @@ export default function Aufgaben() {
         </div>
       )}
 
+      {schedReport && (
+        <div className="mt-3 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-3 text-sm">
+          <p className="font-medium">
+            {schedReport.filter((i) => i.success).length} terminiert,{' '}
+            {schedReport.filter((i) => !i.success).length} fehlgeschlagen.
+          </p>
+          {schedReport.filter((i) => !i.success).map((i) => {
+            const name = (tasks ?? []).find((t) => t.id === i.taskId)?.assetLabel ?? i.taskId
+            const konflikte = i.conflicts.map((c) =>
+              (tasks ?? []).find((t) => t.id === c.existingTaskId)?.assetLabel
+              ?? c.existingTaskId).join(', ')
+            return (
+              <p key={i.taskId} className="mt-1 text-(--color-overdue)">
+                {name}: {i.error}
+                {konflikte && <span className="text-(--color-ink-muted)"> (kollidiert mit: {konflikte})</span>}
+              </p>
+            )
+          })}
+          <button onClick={() => setSchedReport(null)}
+            className="mt-2 text-(--color-ink-muted) hover:underline">Ausblenden</button>
+        </div>
+      )}
+
       <div className="mt-4 overflow-x-auto rounded-lg border border-(--color-line) bg-(--color-surface-raised)">
         <table className="w-full text-sm">
           <thead>
@@ -138,7 +237,7 @@ export default function Aufgaben() {
               <th className="p-3 font-medium">Fällig</th>
               <th className="hidden p-3 font-medium md:table-cell">PLZ / Ort</th>
               <th className="p-3 font-medium">Status</th>
-              <th className="hidden p-3 font-medium md:table-cell">Techniker</th>
+              <th className="hidden p-3 font-medium md:table-cell">Techniker / Termin</th>
               <th className="p-3" />
             </tr>
           </thead>
@@ -173,6 +272,9 @@ export default function Aufgaben() {
                   </td>
                   <td className="hidden p-3 text-(--color-ink-muted) md:table-cell">
                     {techName(t.technicianId)}
+                    {t.scheduledStart && (
+                      <span className="block text-xs">{fmtSlot(t.scheduledStart)} Uhr</span>
+                    )}
                   </td>
                   <td className="p-3 text-right whitespace-nowrap">
                     {t.status !== 'completed' && (

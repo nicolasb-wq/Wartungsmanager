@@ -152,6 +152,8 @@ export interface MaintenanceTask {
   dueFrom: string    // ISO-Datum (Monatserster)
   dueUntil: string   // ISO-Datum (Monatsletzter)
   technicianId: string | null
+  scheduledStart: string | null   // ISO-Zeitstempel mit Offset, sobald terminiert
+  scheduledEnd: string | null
 }
 
 export interface BulkItemOutcome {
@@ -160,11 +162,42 @@ export interface BulkItemOutcome {
   error: string | null
 }
 
+/** Spiegelt ScheduleConflicts.Conflict: der bereits belegte Slot des Technikers. */
+export interface ScheduleConflict {
+  existingTaskId: string
+  overlapStart: string
+  overlapEnd: string
+}
+
+/** Eine Position der Batch-Terminierung (Vertrag §5 bulk-schedule). */
+export interface BulkScheduleItem {
+  taskId: string
+  technicianId: string
+  start: string   // ISO-Zeitstempel mit Offset
+  end: string
+}
+
+/** Spiegelt BulkScheduler.ItemOutcome: Teilfehler + Konfliktdetails je Position. */
+export interface BulkScheduleOutcome {
+  taskId: string
+  success: boolean
+  error: string | null
+  conflicts: ScheduleConflict[]
+}
+
 export interface TasksApi {
   list(): Promise<MaintenanceTask[]>
   technicians(): Promise<Technician[]>
   /** Spiegelt BulkScheduler.Apply: Teilfehler brechen den Batch nicht ab. */
   bulkAssign(taskIds: string[], technicianId: string): Promise<BulkItemOutcome[]>
+  /**
+   * Batch-Terminierung mit Datum/Uhrzeit + Techniker (Vertrag §5 bulk-schedule).
+   * Teilfehler brechen den Batch nicht ab. Terminkonflikte beim Techniker
+   * BLOCKIEREN hart — Migration 017 verbietet Doppelbuchungen physisch, ein
+   * Override kann sie also nicht erzwingen (die DB lehnt ihn ab). Konvention wie
+   * das Backend: halboffene Slots [Start, Ende) — Anschlusstermine sind erlaubt.
+   */
+  bulkSchedule(items: BulkScheduleItem[]): Promise<BulkScheduleOutcome[]>
 }
 
 // ---- Objekte, Anlagen, Katalog (AP 3.2 / 3.3) ----

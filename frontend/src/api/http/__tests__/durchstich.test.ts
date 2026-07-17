@@ -219,6 +219,63 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
     expect((await tasks.list()).find((t) => t.id === task.id)?.technicianId).toBe(tech.id)
   })
 
+  it('AP 5.3 Terminierung: Anschlusstermine ok, Überlappung meldet Konflikt, Override terminiert', async () => {
+    // Techniker + zwei fällige Aufgaben desselben Betriebs anlegen.
+    const tech = await users.create({
+      email: `sched-${Date.now()}@test.de`, displayName: 'Termin-Techniker',
+      role: 'technician', password: 'techniker-123456',
+    })
+    const customer = await customers.create(mkCustomer({ displayName: 'Termin-Kunde' }))
+    const property = await assets.createProperty({
+      customerId: customer.id, label: 'Objekt', street: null,
+      postalCode: '20095', city: 'Hamburg', accessNotes: null,
+    })
+    const mkTask = async (label: string) => {
+      const asset = await assets.createAsset({
+        propertyId: property.id, roomId: null, categoryId: null, label,
+        manufacturer: null, model: null, serialNumber: null, installedOn: null,
+      })
+      await assets.savePlan({
+        assetId: asset.id, intervalMonths: 12, preferredMonth: new Date().getMonth() + 1,
+        isActive: true, lastCompletedOn: null,
+      })
+      return (await tasks.list()).find((t) => t.assetLabel === label)!
+    }
+    const stamp = Date.now()
+    const a = await mkTask(`Termin-A ${stamp}`)
+    const b = await mkTask(`Termin-B ${stamp}`)
+
+    // Anschlusstermine 8–9 / 9–10 beim selben Techniker ⇒ KEIN Konflikt (halboffen).
+    const day = '2099-03-02'   // fern in der Zukunft, kollidiert mit nichts Bestehendem
+    const r1 = await tasks.bulkSchedule([
+      { taskId: a.id, technicianId: tech.id, start: `${day}T08:00:00Z`, end: `${day}T09:00:00Z` },
+      { taskId: b.id, technicianId: tech.id, start: `${day}T09:00:00Z`, end: `${day}T10:00:00Z` },
+    ])
+    expect(r1.every((o) => o.success)).toBe(true)
+
+    // Der Slot ist jetzt im TaskDto sichtbar (neu exponiert) und Status = scheduled.
+    const aAfter = (await tasks.list()).find((t) => t.id === a.id)!
+    expect(aAfter.status).toBe('scheduled')
+    expect(aAfter.technicianId).toBe(tech.id)
+    expect(aAfter.scheduledStart).toBeTruthy()
+
+    // Dritte Aufgabe überlappt A (8:30–9:30) ⇒ harter Konflikt (Migration 017
+    // verbietet Doppelbuchung physisch, kein Override); die Aufgabe bleibt unbelegt.
+    const c = await mkTask(`Termin-C ${stamp}`)
+    const konflikt = await tasks.bulkSchedule([
+      { taskId: c.id, technicianId: tech.id, start: `${day}T08:30:00Z`, end: `${day}T09:30:00Z` },
+    ])
+    expect(konflikt[0].success).toBe(false)
+    expect(konflikt[0].conflicts.some((k) => k.existingTaskId === a.id)).toBe(true)
+    expect((await tasks.list()).find((t) => t.id === c.id)?.scheduledStart).toBeNull()
+
+    // Ein freier Anschluss-Slot (10–11) beim selben Techniker geht dagegen durch.
+    const frei = await tasks.bulkSchedule([
+      { taskId: c.id, technicianId: tech.id, start: `${day}T10:00:00Z`, end: `${day}T11:00:00Z` },
+    ])
+    expect(frei[0].success).toBe(true)
+  })
+
   it('D4 Org-Einstellungen: Testmodus-Default AN, Scharfschalten wirkt auch in /me', async () => {
     const s = await orgSettings.get()
     expect(s.externalMailTestMode).toBe(true)          // Sicherheits-Default

@@ -3,6 +3,26 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Terminierung mit Datum in der UI** (2026-07-17): Die im Backend fertige
+  Batch-Terminierung (`BulkScheduler` + `POST /tasks/bulk-schedule`) hat jetzt ihre
+  Oberfläche. In „Aufgaben" werden ausgewählte Wartungen einem Techniker als
+  **Anschlusstermine** in den Tag gelegt (Datum + Startzeit + Dauer je Wartung →
+  lückenlose halboffene Slots [Start,Ende), back-to-back = kein Konflikt). Der
+  Teilfehler-Report zeigt je Position Erfolg/Fehler samt **Konfliktdetail** (mit
+  welcher Anlage der Slot kollidiert); der belegte Termin steht danach in der Liste.
+  **Frontend↔Backend erweitert (kein Drift):** `TaskRow`/`TaskDto` exponieren jetzt
+  `scheduledStart/End` (vorher unsichtbar), `MaintenanceTask` + `TasksApi.bulkSchedule`
+  (real+mock) gespiegelt. **Bewusste Design-Entscheidung / Befund:** Der
+  `overrideConflicts`-Pfad des Endpoints wird in der UI NICHT angeboten — Migration
+  017 verbietet überlappende Techniker-Slots physisch, ein Override würde von der DB
+  ohnehin abgelehnt (der Adapter dreht ihn zum Teilfehler). Konflikte blockieren
+  also hart; das hält Mock und Backend deckungsgleich. Nebenbei: `KnownNetworks`
+  → `KnownIPNetworks` (ASPDEPR005 weg → Build wieder **0 Warnungen**). Bewiesen auf
+  3 Ebenen: Unit-Mock (6 Fälle: Slot gesetzt, Anschluss ok, Overlap blockt,
+  anderer Techniker ok, erledigt/Duplikat Teilfehler), Durchstich gegen die echte
+  API (Anschlusstermine grün, Slot im DTO sichtbar, Overlap hart abgelehnt, freier
+  Slot geht durch), plus alle Bestandsebenen. Ebenen: **197** Unit · **126**
+  Integration · **8** SQL-Suiten · **57** Vitest (+6) · **Durchstich 10** (+1).
 - ✅ **CI-Pipeline vollständig** (2026-07-17): `.github/workflows/ci.yml` von der
   veralteten Phase-A-Fassung auf den echten Ist-Stand gehoben — **5 Jobs**, jeder
   spiegelt eine Testebene, die die Session lokal fährt: `backend` (restore +
@@ -542,9 +562,10 @@ Admins Benutzer/Techniker anlegen, Terminierung/Zuweisung läuft über die UI.
 - Alle Ebenen grün: **196** Unit · **113** Integration (+6) · **6** SQL · **51** Vitest.
 
 ## Nächste Schritte
-- **Terminierung mit Datum (BulkSchedule) in der UI** (Techniker gibt es jetzt):
-  Kalender-/Datumszuweisung statt nur Direktstart; Konflikterkennung ist im
-  Backend fertig (`BulkScheduler`).
+- **Terminierung mit Datum (BulkSchedule) in der UI** ✅ 2026-07-17 (s. Ist-Stand oben).
+  Offener Folgegedanke, falls gewünscht: der Techniker-Slot ist jetzt im DTO — eine
+  Tages-/Wochenansicht („wer hat wann was") wäre der natürliche nächste Ausbau,
+  ebenso das Umterminieren per Klick statt nur über die Mehrfachauswahl.
 - **D4 Live-Betrieb** (Nutzeraktion): echten Server + Domain aufsetzen, `deploy/
   PILOT.md` abarbeiten, echten Pilotbetrieb onboarden, echtes Google/Outlook-Abo
   gegen die Live-URL testen (C3-DoD). Die Software dafür ist fertig + smoke-getestet.

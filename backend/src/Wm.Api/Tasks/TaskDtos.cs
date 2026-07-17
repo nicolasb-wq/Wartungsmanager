@@ -7,11 +7,13 @@ namespace Wm.Api.Tasks;
 /// per globalem SnakeCaseLower-Converter als 'in_progress' etc.</summary>
 public sealed record TaskDto(
     Guid Id, string AssetLabel, string CustomerName, string PostalCode, string City,
-    TaskStatus Status, DateOnly DueFrom, DateOnly DueUntil, Guid? TechnicianId)
+    TaskStatus Status, DateOnly DueFrom, DateOnly DueUntil, Guid? TechnicianId,
+    DateTimeOffset? ScheduledStart, DateTimeOffset? ScheduledEnd)
 {
     public static TaskDto From(TaskRow r) => new(
         r.Id, r.AssetLabel, r.CustomerName, r.PostalCode, r.City,
-        r.Status, r.DueFrom, r.DueUntil, r.TechnicianId);
+        r.Status, r.DueFrom, r.DueUntil, r.TechnicianId,
+        r.ScheduledStart, r.ScheduledEnd);
 }
 
 public sealed record TechnicianDto(Guid Id, string Name)

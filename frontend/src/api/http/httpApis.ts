@@ -4,7 +4,7 @@
 import { apiFetch, apiFetchBlob, apiFetchOrNull, apiPostForm, setAuthToken } from './client'
 import type {
   Asset, AssetCategory, AssetInput, AssetsApi, AuditApi, AuditEntry, AuthApi, AuthSession,
-  BulkItemOutcome, Customer, CustomerInput, CustomersApi,
+  BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, Customer, CustomerInput, CustomersApi,
   DefectRow, DefectStatus, FeedApi, ImportResult, MaintenancePlan, MaintenancePlanInput,
   MaintenanceTask, Me, MeApi, OrgSettings, OrgSettingsApi, Paged, Property, PropertyInput,
   Protocol, ProtocolItem, ProtocolsApi, Room, TasksApi, Technician,
@@ -142,6 +142,14 @@ export function createHttpTasks(): TasksApi {
     bulkAssign: (taskIds, technicianId) =>
       apiFetch<BulkItemOutcome[]>('/tasks/bulk-assign',
         { method: 'POST', body: { taskIds, technicianId } }),
+    // Vertrag §5 bulk-schedule: Datum/Uhrzeit + Techniker je Position; der Server
+    // liefert einen Teilfehler-Report (BulkReportDto { items }) mit Konfliktdetails.
+    // overrideConflicts bleibt bewusst false: Migration 017 verbietet überlappende
+    // Techniker-Slots physisch, ein Override würde von der DB ohnehin abgelehnt.
+    bulkSchedule: (items: BulkScheduleItem[]) =>
+      apiFetch<{ items: BulkScheduleOutcome[] }>('/tasks/bulk-schedule',
+        { method: 'POST', body: { items, overrideConflicts: false } })
+        .then((r) => r.items),
   }
 }
 
