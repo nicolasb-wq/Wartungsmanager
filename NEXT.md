@@ -3,6 +3,15 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Wochenansicht im Plan** (2026-07-17): Die „Plan"-Seite hat jetzt einen
+  Tag/Woche-Umschalter. Wochenansicht = Mo–So-Überblick je Techniker (Wochenstart
+  Montag, deutscher Standard), der Vor/Zurück-Stepper springt dann in 7-Tage-
+  Schritten; ein Klick auf einen Wochentag springt in dessen Tagesansicht (dort das
+  Umterminieren). Rein Frontend, read-only (nutzt vorhandene Endpoints), Backend
+  unberührt. Wochen-Arithmetik pure + getestet in `lib/plan.ts` (`weekStart`
+  Mo-basiert inkl. Monatsgrenze, `weekDays` 7×Mo–So, `weekdayLabel`). Ebenen:
+  **197** Unit · **126** Integration · **8** SQL-Suiten · **69** Vitest (+4) ·
+  Durchstich 10 · beide Builds grün.
 - ✅ **Technikerkalender-Tagesansicht + Umterminieren** (2026-07-17): Neue Seite
   „Plan" (Route/Nav) zeigt pro Techniker die nach Uhrzeit sortierte Tagesagenda des
   gewählten Tages (Vor/Zurück-Stepper + „Heute"), auf Basis der jetzt im DTO

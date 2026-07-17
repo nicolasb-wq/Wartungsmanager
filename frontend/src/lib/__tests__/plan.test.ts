@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { MaintenanceTask } from '../../api/types'
 import {
-  durationMinutes, localDay, localTime, shiftDay, slotIso, termineFor, type Termin,
+  durationMinutes, localDay, localTime, shiftDay, slotIso, termineFor,
+  weekDays, weekStart, weekdayLabel, type Termin,
 } from '../plan'
 import type { TaskStatus } from '../ampel'
 
@@ -28,6 +29,28 @@ describe('plan: localDay / shiftDay / localTime', () => {
   })
   it('localTime formatiert HH:MM lokal', () => {
     expect(localTime(new Date(iso(2026, 7, 20, 8, 5)))).toBe('08:05')
+  })
+})
+
+describe('plan: Woche (Mo-basiert)', () => {
+  // 2026-07-20 ist ein Montag.
+  it('weekStart liefert den Montag der Woche', () => {
+    expect(weekStart('2026-07-20')).toBe('2026-07-20')      // Mo selbst
+    expect(weekStart('2026-07-22')).toBe('2026-07-20')      // Mi → Mo
+    expect(weekStart('2026-07-26')).toBe('2026-07-20')      // So → Mo derselben Woche
+  })
+  it('weekStart überschreitet die Monatsgrenze', () => {
+    expect(weekStart('2026-08-01')).toBe('2026-07-27')      // Sa 01.08. → Mo 27.07.
+  })
+  it('weekDays sind 7 Tage Mo–So', () => {
+    const w = weekDays('2026-07-22')
+    expect(w).toHaveLength(7)
+    expect(w[0]).toBe('2026-07-20')
+    expect(w[6]).toBe('2026-07-26')
+  })
+  it('weekdayLabel kürzt korrekt ab', () => {
+    expect(weekdayLabel('2026-07-20')).toBe('Mo')
+    expect(weekdayLabel('2026-07-26')).toBe('So')
   })
 })
 

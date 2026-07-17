@@ -19,6 +19,27 @@ export function shiftDay(dayIso: string, delta: number): string {
   return localDay(new Date(y, m - 1, d + delta))
 }
 
+const WOCHENTAGE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'] as const
+
+/** Montag der Woche, in der dayIso liegt (Wochenstart Mo, deutscher Standard). */
+export function weekStart(dayIso: string): string {
+  const [y, m, d] = dayIso.split('-').map(Number)
+  const offset = (new Date(y, m - 1, d).getDay() + 6) % 7   // Mo=0 … So=6
+  return shiftDay(dayIso, -offset)
+}
+
+/** Die 7 Tage (Mo–So) der Woche um dayIso als YYYY-MM-DD. */
+export function weekDays(dayIso: string): string[] {
+  const start = weekStart(dayIso)
+  return Array.from({ length: 7 }, (_, i) => shiftDay(start, i))
+}
+
+/** Kurzes Wochentagskürzel (Mo…So) eines YYYY-MM-DD-Tages. */
+export function weekdayLabel(dayIso: string): string {
+  const [y, m, d] = dayIso.split('-').map(Number)
+  return WOCHENTAGE[(new Date(y, m - 1, d).getDay() + 6) % 7]
+}
+
 export interface Termin {
   task: MaintenanceTask
   start: Date
