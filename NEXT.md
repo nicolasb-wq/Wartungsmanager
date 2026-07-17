@@ -3,6 +3,16 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Umterminieren aus der Wochenansicht** (2026-07-17): Termine lassen sich jetzt
+  auch direkt in der Wochenansicht anklicken und umterminieren — nicht mehr nur über
+  den Umweg Tagesansicht. Das Reschedule-Formular wurde in eine geteilte Komponente
+  (`Umterminieren`) gezogen (Tag + Woche nutzen dasselbe, kein Duplikat); in der
+  Woche erscheint es in voller Breite unter der Zeile des betroffenen Technikers.
+  Der Wochentags-Kopf bleibt ein eigener „Tag öffnen"-Sprung. Erledigte Termine
+  sind (wie im Tag) nicht umterminierbar. Rein Frontend-Umbau, Backend + Kontrakt
+  unberührt (Durchstich deckt den Reschedule-Pfad bereits ab). Ebenen: **197** Unit
+  · **126** Integration · **8** SQL-Suiten · **72** Vitest · Durchstich 10 · beide
+  Builds grün.
 - ✅ **Auslastungs-Indikator im Plan** (2026-07-17): Jeder Techniker zeigt jetzt
   seine belegte Zeit gegen einen 8-h-Richttag. Tagesansicht: „N Termine · H:MM h" +
   Balken je Techniker (Akzent < 85 %, warn bis 100 %, rot bei Überbuchung > 100 %).

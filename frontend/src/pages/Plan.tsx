@@ -1,13 +1,12 @@
 // Technikerkalender — Tages- und Wochenansicht („wer hat wann was"). Nutzt die
-// jetzt im TaskDto sichtbaren Slots (scheduledStart/End). Tagesansicht: pro
-// Techniker die nach Uhrzeit sortierte Agenda, jeder Termin per Klick
-// umterminierbar (dieselbe Konfliktprüfung wie die Batch-Terminierung; Migration
-// 017 blockt Überlappungen hart, kein Override). Wochenansicht: Mo–So-Überblick je
-// Techniker, ein Klick auf einen Tag springt in dessen Tagesansicht.
+// jetzt im TaskDto sichtbaren Slots (scheduledStart/End). Umterminieren geht aus
+// BEIDEN Ansichten per Klick (dieselbe Konfliktprüfung wie die Batch-Terminierung;
+// Migration 017 blockt Überlappungen hart, kein Override). Auslastung je Techniker
+// gegen einen 8-h-Richttag (Indikator, kein Limit).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { tasksApi } from '../api'
-import type { BulkScheduleOutcome } from '../api/types'
+import type { BulkScheduleOutcome, Technician } from '../api/types'
 import { statusLabel } from '../lib/ampel'
 import {
   bookedMinutes, durationMinutes, formatHours, localDay, localTime, shiftDay, slotIso,
@@ -15,6 +14,16 @@ import {
 } from '../lib/plan'
 
 const HEUTE = localDay(new Date())
+const SEL = 'rounded border border-(--color-line) bg-(--color-surface-raised) px-2 py-2 text-sm'
+
+interface EditState {
+  taskId: string
+  datum: string
+  startzeit: string
+  dauer: number
+  technicianId: string
+  fehler: string | null
+}
 
 // Auslastungsbalken: Anteil belegter Zeit am 8-h-Richttag. > 100 % = Überbuchung
 // (rot), knapp voll = warn, sonst Akzent. Nur ein Indikator, kein hartes Limit.
@@ -29,13 +38,49 @@ function Auslastung({ min, className = '' }: { min: number; className?: string }
   )
 }
 
-interface EditState {
-  taskId: string
-  datum: string
-  startzeit: string
-  dauer: number
-  technicianId: string
-  fehler: string | null
+// Umterminieren-Formular — von Tages- und Wochenansicht geteilt (kein Duplikat).
+function Umterminieren({ edit, setEdit, techniker, onSave, pending }: {
+  edit: EditState
+  setEdit: (e: EditState | null) => void
+  techniker: Technician[]
+  onSave: () => void
+  pending: boolean
+}) {
+  return (
+    <div className="mt-2 space-y-2 border-t border-(--color-line) pt-2">
+      <div className="flex flex-wrap gap-2">
+        <input type="date" className={SEL} value={edit.datum}
+          onChange={(e) => setEdit({ ...edit, datum: e.target.value, fehler: null })}
+          aria-label="Neues Datum" />
+        <input type="time" className={SEL} value={edit.startzeit}
+          onChange={(e) => setEdit({ ...edit, startzeit: e.target.value, fehler: null })}
+          aria-label="Neue Startzeit" />
+        <select className={SEL} value={edit.dauer}
+          onChange={(e) => setEdit({ ...edit, dauer: Number(e.target.value), fehler: null })}
+          aria-label="Dauer">
+          <option value={60}>60 Min</option>
+          <option value={90}>90 Min</option>
+          <option value={120}>120 Min</option>
+        </select>
+        <select className={SEL} value={edit.technicianId}
+          onChange={(e) => setEdit({ ...edit, technicianId: e.target.value, fehler: null })}
+          aria-label="Techniker">
+          {techniker.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      </div>
+      {edit.fehler && <p className="text-xs text-(--color-overdue)">{edit.fehler}</p>}
+      <div className="flex gap-2">
+        <button disabled={pending} onClick={onSave}
+          className="rounded bg-(--color-accent) px-3 py-1.5 text-xs font-semibold text-(--color-accent-ink) disabled:opacity-40">
+          Speichern
+        </button>
+        <button onClick={() => setEdit(null)}
+          className="rounded border border-(--color-line) px-3 py-1.5 text-xs">
+          Abbrechen
+        </button>
+      </div>
+    </div>
+  )
 }
 
 export default function Plan() {
@@ -71,9 +116,12 @@ export default function Plan() {
     taskId: t.task.id, datum: localDay(t.start), startzeit: localTime(t.start),
     dauer: durationMinutes(t), technicianId, fehler: null,
   })
-  const springeZuTag = (d: string) => { setTag(d); setAnsicht('tag') }
+  const springeZuTag = (d: string) => { setEdit(null); setTag(d); setAnsicht('tag') }
+  const formularProps = {
+    setEdit, techniker: techniker ?? [], pending: verschieben.isPending,
+    onSave: () => edit && verschieben.mutate(edit),
+  }
 
-  const sel = 'rounded border border-(--color-line) bg-(--color-surface-raised) px-2 py-2 text-sm'
   const schritt = ansicht === 'woche' ? 7 : 1
   const tage = ansicht === 'woche' ? weekDays(tag) : [tag]
   const alleTermine = (techniker ?? []).reduce((n, tk) =>
@@ -98,7 +146,7 @@ export default function Plan() {
         <div className="flex items-center gap-2">
           <button onClick={() => setTag(shiftDay(tag, -schritt))} aria-label="Zurück"
             className="rounded border border-(--color-line) px-2 py-1.5 text-sm">‹</button>
-          <input type="date" className={sel} value={tag}
+          <input type="date" className={SEL} value={tag}
             onChange={(e) => setTag(e.target.value)} aria-label="Tag" />
           <button onClick={() => setTag(shiftDay(tag, schritt))} aria-label="Vor"
             className="rounded border border-(--color-line) px-2 py-1.5 text-sm">›</button>
@@ -150,42 +198,8 @@ export default function Plan() {
                       <span className="block text-(--color-ink-muted)">
                         {t.task.customerName} · {t.task.postalCode} {t.task.city}
                       </span>
-
                       {edit?.taskId === t.task.id ? (
-                        <div className="mt-2 space-y-2 border-t border-(--color-line) pt-2">
-                          <div className="flex flex-wrap gap-2">
-                            <input type="date" className={sel} value={edit.datum}
-                              onChange={(e) => setEdit({ ...edit, datum: e.target.value, fehler: null })}
-                              aria-label="Neues Datum" />
-                            <input type="time" className={sel} value={edit.startzeit}
-                              onChange={(e) => setEdit({ ...edit, startzeit: e.target.value, fehler: null })}
-                              aria-label="Neue Startzeit" />
-                            <select className={sel} value={edit.dauer}
-                              onChange={(e) => setEdit({ ...edit, dauer: Number(e.target.value), fehler: null })}
-                              aria-label="Dauer">
-                              <option value={60}>60 Min</option>
-                              <option value={90}>90 Min</option>
-                              <option value={120}>120 Min</option>
-                            </select>
-                            <select className={sel} value={edit.technicianId}
-                              onChange={(e) => setEdit({ ...edit, technicianId: e.target.value, fehler: null })}
-                              aria-label="Techniker">
-                              {techniker?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                            </select>
-                          </div>
-                          {edit.fehler && <p className="text-xs text-(--color-overdue)">{edit.fehler}</p>}
-                          <div className="flex gap-2">
-                            <button disabled={verschieben.isPending}
-                              onClick={() => verschieben.mutate(edit)}
-                              className="rounded bg-(--color-accent) px-3 py-1.5 text-xs font-semibold text-(--color-accent-ink) disabled:opacity-40">
-                              Speichern
-                            </button>
-                            <button onClick={() => setEdit(null)}
-                              className="rounded border border-(--color-line) px-3 py-1.5 text-xs">
-                              Abbrechen
-                            </button>
-                          </div>
-                        </div>
+                        <Umterminieren edit={edit} {...formularProps} />
                       ) : (
                         t.task.status !== 'completed' && (
                           <button onClick={() => startEdit(t, tk.id)}
@@ -204,43 +218,59 @@ export default function Plan() {
       ) : (
         <div className="mt-4 space-y-4">
           {(techniker ?? []).map((tk) => {
-            const wocheMin = weekDays(tag).reduce(
+            const woche = weekDays(tag)
+            const wocheMin = woche.reduce(
               (s, d) => s + bookedMinutes(termineFor(tasks ?? [], tk.id, d)), 0)
+            const editHier = edit != null
+              && woche.some((d) => termineFor(tasks ?? [], tk.id, d).some((t) => t.task.id === edit.taskId))
             return (
               <div key={tk.id}
                 className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-3">
                 <div className="flex items-center justify-between">
                   <span className="font-medium">{tk.name}</span>
-                  <span className="text-xs text-(--color-ink-muted)">
-                    {formatHours(wocheMin)} / Woche
-                  </span>
+                  <span className="text-xs text-(--color-ink-muted)">{formatHours(wocheMin)} / Woche</span>
                 </div>
                 <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-                  {weekDays(tag).map((d) => {
+                  {woche.map((d) => {
                     const termine = termineFor(tasks ?? [], tk.id, d)
                     const belegt = bookedMinutes(termine)
                     return (
-                      <button key={d} onClick={() => springeZuTag(d)}
-                        className={`rounded border p-2 text-left text-xs ${d === HEUTE
+                      <div key={d}
+                        className={`rounded border p-2 text-xs ${d === HEUTE
                           ? 'border-(--color-accent)' : 'border-(--color-line)'}`}>
-                        <div className="flex items-baseline justify-between">
+                        <button onClick={() => springeZuTag(d)}
+                          className="flex w-full items-baseline justify-between hover:underline"
+                          title="Tag öffnen">
                           <span className="font-medium">{weekdayLabel(d)}</span>
                           <span className="text-(--color-ink-muted)">{d.slice(8, 10)}.{d.slice(5, 7)}.</span>
-                        </div>
+                        </button>
                         {termine.length > 0 && <Auslastung min={belegt} className="mt-1" />}
                         <div className="mt-1 space-y-1">
                           {termine.length === 0 && <span className="text-(--color-ink-muted)">—</span>}
                           {termine.map((t) => (
-                            <div key={t.task.id} className="truncate">
-                              <span className="tabular-nums text-(--color-ink-muted)">{localTime(t.start)}</span>{' '}
-                              {t.task.assetLabel}
-                            </div>
+                            t.task.status === 'completed' ? (
+                              <div key={t.task.id} className="truncate">
+                                <span className="tabular-nums text-(--color-ink-muted)">{localTime(t.start)}</span>{' '}
+                                {t.task.assetLabel}
+                              </div>
+                            ) : (
+                              <button key={t.task.id} onClick={() => startEdit(t, tk.id)}
+                                className={`block w-full truncate text-left hover:text-(--color-accent) ${
+                                  edit?.taskId === t.task.id ? 'text-(--color-accent)' : ''}`}
+                                title="Umterminieren">
+                                <span className="tabular-nums text-(--color-ink-muted)">{localTime(t.start)}</span>{' '}
+                                {t.task.assetLabel}
+                              </button>
+                            )
                           ))}
                         </div>
-                      </button>
+                      </div>
                     )
                   })}
                 </div>
+                {/* Umterminieren-Formular in voller Breite unter der Wochenzeile,
+                    sobald ein Termin DIESES Technikers in der Woche bearbeitet wird. */}
+                {editHier && edit && <Umterminieren edit={edit} {...formularProps} />}
               </div>
             )
           })}
