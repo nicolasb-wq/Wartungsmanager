@@ -80,7 +80,10 @@ services:
     image: wartungsmanager/frontend:latest
     restart: unless-stopped
     depends_on:
-      - api
+      api:
+        # Caddy startet erst, wenn die API DB-bereit ist (Dockerfile-HEALTHCHECK
+        # auf /health/ready) — sonst liefe der Proxy kurz ins Leere.
+        condition: service_healthy
     environment:
       WM_DOMAIN: ${WM_DOMAIN}
       WM_ACME_EMAIL: ${WM_ACME_EMAIL}

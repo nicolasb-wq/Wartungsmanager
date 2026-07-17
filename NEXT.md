@@ -3,6 +3,19 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **D4 Container-Readiness + .env-Preflight** (2026-07-17): Zwei weitere Go-Live-
+  Netze — beide hier BEWIESEN. **(1)** Der Docker-`HEALTHCHECK` der API prüft jetzt
+  Readiness (`/health/ready`, DB-Verbindung) statt reiner Liveness; Caddy wartet in
+  Compose per `condition: service_healthy`, bis die API die DB wirklich erreicht.
+  Der Healthcheck-Einzeiler (node-`http.get`, kein curl nötig — node ist im
+  Playwright-Runtime immer da) lokal beidseitig geprüft: **exit 0** gegen die
+  laufende API, **exit 1** gegen einen toten Port. **(2)** Neues
+  `deploy/preflight.sh` prüft `deploy/.env` VOR `docker compose up` (Secrets/Domain
+  gesetzt, keine `CHANGEME`-Platzhalter, Geheimnisse ≥ 32 Zeichen; gibt nie Werte
+  aus). Beidseitig bewiesen: **ROT** gegen die Platzhalter-Vorlage (7 Befunde),
+  **GRÜN** gegen ein vollständiges Test-`.env`. In PILOT.md als Deploy-Schritt 0
+  verdrahtet. compose-YAML valide. Reiner Deploy-/Doku-Umbau, Code unberührt (197 ·
+  126 · 8 · 72 · Durchstich 10 tragen unverändert).
 - ✅ **D4 Go-Live-Härtung + Smoke-Test bewiesen** (2026-07-17): Auf dem Weg zum
   echten Pilot (bleibt Nutzeraktion) den Deploy-Pfad geprüft und einen realen
   Befund behoben: **Caddy proxte `/health/ready` NICHT** — der Matcher hatte nur

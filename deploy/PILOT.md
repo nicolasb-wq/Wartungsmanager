@@ -30,9 +30,15 @@ beschreibt den Weg von „Server steht" bis „Pilot läuft und gibt Feedback".
 ```bash
 git clone <repo> && cd wartungsmanager
 cp deploy/.env.example deploy/.env && $EDITOR deploy/.env
+bash deploy/preflight.sh                                     # .env vollständig? (Secrets/Domain)
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env up -d --build
 docker compose -f deploy/compose.prod.yml logs -f migrate   # Migrationen grün?
 ```
+
+`preflight.sh` prüft, dass alle Secrets/Domain gesetzt sind (keine `CHANGEME`-
+Platzhalter, Geheimnisse ≥ 32 Zeichen) — spart die kryptischen Container-Abbrüche,
+die ein vergessenes `WM_JWT_SECRET` sonst erst beim Boot auslöst. Caddy wartet dank
+Container-Healthcheck (`/health/ready`), bis die API die DB wirklich erreicht.
 
 Caddy holt automatisch ein TLS-Zertifikat für `WM_DOMAIN`. Prüfen:
 
