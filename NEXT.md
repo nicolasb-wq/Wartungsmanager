@@ -473,9 +473,13 @@ API-Container gegen **natives** PostgreSQL 16 (identische Migrationen/Rollen), C
 per `docker compose config` validiert, Frontend über den nachgewiesenen Vite-Build.
 Auf dem Zielserver (Hetzner) ziehen die Docker-Hub-Images regulär.
 
-### Bekannter Folgepunkt
-`Hangfire.PostgreSql` zieht transitiv ein altes `Newtonsoft.Json` (Advisory NU1903);
-nur interne Job-Serialisierung. Pin auf neuere Version = eigener kleiner Slice.
+### Bekannter Folgepunkt — ERLEDIGT ✅ 2026-07-14
+`Hangfire.PostgreSql` zog transitiv `Newtonsoft.Json` 11.0.1 (NU1903 /
+GHSA-5crp-9r3c-p9vr, DoS über tief verschachteltes JSON). Behoben per direktem
+Sicherheits-Pin auf 13.0.3 in Wm.Api.csproj (hebt die Auflösung an; Hangfire
+1.8.x ist kompatibel; wir selbst nutzen System.Text.Json). Ergebnis:
+`dotnet list package --vulnerable` = keine, **Gesamt-Build 0 Warnungen**,
+197 Unit + 126 Integration weiter grün (Jobs unberührt).
 
 ## Meilenstein-Gates (nach jeder Phase, KEIN Weiterschreiten ohne)
 1. Alle Testebenen grün (dann inkl. Integrationstests aus B3)
@@ -527,7 +531,6 @@ Admins Benutzer/Techniker anlegen, Terminierung/Zuweisung läuft über die UI.
 - **Terminierung mit Datum (BulkSchedule) in der UI** (Techniker gibt es jetzt):
   Kalender-/Datumszuweisung statt nur Direktstart; Konflikterkennung ist im
   Backend fertig (`BulkScheduler`).
-- **Newtonsoft.Json-Pin** (NU1903, transitiv über Hangfire.PostgreSql) — eigener Slice.
 - **D4 Live-Betrieb** (Nutzeraktion): echten Server + Domain aufsetzen, `deploy/
   PILOT.md` abarbeiten, echten Pilotbetrieb onboarden, echtes Google/Outlook-Abo
   gegen die Live-URL testen (C3-DoD). Die Software dafür ist fertig + smoke-getestet.

@@ -10,6 +10,11 @@
     <!-- B7: Hangfire-Scheduler (nur aktiv, wenn Jobs:Enabled=true). -->
     <PackageReference Include="Hangfire.AspNetCore" Version="1.8.23" />
     <PackageReference Include="Hangfire.PostgreSql" Version="1.21.1" />
+    <!-- Sicherheits-Pin: Hangfire zieht transitiv Newtonsoft.Json 11.0.1 (NU1903 /
+         GHSA-5crp-9r3c-p9vr: DoS über tief verschachteltes JSON). Direkte Referenz
+         hebt die Auflösung auf die gepatchte 13.0.3 an (Hangfire 1.8.x ist damit
+         kompatibel). Wir selbst nutzen System.Text.Json, nicht Newtonsoft. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Wm.Domain\Wm.Domain.csproj" />
