@@ -85,6 +85,10 @@ internal static class WmModelConfig
         // ProtocolPdf hat kein "Id" — PK ist die ProtocolId (1:1 zum Protokoll).
         b.Entity<ProtocolPdf>().HasKey(p => p.ProtocolId);
 
+        // AuditLog (Migration 018): id ist bigint GENERATED ALWAYS AS IDENTITY —
+        // EF muss beim INSERT auf die id verzichten (serverseitig erzeugt).
+        b.Entity<Wm.Domain.Audit.AuditLog>().Property(a => a.Id).ValueGeneratedOnAdd();
+
         // Soft-Delete-Filter auf Customer (RLS schützt Tenant, DeletedAt schützt vor
         // Anzeige gelöschter Datensätze — kombiniert mit dem Tenant-Filter in WmDbContext).
         // Hinweis: Der Tenant-QueryFilter wird in WmDbContext gesetzt; hier NICHT

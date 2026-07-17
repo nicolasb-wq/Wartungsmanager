@@ -1,5 +1,6 @@
 using Wm.Api.Common;
 using Wm.Domain.Identity;
+using Wm.Infrastructure.Audit;
 using Wm.Infrastructure.Auth;
 
 namespace Wm.Api.Users;
@@ -29,7 +30,9 @@ public static class UserEndpoints
         api.MapGet("/", async (UserService svc, CancellationToken ct) =>
             Results.Ok((await svc.ListAsync(ct)).Select(UserDto.From).ToList()));
 
-        api.MapPost("/", async (CreateUserRequest req, UserService svc, CancellationToken ct) =>
+        api.MapPost("/", async (
+            CreateUserRequest req, UserService svc, AuditLogger audit, HttpContext http,
+            CancellationToken ct) =>
         {
             var v = new Validator()
                 .Require("displayName", req.DisplayName, "Der Name darf nicht leer sein.")
@@ -42,6 +45,8 @@ public static class UserEndpoints
             try
             {
                 var user = await svc.CreateAsync(req.Email!.Trim(), req.DisplayName!.Trim(), role, req.Password!, ct);
+                await audit.AppendAsync(http.ActorUserId(), "user.created", "app_user", user.Id.ToString(),
+                    $"Benutzer {user.DisplayName} ({user.Email}) als {RoleLabel(user.Role)} angelegt.", ct);
                 return Results.Created($"/api/users/{user.Id}", UserDto.From(user));
             }
             catch (DuplicateEmailException ex)
@@ -52,7 +57,8 @@ public static class UserEndpoints
         });
 
         api.MapPut("/{id:guid}", async (
-            Guid id, UpdateUserRequest req, HttpContext http, UserService svc, CancellationToken ct) =>
+            Guid id, UpdateUserRequest req, HttpContext http, UserService svc, AuditLogger audit,
+            CancellationToken ct) =>
         {
             var v = new Validator()
                 .Require("displayName", req.DisplayName, "Der Name darf nicht leer sein.")
@@ -66,10 +72,14 @@ public static class UserEndpoints
                     "Du kannst dir nicht selbst die Admin-Rolle entziehen oder dich deaktivieren.");
 
             var user = await svc.UpdateAsync(id, req.DisplayName!.Trim(), role, req.IsActive, ct);
-            return user is null
-                ? Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
-                    detail: "Benutzer nicht gefunden.")
-                : Results.Ok(UserDto.From(user));
+            if (user is null)
+                return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
+                    detail: "Benutzer nicht gefunden.");
+
+            await audit.AppendAsync(http.ActorUserId(), "user.updated", "app_user", user.Id.ToString(),
+                $"Benutzer {user.DisplayName} geändert: Rolle {RoleLabel(user.Role)}, "
+                + (user.IsActive ? "aktiv" : "deaktiviert") + ".", ct);
+            return Results.Ok(UserDto.From(user));
         });
 
         api.MapPost("/{id:guid}/password", async (
@@ -86,4 +96,12 @@ public static class UserEndpoints
 
     private static bool TryRole(string? wire, out UserRole role)
         => EnumWire.TryParse(wire, out role);
+
+    private static string RoleLabel(UserRole role) => role switch
+    {
+        UserRole.Admin => "Administrator",
+        UserRole.Office => "Büro",
+        UserRole.Technician => "Techniker",
+        _ => role.ToString(),
+    };
 }

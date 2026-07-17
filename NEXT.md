@@ -3,6 +3,18 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Revisionssicheres Aktivitätsprotokoll** (2026-07-14): Die audit_log-Tabelle
+  (seit 001, ungenutzt) ist jetzt ein append-only Aktivitätsprotokoll. Migration
+  018: semantische `action`-Codes + `summary` (deutsch) + Index; **append-only auf
+  Privileg-Ebene** — Massen-Grant aus 002 gab wm_app versehentlich UPDATE/DELETE,
+  jetzt entzogen (der SQL-Test AU3/AU4 hat genau das aufgedeckt). `AuditLogger`
+  (best-effort, Actor aus „sub") an den kritischen Aktionen: Scharfschalten/
+  Versand-Einstellungen, Benutzer anlegen/ändern, Protokoll-Abschluss (nur beim
+  ersten, idempotenz-sicher), Verkaufschancen-Status. `GET /api/audit` admin-only,
+  paged, Actor-Name per Join; Einstellungen → „Aktivitätsprotokoll". Bewiesen auf
+  3 Ebenen: Integration (Aktion→Eintrag, admin-only 403, RLS), SQL (append-only:
+  UPDATE/DELETE verweigert), Durchstich (Actor aufgelöst). Ebenen: **197** Unit ·
+  **126** Integration · **8** SQL-Suiten · **51** Vitest · Durchstich 9.
 - ✅ **Voll-Review + Härtung** (2026-07-14): tiefer Durchgang Datei für Datei.
   Behoben (jeweils mit Test): **(Sicherheit/Korrektheit)** ForwardedHeaders —
   hinter Caddy teilten sich sonst ALLE Clients einen Rate-Limit-Eimer und die

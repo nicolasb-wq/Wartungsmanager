@@ -1,4 +1,5 @@
 using Wm.Api.Common;
+using Wm.Infrastructure.Audit;
 using Wm.Infrastructure.Auth;
 
 namespace Wm.Api.Users;
@@ -28,18 +29,39 @@ public static class OrgSettingsEndpoints
                     s.ExternalMailTestMode, s.ExternalRemindersEnabled, s.ReminderLeadDays));
         });
 
-        api.MapPut("/", async (OrgSettingsDto req, OrgSettingsService svc, CancellationToken ct) =>
+        api.MapPut("/", async (
+            OrgSettingsDto req, OrgSettingsService svc, AuditLogger audit, HttpContext http,
+            CancellationToken ct) =>
         {
             if (req.ReminderLeadDays is < 1 or > 90)
                 return Validator.Single("reminderLeadDays", "Der Vorlauf muss zwischen 1 und 90 Tagen liegen.");
 
+            var before = await svc.GetAsync(ct);
             var s = await svc.UpdateAsync(
                 req.ExternalMailTestMode, req.ExternalRemindersEnabled, req.ReminderLeadDays, ct);
-            return s is null
-                ? Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
-                    detail: "Organisation nicht gefunden.")
-                : Results.Ok(new OrgSettingsDto(
-                    s.ExternalMailTestMode, s.ExternalRemindersEnabled, s.ReminderLeadDays));
+            if (s is null)
+                return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
+                    detail: "Organisation nicht gefunden.");
+
+            await audit.AppendAsync(http.ActorUserId(), "org.settings_changed", "organization",
+                http.User.FindFirst("org")?.Value ?? "", SummariseSettings(before, s), ct);
+            return Results.Ok(new OrgSettingsDto(
+                s.ExternalMailTestMode, s.ExternalRemindersEnabled, s.ReminderLeadDays));
         });
+    }
+
+    /// <summary>Menschenlesbarer Klartext fürs Protokoll; hebt das Scharfschalten hervor.</summary>
+    private static string SummariseSettings(OrgSettings? before, OrgSettings after)
+    {
+        var parts = new List<string>();
+        if (before is null || before.ExternalMailTestMode != after.ExternalMailTestMode)
+            parts.Add(after.ExternalMailTestMode
+                ? "Testmodus aktiviert"
+                : "Testmodus DEAKTIVIERT (Erinnerungen gehen jetzt an echte Kunden)");
+        if (before is null || before.ExternalRemindersEnabled != after.ExternalRemindersEnabled)
+            parts.Add(after.ExternalRemindersEnabled ? "Erinnerungen aktiviert" : "Erinnerungen deaktiviert");
+        if (before is null || before.ReminderLeadDays != after.ReminderLeadDays)
+            parts.Add($"Vorlauf auf {after.ReminderLeadDays} Tage gesetzt");
+        return parts.Count == 0 ? "Versand-Einstellungen gespeichert (unverändert)." : string.Join("; ", parts) + ".";
     }
 }

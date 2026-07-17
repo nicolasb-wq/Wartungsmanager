@@ -118,6 +118,22 @@ export interface OrgSettingsApi {
   update(settings: OrgSettings): Promise<OrgSettings>
 }
 
+// ---- Aktivitätsprotokoll (append-only, admin-only) ----
+export interface AuditEntry {
+  id: number
+  createdAt: string          // ISO
+  userId: string | null
+  actorName: string | null   // aufgelöst; null bei System-/Job-Aktionen
+  action: string             // semantischer Code, z. B. 'org.settings_changed'
+  entity: string
+  entityId: string
+  summary: string            // deutscher Klartext
+}
+
+export interface AuditApi {
+  list(page: number, pageSize?: number): Promise<Paged<AuditEntry>>
+}
+
 // ---- Aufgaben (AP 4.4 / 5.2) — spiegelt die künftigen Task-Endpoints ----
 import type { TaskStatus } from '../lib/ampel'
 

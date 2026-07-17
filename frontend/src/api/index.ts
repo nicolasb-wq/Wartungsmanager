@@ -10,12 +10,13 @@ import { createMockProtocols } from './mockProtocols'
 import { createMockAuth } from './mockAuth'
 import { createMockFeed } from './mockFeed'
 import { createMockMe, createMockOrgSettings, createMockUsers } from './mockUsers'
+import { createMockAudit } from './mockAudit'
 import {
   createHttpAuth, createHttpCustomers, createHttpTasks, createHttpAssets, createHttpProtocols,
-  createHttpFeed, createHttpMe, createHttpUsers, createHttpOrgSettings,
+  createHttpFeed, createHttpMe, createHttpUsers, createHttpOrgSettings, createHttpAudit,
 } from './http/httpApis'
 import type {
-  AssetsApi, AuthApi, CustomersApi, FeedApi, MeApi, OrgSettingsApi, ProtocolsApi,
+  AssetsApi, AuditApi, AuthApi, CustomersApi, FeedApi, MeApi, OrgSettingsApi, ProtocolsApi,
   TasksApi, UsersApi,
 } from './types'
 
@@ -30,6 +31,7 @@ let feedApi: FeedApi
 let meApi: MeApi
 let usersApi: UsersApi
 let orgSettingsApi: OrgSettingsApi
+let auditApi: AuditApi
 
 if (useReal) {
   authApi = createHttpAuth()
@@ -41,12 +43,14 @@ if (useReal) {
   meApi = createHttpMe()
   usersApi = createHttpUsers()
   orgSettingsApi = createHttpOrgSettings()
+  auditApi = createHttpAudit()
 } else {
   authApi = createMockAuth()
   feedApi = createMockFeed()
   meApi = createMockMe()
   usersApi = createMockUsers()
   orgSettingsApi = createMockOrgSettings()
+  auditApi = createMockAudit()
   customersApi = createMockStore()
   const mockTasks = createMockTasks()
   tasksApi = mockTasks
@@ -60,5 +64,6 @@ if (useReal) {
 }
 
 export {
-  authApi, customersApi, tasksApi, assetsApi, protocolsApi, feedApi, meApi, usersApi, orgSettingsApi,
+  authApi, customersApi, tasksApi, assetsApi, protocolsApi, feedApi, meApi, usersApi,
+  orgSettingsApi, auditApi,
 }

@@ -69,6 +69,7 @@ public static class DependencyInjection
         services.AddScoped<Repositories.DefectQueryRepository>();
         services.AddScoped<Repositories.MeRepository>();
         services.AddScoped<Repositories.CustomerImportRepository>();
+        services.AddScoped<Audit.AuditLogger>();   // Aktivitätsprotokoll (append-only, Migration 018)
         // DefectService ist bereits oben registriert.
 
         // B6 §5: bulk-assign (neuer schlanker Service + Adapter). TaskStatusService

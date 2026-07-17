@@ -1,3 +1,4 @@
+using Wm.Api.Common;
 using Wm.Domain.Maintenance;
 using Wm.Domain.Maintenance.Application;
 using Wm.Infrastructure.Repositories;
@@ -40,14 +41,18 @@ public static class DefectEndpoints
 
         api.MapPost("/{id:guid}/status", async (
             Guid id, DefectStatusChangeRequest req, DefectService service,
-            DefectQueryRepository repo, CancellationToken ct) =>
+            DefectQueryRepository repo, Wm.Infrastructure.Audit.AuditLogger audit, HttpContext http,
+            CancellationToken ct) =>
         {
             await service.ChangeStatusAsync(id, req.Target, ct);   // 404/409 via Handler
             var row = await repo.GetRowAsync(id, ct);
-            return row is null
-                ? Results.Problem(statusCode: StatusCodes.Status404NotFound,
-                    title: "Nicht gefunden", detail: "Mangel nicht gefunden.")
-                : Results.Ok(DefectDto.From(row));
+            if (row is null)
+                return Results.Problem(statusCode: StatusCodes.Status404NotFound,
+                    title: "Nicht gefunden", detail: "Mangel nicht gefunden.");
+
+            await audit.AppendAsync(http.ActorUserId(), "defect.status_changed", "defect", id.ToString(),
+                $"Verkaufschance ({row.Description}) auf Status {Common.EnumWire.ToWire(row.Status)} gesetzt.", ct);
+            return Results.Ok(DefectDto.From(row));
         });
     }
 }

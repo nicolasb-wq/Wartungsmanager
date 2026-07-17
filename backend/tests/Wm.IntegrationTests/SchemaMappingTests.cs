@@ -8,7 +8,7 @@ namespace Wm.IntegrationTests;
 /// B3-Pflichttest 2 — Schema-Abgleich: Findet EF jede Tabelle und jede Spalte,
 /// die das Modell mappt? Ein Tippfehler in ToSnake/TableNames flöge sonst erst
 /// zur Laufzeit beim ersten Query auf. Richtung: EF ⊆ DB (die DB darf mehr
-/// Spalten haben — z. B. audit_log ist bewusst nicht gemappt).
+/// Spalten haben — z. B. audit_log.diff (jsonb) ist bewusst nicht gemappt).
 /// </summary>
 [Collection("pg")]
 public sealed class SchemaMappingTests(PostgresFixture fx)
@@ -75,7 +75,7 @@ public sealed class SchemaMappingTests(PostgresFixture fx)
     }
 
     [Fact]
-    public async Task Alle_17_erwarteten_Entities_sind_im_Modell()
+    public async Task Alle_18_erwarteten_Entities_sind_im_Modell()
     {
         // Gegenprobe zur Vollständigkeit: Wenn jemand ein DbSet löscht, bleibt
         // der Abgleich oben grün (er prüft nur gemappte Typen). Hier die Anzahl.
@@ -91,7 +91,7 @@ public sealed class SchemaMappingTests(PostgresFixture fx)
             "organization", "app_user", "refresh_token", "customer", "property", "room",
             "asset_category", "asset", "maintenance_plan", "maintenance_task",
             "notification", "checklist_template", "checklist_item_template",
-            "protocol", "protocol_item", "protocol_pdf", "defect",
+            "protocol", "protocol_item", "protocol_pdf", "defect", "audit_log",
         ];
         foreach (var t in expected)
             Assert.Contains(t, tables);

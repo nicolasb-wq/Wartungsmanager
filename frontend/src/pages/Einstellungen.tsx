@@ -4,10 +4,12 @@
 // Benutzerverwaltung) kommen hier dazu.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { feedApi, orgSettingsApi, usersApi } from '../api'
+import { auditApi, feedApi, orgSettingsApi, usersApi } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
 import type { OrgSettings, UserRole } from '../api/types'
+
+const PROTOKOLL_SEITE = 20
 
 const ROLLEN: { value: UserRole; label: string }[] = [
   { value: 'admin', label: 'Administrator' },
@@ -23,7 +25,62 @@ export default function Einstellungen() {
       <KalenderAbo />
       {isAdmin && <VersandEinstellungen />}
       {isAdmin && <Benutzerverwaltung />}
+      {isAdmin && <Aktivitaetsprotokoll />}
     </section>
+  )
+}
+
+function Aktivitaetsprotokoll() {
+  const [page, setPage] = useState(1)
+  const { data, isPending, isError } = useQuery({
+    queryKey: ['audit', page],
+    queryFn: () => auditApi.list(page, PROTOKOLL_SEITE),
+  })
+  const totalPages = data ? Math.max(1, Math.ceil(data.total / PROTOKOLL_SEITE)) : 1
+
+  return (
+    <div className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
+      <h2 className="font-semibold">Aktivitätsprotokoll</h2>
+      <p className="mt-1 text-sm text-(--color-ink-muted)">
+        Revisionssicher (nur anfügen): wer hat wann was geändert — Scharfschalten,
+        Benutzer, abgeschlossene Protokolle, Verkaufschancen.
+      </p>
+
+      {isPending && <p className="mt-3 text-sm text-(--color-ink-muted)">Lädt …</p>}
+      {isError && <p className="mt-3 text-sm text-(--color-overdue)">Protokoll konnte nicht geladen werden.</p>}
+      {data?.items.length === 0 && (
+        <p className="mt-3 text-sm text-(--color-ink-muted)">Noch keine Einträge.</p>
+      )}
+
+      <ul className="mt-3 divide-y divide-(--color-line)">
+        {data?.items.map((e) => (
+          <li key={e.id} className="py-2 text-sm">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <span className="font-medium">{e.summary}</span>
+              <span className="text-xs text-(--color-ink-muted)">
+                {new Date(e.createdAt).toLocaleString('de-DE')}
+              </span>
+            </div>
+            <span className="text-xs text-(--color-ink-muted)">
+              {e.actorName ?? 'System'} · {e.action}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      {data && data.total > PROTOKOLL_SEITE && (
+        <div className="mt-3 flex items-center justify-between text-sm text-(--color-ink-muted)">
+          <span>{data.total} Einträge</span>
+          <span className="flex items-center gap-2">
+            <button disabled={page <= 1} onClick={() => setPage(page - 1)}
+              className="rounded border border-(--color-line) px-2 py-1 disabled:opacity-40">Neuer</button>
+            Seite {page} / {totalPages}
+            <button disabled={page >= totalPages} onClick={() => setPage(page + 1)}
+              className="rounded border border-(--color-line) px-2 py-1 disabled:opacity-40">Älter</button>
+          </span>
+        </div>
+      )}
+    </div>
   )
 }
 

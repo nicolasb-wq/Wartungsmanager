@@ -3,7 +3,7 @@
 // verweisen auf den Vertragsabschnitt. Noch NICHT integrationsgetestet (Phase C).
 import { apiFetch, apiFetchBlob, apiFetchOrNull, apiPostForm, setAuthToken } from './client'
 import type {
-  Asset, AssetCategory, AssetInput, AssetsApi, AuthApi, AuthSession,
+  Asset, AssetCategory, AssetInput, AssetsApi, AuditApi, AuditEntry, AuthApi, AuthSession,
   BulkItemOutcome, Customer, CustomerInput, CustomersApi,
   DefectRow, DefectStatus, FeedApi, ImportResult, MaintenancePlan, MaintenancePlanInput,
   MaintenanceTask, Me, MeApi, OrgSettings, OrgSettingsApi, Paged, Property, PropertyInput,
@@ -16,6 +16,14 @@ export function createHttpOrgSettings(): OrgSettingsApi {
   return {
     get: () => apiFetch<OrgSettings>('/org/settings'),
     update: (settings: OrgSettings) => apiFetch<OrgSettings>('/org/settings', { method: 'PUT', body: settings }),
+  }
+}
+
+// ---- Aktivitätsprotokoll (admin-only, read-only) ----
+export function createHttpAudit(): AuditApi {
+  return {
+    list: (page, pageSize = 20) =>
+      apiFetch<Paged<AuditEntry>>('/audit', { query: { page, pageSize } }),
   }
 }
 

@@ -12,8 +12,8 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { setAuthToken } from '../client'
 import {
-  createHttpAssets, createHttpCustomers, createHttpFeed, createHttpMe, createHttpOrgSettings,
-  createHttpProtocols, createHttpTasks, createHttpUsers,
+  createHttpAssets, createHttpAudit, createHttpCustomers, createHttpFeed, createHttpMe,
+  createHttpOrgSettings, createHttpProtocols, createHttpTasks, createHttpUsers,
 } from '../httpApis'
 import type { CustomerInput } from '../../types'
 
@@ -28,6 +28,7 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
   const me = createHttpMe()
   const users = createHttpUsers()
   const orgSettings = createHttpOrgSettings()
+  const audit = createHttpAudit()
 
   let token = ''
   beforeAll(async () => {
@@ -233,6 +234,13 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
 
     // Zurücksetzen, damit die Reihenfolge anderer Fälle keine Rolle spielt.
     await orgSettings.update({ externalMailTestMode: true, externalRemindersEnabled: true, reminderLeadDays: 14 })
+
+    // Die Änderung ist im Aktivitätsprotokoll nachvollziehbar (append-only).
+    const log = await audit.list(1, 20)
+    expect(log.total).toBeGreaterThanOrEqual(1)
+    expect(log.items.some((e) => e.action === 'org.settings_changed'
+      && e.summary.includes('Testmodus'))).toBe(true)
+    expect(log.items[0].actorName).toBeTruthy()   // Actor aufgelöst
   })
 
   it('C4 CSV: Import zählt korrekt, Export enthält BOM und die importierte Zeile', async () => {

@@ -56,12 +56,25 @@ public static class ProtocolEndpoints
         // POST /protocols/{id}/complete → 200 (Protokoll); NotFound/Incomplete via Handler
         api.MapPost("/protocols/{id:guid}/complete", async (
             Guid id, CompleteRequest req, ProtocolCompletionService service,
-            ProtocolRepository repo, CancellationToken ct) =>
+            ProtocolRepository repo, Wm.Infrastructure.Audit.AuditLogger audit, HttpContext http,
+            CancellationToken ct) =>
         {
-            await service.CompleteAsync(id, req.SignerName, req.SignatureDataUrl,
+            var result = await service.CompleteAsync(id, req.SignerName, req.SignatureDataUrl,
                 req.CustomerAbsent, req.CompletedOn, ct);
             var p = await repo.GetAsync(id, ct);
-            return p is null ? NotFound("Protokoll nicht gefunden.") : Results.Ok(ProtocolDto.From(p));
+            if (p is null) return NotFound("Protokoll nicht gefunden.");
+
+            // Nur beim ERSTEN Abschluss protokollieren (complete ist lesend-idempotent).
+            if (!result.WasAlreadyComplete)
+            {
+                var maengel = p.Items.Count(i => i.Result == ProtocolItemResult.Defect);
+                var summary = "Wartungsprotokoll abgeschlossen — "
+                    + (p.CustomerAbsent ? "Kunde nicht anwesend" : $"unterschrieben von {p.SignerName}")
+                    + (maengel > 0 ? $"; {maengel} Mangel/Mängel dokumentiert" : "") + ".";
+                await audit.AppendAsync(http.ActorUserId(), "protocol.completed", "protocol",
+                    id.ToString(), summary, ct);
+            }
+            return Results.Ok(ProtocolDto.From(p));
         });
     }
 
