@@ -7,7 +7,7 @@ Vier Container plus ein Backup-Dienst, orchestriert über `compose.prod.yml`:
 | `postgres` | `postgres:16`                     | Daten (RLS), persistentes Volume `pgdata` |
 | `migrate`  | `postgres:16` + `migrate.sh`      | einmaliger, **idempotenter** Schema-Lauf + Rollen-Passwörter |
 | `api`      | `Dockerfile.api` (.NET + Node + Chromium) | REST-API, Jobs (Hangfire), PDF-Rendering |
-| `caddy`    | `Dockerfile.frontend` (Vite-Build → Caddy) | SPA ausliefern, `/api`+`/health` proxen, **Auto-HTTPS** |
+| `caddy`    | `Dockerfile.frontend` (Vite-Build → Caddy) | SPA ausliefern, `/api`+`/health`+`/health/ready` proxen, **Auto-HTTPS** |
 | `backup`   | `postgres:16` + `backup.sh`       | nächtliches `pg_dump` mit Rotation |
 
 Warum das API-Image so gebaut ist: Das Protokoll-PDF (C2/ADR-0006) rendert über

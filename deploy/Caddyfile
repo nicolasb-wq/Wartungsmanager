@@ -10,8 +10,11 @@
 {$WM_DOMAIN::80} {
     encode gzip zstd
 
-    # API + Health-Probe zum Backend (interner Compose-Hostname "api").
-    @backend path /api/* /health
+    # API + Health-Proben zum Backend (interner Compose-Hostname "api").
+    # /health = Liveness (reine Prozess-Probe), /health/ready = Readiness
+    # (prüft die DB-Verbindung). Beide müssen proxen — sonst fängt der
+    # SPA-Fallback unten /health/ready ab und liefert index.html statt JSON.
+    @backend path /api/* /health /health/*
     handle @backend {
         reverse_proxy api:8080
     }

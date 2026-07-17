@@ -3,6 +3,19 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **D4 Go-Live-Härtung + Smoke-Test bewiesen** (2026-07-17): Auf dem Weg zum
+  echten Pilot (bleibt Nutzeraktion) den Deploy-Pfad geprüft und einen realen
+  Befund behoben: **Caddy proxte `/health/ready` NICHT** — der Matcher hatte nur
+  `/api/* /health`, ein externer Readiness-Probe wäre im SPA-Fallback gelandet und
+  hätte `index.html` statt der DB-Readiness geliefert. Fix: Matcher um `/health/*`
+  erweitert. Bestätigt, dass der SPA-History-Fallback die neue Client-Route `/plan`
+  bedient (`try_files … /index.html`). PILOT-Runbook um den `/health/ready`-
+  Preflight ergänzt (fängt DB-Probleme VOR dem Smoke-Test — falsches App-Passwort /
+  Migration noch nicht durch). **Go-Live-Smoke-Test lokal bewiesen** (nicht
+  behauptet): gegen frisch migrierte DB + laufende API grün über den ganzen
+  Kernpfad INKL. **PDF-Rendering (52 917 Bytes, `%PDF-`)** — der deploy-kritische
+  Chromium-Pfad. Reiner Deploy-/Doku-Umbau, Code unberührt (alle Testebenen tragen
+  unverändert: 197 · 126 · 8 · 72 · Durchstich 10).
 - ✅ **Umterminieren aus der Wochenansicht** (2026-07-17): Termine lassen sich jetzt
   auch direkt in der Wochenansicht anklicken und umterminieren — nicht mehr nur über
   den Umweg Tagesansicht. Das Reschedule-Formular wurde in eine geteilte Komponente

@@ -37,8 +37,13 @@ docker compose -f deploy/compose.prod.yml logs -f migrate   # Migrationen grün?
 Caddy holt automatisch ein TLS-Zertifikat für `WM_DOMAIN`. Prüfen:
 
 ```bash
-curl -fsS https://$WM_DOMAIN/health         # {"status":"ok"}
+curl -fsS https://$WM_DOMAIN/health         # {"status":"ok"}    Liveness (Prozess)
+curl -fsS https://$WM_DOMAIN/health/ready    # {"status":"ready"} Readiness (DB-Verbindung)
 ```
+
+`/health/ready` schlägt fehl, solange die API die Datenbank nicht erreicht
+(falsches `WM_APP_PASSWORD`, Migrationslauf noch nicht durch) — der schnellste
+Weg, ein DB-Problem VOR dem Smoke-Test zu erkennen.
 
 ## 2. Go-Live-Smoke-Test (der harte Nachweis „arbeitsfähig")
 
