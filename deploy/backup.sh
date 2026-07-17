@@ -39,6 +39,9 @@ case "${1:-once}" in
   *) echo "Aufruf: backup.sh [once|loop]"; exit 2 ;;
 esac
 
+# Zurückspielen: siehe deploy/restore.sh (Gegenstück). Rollen müssen vorher
+# existieren (migrate-Dienst) — pg_dump sichert GRANTs/RLS, nicht die Rollen.
+#
 # Off-Site (empfohlen, außerhalb dieses Skripts): das /backups-Volume regelmäßig
 # auf Object Storage spiegeln, z. B.  rclone sync /backups remote:wm-backups
 # — ein Hetzner-Ausfall darf nicht Daten UND Backup gleichzeitig treffen.

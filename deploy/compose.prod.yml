@@ -109,6 +109,7 @@ services:
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
     volumes:
       - ./backup.sh:/usr/local/bin/backup.sh:ro
+      - ./restore.sh:/usr/local/bin/restore.sh:ro   # Gegenstück (Disaster-Recovery)
       - backups:/backups
     entrypoint: ["bash", "/usr/local/bin/backup.sh", "loop"]
 

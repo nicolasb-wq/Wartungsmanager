@@ -107,6 +107,28 @@ Not-Aus für den Betreiber (org-übergreifend, bewusst NICHT in der App): der
 globale Kill-Switch in `app_config` — per `psql` als `wm_migrator` setzen, wenn
 system­weit sofort kein externer Versand mehr laufen soll.
 
+## 7. Backup & Restore (Disaster-Recovery)
+
+Backups laufen automatisch (`backup`-Dienst, nächtlich, `.sql.gz` ins Volume
+`/backups`, Rotation über `BACKUP_KEEP_DAYS`). **Ein Backup zählt erst, wenn der
+Restore geprüft ist** — einmal durchspielen, bevor der erste echte Kunde drauf ist:
+
+```bash
+# Manuelles Dump (sonst nächtlich automatisch):
+docker compose -f deploy/compose.prod.yml exec backup backup.sh once
+
+# Zurückspielen (jüngstes Dump). ACHTUNG: überschreibt die DB.
+docker compose -f deploy/compose.prod.yml exec -e FORCE=1 backup restore.sh latest
+docker compose -f deploy/compose.prod.yml restart api      # frische Pool-Verbindungen
+```
+
+Reihenfolge bei **komplettem** Verlust (leerer Cluster): `postgres` hoch →
+`migrate` (legt Rollen `wm_app`/`wm_migrator` + Passwörter an — `pg_dump` sichert
+GRANTs/RLS, aber **nicht** die Rollen) → `restore.sh` → `api` neu starten. Danach
+`migrate.sh` erneut, falls das Backup vor neueren Migrationen liegt (idempotent).
+**Off-Site:** das `/backups`-Volume zusätzlich spiegeln (`rclone sync /backups
+remote:wm-backups`) — ein Server-Ausfall darf nicht Daten UND Backup treffen.
+
 ---
 
 ### Kurzreferenz
@@ -118,5 +140,5 @@ system­weit sofort kein externer Versand mehr laufen soll.
 | Erste Org/Admin | UI → Registrieren |
 | Techniker anlegen | UI → Einstellungen → Benutzer |
 | Testmodus prüfen/schalten | UI → Einstellungen → Versand |
-| Backups | `deploy/backup.sh` (Cron), Restore-Probe! |
+| Backup / Restore | `deploy/backup.sh once` · `FORCE=1 deploy/restore.sh latest` (geprüft) |
 | Globaler Not-Aus | `app_config`-Kill-Switch via psql |

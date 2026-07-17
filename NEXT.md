@@ -3,6 +3,18 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **D4 Backup-Restore geprüft** (2026-07-17): Das fehlende Gegenstück zu
+  `backup.sh` — ein Backup zählt erst, wenn der Restore bewiesen ist. Neues
+  `deploy/restore.sh` (jüngstes/benanntes `.sql.gz`, Sicherheitsabfrage, `FORCE=1`
+  für Automation) in den `backup`-Dienst gemountet + in PILOT.md/README als
+  Disaster-Recovery dokumentiert (Reihenfolge: postgres → migrate legt Rollen an →
+  restore → api neu; `pg_dump` sichert GRANTs/RLS, aber NICHT die Rollen). **End-to-
+  end BEWIESEN** (nicht behauptet): frische DB → Marker-Org+Kunde einfügen →
+  `backup.sh once` (68 KB Dump) → **DB komplett gedroppt + leer neu angelegt (0
+  Tabellen)** → `restore.sh` → 19 Tabellen + Marker zurück; **RLS intakt**: als
+  `wm_app` ohne Org-Kontext fail-closed (Fehler statt Datenleck), mit Org-Kontext
+  genau die eigene Zeile. Reiner Deploy-/Doku-Umbau, Code unberührt (197 · 126 · 8
+  · 72 · Durchstich 10 tragen unverändert).
 - ✅ **D4 Container-Readiness + .env-Preflight** (2026-07-17): Zwei weitere Go-Live-
   Netze — beide hier BEWIESEN. **(1)** Der Docker-`HEALTHCHECK` der API prüft jetzt
   Readiness (`/health/ready`, DB-Verbindung) statt reiner Liveness; Caddy wartet in

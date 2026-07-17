@@ -58,15 +58,21 @@ Der `backup`-Dienst schreibt täglich ~03:30 ein `pg_dump` nach dem Volume
 `backups` (Aufbewahrung `BACKUP_KEEP_DAYS`). Einzel-Dump von Hand:
 
 ```bash
-docker compose -f deploy/compose.prod.yml exec backup bash /usr/local/bin/backup.sh once
+docker compose -f deploy/compose.prod.yml exec backup backup.sh once
 ```
 
-Restore (Beispiel):
+Restore über `restore.sh` (Gegenstück, mit Sicherheitsabfrage; `FORCE=1`
+überspringt sie). Wählt ohne Argument das jüngste Dump, `--clean` im Dump
+droppt+erzeugt die Objekte selbst:
 
 ```bash
-docker compose -f deploy/compose.prod.yml exec -T postgres \
-  psql -U postgres -d wartungsmanager < <(gunzip -c /pfad/zu/wartungsmanager-YYYYMMDD-HHMMSS.sql.gz)
+docker compose -f deploy/compose.prod.yml exec -e FORCE=1 backup restore.sh latest
+docker compose -f deploy/compose.prod.yml restart api      # frische Pool-Verbindungen
 ```
+
+Bei **komplettem** Verlust (leerer Cluster) zuerst `migrate` laufen lassen —
+`pg_dump` sichert GRANTs/RLS, aber nicht die Rollen `wm_app`/`wm_migrator`.
+Der Restore-Weg ist end-to-end geprüft (Schema + Daten + GRANTs + RLS zurück).
 
 **Off-Site dringend empfohlen:** das `backups`-Volume regelmäßig auf Object
 Storage spiegeln (z. B. `rclone sync … remote:wm-backups`) — ein Server-Ausfall
