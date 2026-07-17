@@ -1,0 +1,59 @@
+// Tagesplan-Logik als pure, testbare Funktionen — dieselbe Slot-Konvention wie
+// das Backend (halboffen [Start,Ende), Techniker-gebunden). Wird von der Plan-
+// Seite (Tagesansicht) und von „Aufgaben" (Batch-Terminierung) geteilt, damit
+// die Zeit-Arithmetik an genau einer Stelle lebt.
+import type { MaintenanceTask } from '../api/types'
+
+/** Lokaler Kalendertag eines Zeitpunkts als YYYY-MM-DD (nicht UTC — der Techniker
+ *  denkt in seiner Ortszeit; ein 23:00-UTC-Termin kann lokal schon „morgen" sein). */
+export function localDay(d: Date): string {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+/** Verschiebt einen YYYY-MM-DD-Tag um n Tage (für den Vor/Zurück-Stepper). */
+export function shiftDay(dayIso: string, delta: number): string {
+  const [y, m, d] = dayIso.split('-').map(Number)
+  return localDay(new Date(y, m - 1, d + delta))
+}
+
+export interface Termin {
+  task: MaintenanceTask
+  start: Date
+  end: Date
+}
+
+/** Die Termine EINES Technikers an EINEM lokalen Tag, nach Startzeit sortiert.
+ *  Stornierte Buchungen zählen nicht (kein realer Slot, auch nicht im DB-Netz). */
+export function termineFor(
+  tasks: MaintenanceTask[], technicianId: string, dayIso: string,
+): Termin[] {
+  return tasks
+    .filter((t) => t.technicianId === technicianId
+      && t.scheduledStart != null && t.scheduledEnd != null
+      && t.status !== 'cancelled'
+      && localDay(new Date(t.scheduledStart)) === dayIso)
+    .map((t) => ({ task: t, start: new Date(t.scheduledStart!), end: new Date(t.scheduledEnd!) }))
+    .sort((a, b) => a.start.getTime() - b.start.getTime())
+}
+
+/** Baut aus Datum + Startzeit (Lokalzeit) + Versatz + Dauer einen halboffenen
+ *  Slot als ISO-Zeitstempel (UTC) — Backend DateTimeOffset / ICS sind UTC-fest. */
+export function slotIso(dateStr: string, timeStr: string, offsetMin: number, durMin: number) {
+  const base = new Date(`${dateStr}T${timeStr}:00`)
+  const start = new Date(base.getTime() + offsetMin * 60000)
+  const end = new Date(start.getTime() + durMin * 60000)
+  return { start: start.toISOString(), end: end.toISOString() }
+}
+
+/** HH:MM in Lokalzeit (für Vorbelegung/Anzeige). */
+export function localTime(d: Date): string {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+/** Dauer eines Termins in Minuten (für die Vorbelegung beim Umterminieren). */
+export function durationMinutes(t: Termin): number {
+  return Math.round((t.end.getTime() - t.start.getTime()) / 60000)
+}

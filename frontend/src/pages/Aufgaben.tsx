@@ -10,18 +10,10 @@ import type {
   BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, MaintenanceTask,
 } from '../api/types'
 import { ampelClass, ampelFor, statusLabel, type TaskStatus } from '../lib/ampel'
+import { slotIso } from '../lib/plan'
 
 const TODAY = new Date().toISOString().slice(0, 10)
 const OFFEN: TaskStatus[] = ['due', 'scheduled', 'confirmed', 'in_progress', 'postponed']
-
-// Baut aus Datum + Startzeit + Dauer je Wartung lückenlose Anschluss-Slots.
-// Lokalzeit-Eingabe → ISO mit Offset (Backend DateTimeOffset / ICS = UTC-fest).
-function slotIso(dateStr: string, timeStr: string, offsetMin: number, durMin: number) {
-  const base = new Date(`${dateStr}T${timeStr}:00`)
-  const start = new Date(base.getTime() + offsetMin * 60000)
-  const end = new Date(start.getTime() + durMin * 60000)
-  return { start: start.toISOString(), end: end.toISOString() }
-}
 
 const fmtSlot = (iso: string) =>
   new Date(iso).toLocaleString('de-DE',

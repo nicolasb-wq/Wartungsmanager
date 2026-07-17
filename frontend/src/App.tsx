@@ -8,6 +8,7 @@ import Anmelden from './pages/Anmelden'
 import Dashboard from './pages/Dashboard'
 import Kunden from './pages/Kunden'
 import Aufgaben from './pages/Aufgaben'
+import Plan from './pages/Plan'
 import KundenDetail from './pages/KundenDetail'
 import Heute from './pages/Heute'
 import Protokoll from './pages/Protokoll'
@@ -19,6 +20,7 @@ const nav = [
   { to: '/heute', label: 'Heute' },
   { to: '/kunden', label: 'Kunden' },
   { to: '/aufgaben', label: 'Aufgaben' },
+  { to: '/plan', label: 'Plan' },
   { to: '/chancen', label: 'Chancen' },
   { to: '/einstellungen', label: 'Einstellungen' },
 ]
@@ -91,6 +93,7 @@ export default function App() {
           <Route path="/kunden" element={<Kunden />} />
           <Route path="/kunden/:id" element={<KundenDetail />} />
           <Route path="/aufgaben" element={<Aufgaben />} />
+          <Route path="/plan" element={<Plan />} />
           <Route path="/heute" element={<Heute />} />
           <Route path="/protokoll/:protocolId" element={<Protokoll />} />
           <Route path="/chancen" element={<Verkaufschancen />} />

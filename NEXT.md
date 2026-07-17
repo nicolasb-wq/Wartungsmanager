@@ -3,6 +3,22 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Technikerkalender-Tagesansicht + Umterminieren** (2026-07-17): Neue Seite
+  „Plan" (Route/Nav) zeigt pro Techniker die nach Uhrzeit sortierte Tagesagenda des
+  gewählten Tages (Vor/Zurück-Stepper + „Heute"), auf Basis der jetzt im DTO
+  sichtbaren `scheduledStart/End`. Jeder Termin lässt sich **per Klick umterminieren**
+  (Datum/Zeit/Dauer/Techniker, vorbelegt) — dieselbe Konfliktprüfung wie die
+  Batch-Terminierung: Migration 017 blockt Überlappungen hart, kein Override; die
+  Umterminierung einer schon terminierten Aufgabe ist ein Attribut-Update
+  (Scheduled→Scheduled), kein verbotener Selbstübergang. Die Zeit-Arithmetik
+  (`slotIso`) wanderte in `lib/plan.ts` und wird von „Aufgaben" + „Plan" GETEILT
+  (kein Duplikat). Rein Frontend (nutzt vorhandene Endpoints), daher Backend
+  unberührt. Bewiesen: **8** neue pure Unit-Tests (`lib/plan.ts`: localDay-Round-Trip,
+  shiftDay über Monats-/Jahresgrenzen, Agenda-Gruppierung/Sortierung, Ausschluss
+  von Fremd-Techniker/-Tag/storniert/slotlos, back-to-back-Slots) + Durchstich um
+  den Umterminieren-Fall erweitert (schon terminierte Aufgabe wandert auf freien
+  Slot). Ebenen: **197** Unit · **126** Integration · **8** SQL-Suiten · **65**
+  Vitest (+8) · **Durchstich 10** · beide Frontend-Builds grün.
 - ✅ **Terminierung mit Datum in der UI** (2026-07-17): Die im Backend fertige
   Batch-Terminierung (`BulkScheduler` + `POST /tasks/bulk-schedule`) hat jetzt ihre
   Oberfläche. In „Aufgaben" werden ausgewählte Wartungen einem Techniker als

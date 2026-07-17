@@ -274,6 +274,16 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
       { taskId: c.id, technicianId: tech.id, start: `${day}T10:00:00Z`, end: `${day}T11:00:00Z` },
     ])
     expect(frei[0].success).toBe(true)
+
+    // Umterminieren (Plan-Seite): eine bereits terminierte Aufgabe A auf einen
+    // neuen freien Slot schieben ⇒ Scheduled→Scheduled ist ein Attribut-Update,
+    // kein verbotener Selbstübergang; der Slot wandert mit.
+    const move = await tasks.bulkSchedule([
+      { taskId: a.id, technicianId: tech.id, start: `${day}T13:00:00Z`, end: `${day}T14:00:00Z` },
+    ])
+    expect(move[0].success).toBe(true)
+    const aMoved = (await tasks.list()).find((t) => t.id === a.id)!
+    expect(new Date(aMoved.scheduledStart!).toISOString()).toBe(new Date(`${day}T13:00:00Z`).toISOString())
   })
 
   it('D4 Org-Einstellungen: Testmodus-Default AN, Scharfschalten wirkt auch in /me', async () => {

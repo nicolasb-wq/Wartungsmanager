@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest'
+import type { MaintenanceTask } from '../../api/types'
+import {
+  durationMinutes, localDay, localTime, shiftDay, slotIso, termineFor, type Termin,
+} from '../plan'
+import type { TaskStatus } from '../ampel'
+
+// Slots über lokale Date-Konstruktion → toISOString: rundet in JEDER Zeitzone
+// stabil zurück (localDay/localTime lesen lokal, der Test bleibt TZ-unabhängig).
+const iso = (y: number, mo: number, d: number, h: number, mi: number) =>
+  new Date(y, mo - 1, d, h, mi).toISOString()
+
+const mk = (status: TaskStatus, tech: string | null,
+  start: string | null = null, end: string | null = null): MaintenanceTask => ({
+  id: crypto.randomUUID(), assetLabel: 'Anlage', customerName: 'K', postalCode: '20095',
+  city: 'HH', status, dueFrom: '2026-07-01', dueUntil: '2026-07-31',
+  technicianId: tech, scheduledStart: start, scheduledEnd: end,
+})
+
+describe('plan: localDay / shiftDay / localTime', () => {
+  it('localDay liest den lokalen Kalendertag (Round-Trip stabil)', () => {
+    expect(localDay(new Date(iso(2026, 7, 20, 9, 0)))).toBe('2026-07-20')
+  })
+  it('shiftDay überschreitet Monats-/Jahresgrenzen korrekt', () => {
+    expect(shiftDay('2026-07-20', 1)).toBe('2026-07-21')
+    expect(shiftDay('2026-07-01', -1)).toBe('2026-06-30')
+    expect(shiftDay('2026-12-31', 1)).toBe('2027-01-01')
+  })
+  it('localTime formatiert HH:MM lokal', () => {
+    expect(localTime(new Date(iso(2026, 7, 20, 8, 5)))).toBe('08:05')
+  })
+})
+
+describe('plan: termineFor (Tagesagenda eines Technikers)', () => {
+  const day = '2026-07-20'
+  it('gruppiert nach Techniker + Tag und sortiert nach Startzeit', () => {
+    const spaet = mk('scheduled', 't-meyer', iso(2026, 7, 20, 11, 0), iso(2026, 7, 20, 12, 0))
+    const frueh = mk('scheduled', 't-meyer', iso(2026, 7, 20, 8, 0), iso(2026, 7, 20, 9, 0))
+    const list = termineFor([spaet, frueh], 't-meyer', day)
+    expect(list.map((t) => t.task.id)).toEqual([frueh.id, spaet.id])   // früh vor spät
+  })
+  it('blendet anderen Techniker, anderen Tag, storniert und slotlose aus', () => {
+    const tasks = [
+      mk('scheduled', 't-yildiz', iso(2026, 7, 20, 8, 0), iso(2026, 7, 20, 9, 0)), // and. Techniker
+      mk('scheduled', 't-meyer', iso(2026, 7, 21, 8, 0), iso(2026, 7, 21, 9, 0)),  // and. Tag
+      mk('cancelled', 't-meyer', iso(2026, 7, 20, 8, 0), iso(2026, 7, 20, 9, 0)),  // storniert
+      mk('due', 't-meyer'),                                                        // kein Slot
+    ]
+    expect(termineFor(tasks, 't-meyer', day)).toHaveLength(0)
+  })
+  it('zeigt terminierte, bestätigte und laufende Buchungen (auch erledigte am Tag)', () => {
+    const tasks = [
+      mk('scheduled', 't-meyer', iso(2026, 7, 20, 8, 0), iso(2026, 7, 20, 9, 0)),
+      mk('confirmed', 't-meyer', iso(2026, 7, 20, 9, 0), iso(2026, 7, 20, 10, 0)),
+      mk('completed', 't-meyer', iso(2026, 7, 20, 10, 0), iso(2026, 7, 20, 11, 0)),
+    ]
+    expect(termineFor(tasks, 't-meyer', day)).toHaveLength(3)
+  })
+})
+
+describe('plan: slotIso / durationMinutes', () => {
+  it('legt lückenlose Anschluss-Slots (back-to-back, halboffen)', () => {
+    const a = slotIso('2026-07-20', '08:00', 0, 60)
+    const b = slotIso('2026-07-20', '08:00', 60, 60)
+    expect(a.end).toBe(b.start)                    // 09:00 == 09:00 → kein Overlap
+    expect(new Date(a.start).getTime()).toBeLessThan(new Date(a.end).getTime())
+  })
+  it('durationMinutes misst die Termindauer', () => {
+    const t: Termin = {
+      task: mk('scheduled', 't-meyer'),
+      start: new Date(iso(2026, 7, 20, 8, 0)), end: new Date(iso(2026, 7, 20, 9, 30)),
+    }
+    expect(durationMinutes(t)).toBe(90)
+  })
+})
