@@ -3,6 +3,20 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **CI-Pipeline vollständig** (2026-07-17): `.github/workflows/ci.yml` von der
+  veralteten Phase-A-Fassung auf den echten Ist-Stand gehoben — **5 Jobs**, jeder
+  spiegelt eine Testebene, die die Session lokal fährt: `backend` (restore +
+  **NuGet-Schwachstellen-Gate** `grep "has the following vulnerable"` ⇒ exit 1 +
+  Release-Build + dependency-freier Unit-Runner `dotnet run`), `integration-tests`
+  (postgres:16-Service, `dotnet test Wm.IntegrationTests` — Fixture provisioniert
+  DB selbst), `rls-sql-tests` (`bash db/tests/run_tests.sh`, alle 8 SQL-Suiten),
+  `frontend` (`npm ci` → `tsc -b` → Vitest → beide Build-Modi inkl.
+  `VITE_API_MODE=real`), `durchstich` (frische DB migrieren → Wm.Api auf :5210 →
+  echte Frontend-HTTP-Module gegen laufende API, browserlos). **Verifiziert:**
+  YAML syntaktisch gültig (`python3 -c "import yaml"` → 5 Jobs); Vuln-Gate beidseitig
+  bewiesen (PASS auf sauberer Solution `dotnet list --vulnerable` = keine, würde
+  FAILEN bei simulierter Schwachstelle). Läuft erst bei gehostetem Repo — bis dahin
+  bleibt die lokale 5-Ebenen-Verifikation die Instanz (Übergabe per Zip, kein GitHub).
 - ✅ **Revisionssicheres Aktivitätsprotokoll** (2026-07-14): Die audit_log-Tabelle
   (seit 001, ungenutzt) ist jetzt ein append-only Aktivitätsprotokoll. Migration
   018: semantische `action`-Codes + `summary` (deutsch) + Index; **append-only auf

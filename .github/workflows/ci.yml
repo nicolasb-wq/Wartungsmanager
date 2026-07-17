@@ -2,10 +2,8 @@ name: CI
 on: [push, pull_request]
 
 jobs:
-  # Backend: baut UND testet die volle Solution INKL. Wm.Api/Wm.Infrastructure.
-  # Diese beiden brauchen NuGet (Npgsql.EFCore etc.) — in der Sandbox 403-geblockt,
-  # in GitHub-CI verfügbar. Damit ist die CI das Sicherheitsnetz für Phase B:
-  # sobald der EF-Adapter existiert, verifiziert dieser Job, dass alles kompiliert.
+  # Backend: baut die volle Solution, fährt den dependency-freien Unit-Runner und
+  # scannt auf bekannte NuGet-Schwachstellen (fängt NU1903-artige Regressionen).
   backend:
     runs-on: ubuntu-latest
     steps:
@@ -13,18 +11,23 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      # Expliziter Restore zuerst — sonst schlägt der Build bei den EF-Projekten
-      # fehl, bevor die Pakete da sind. (.slnx = neues XML-Solutionformat.)
       - run: dotnet restore backend/Wartungsmanager.slnx
+      - name: NuGet-Schwachstellen-Scan (Gate)
+        run: |
+          OUT=$(dotnet list backend/Wartungsmanager.slnx package --vulnerable --include-transitive 2>&1)
+          echo "$OUT"
+          if echo "$OUT" | grep -qi "has the following vulnerable"; then
+            echo "::error::Verwundbare NuGet-Pakete gefunden — bitte pinnen/aktualisieren."
+            exit 1
+          fi
       - run: dotnet build backend/Wartungsmanager.slnx --no-restore -c Release
-      # Der dependency-freie Testrunner (Wm.Tests) läuft als ausführbares Projekt,
-      # nicht über 'dotnet test' (kein xUnit-Adapter bis Phase B3). Sobald B3 die
-      # Tests nach xUnit portiert, wird das hier 'dotnet test'.
-      - run: dotnet run --project backend/tests/Wm.Tests -c Release
+      # Wm.Tests ist ein ausführbarer Runner (kein xUnit-Adapter) → dotnet run.
+      - run: dotnet run --project backend/tests/Wm.Tests -c Release --no-build
 
-  # B3: Integrationstests gegen echtes PostgreSQL 16 — Enum-Roundtrip (ADR-0005),
-  # Schema-Abgleich (EF ⊆ Migrationen), RLS durch den EF-Stack. Die Fixture
-  # provisioniert die DB selbst (DROP+CREATE+Migrationen), braucht nur den Service.
+  # Integrationstests gegen echtes PostgreSQL 16. Die Fixture provisioniert die DB
+  # selbst (DROP+CREATE+alle Migrationen inkl. Rollen wm_app/wm_migrator), braucht
+  # nur den laufenden Service als Superuser. Der PDF-Render-Test skippt ohne
+  # Chromium automatisch (kein /opt/pw-browsers auf dem Runner).
   integration-tests:
     runs-on: ubuntu-latest
     services:
@@ -42,15 +45,15 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet restore backend/Wartungsmanager.slnx
-      - name: EF-Integrationstests (Enum-Roundtrip, Schema, RLS)
+      - name: EF-/HTTP-Integrationstests (RLS, Auth, Endpoints, Jobs, Audit)
         env:
           PGHOST: localhost
           PGUSER: postgres
           PGPASSWORD: ci
         run: dotnet test backend/tests/Wm.IntegrationTests -c Release --no-restore
 
-  # SQL/RLS: unverändert wirksam — spielt Migrationen 001–009 ein und fährt die
-  # Isolations-, Dedup-, Checklisten- und Freeze-Tests als wm_app.
+  # SQL/RLS-Suite (als wm_app): spielt ALLE Migrationen ein und fährt Isolations-,
+  # Dedup-, Checklisten-, Freeze-, Auth-, Overlap- und Audit-Append-only-Tests.
   rls-sql-tests:
     runs-on: ubuntu-latest
     services:
@@ -71,9 +74,9 @@ jobs:
           PGPASSWORD: ci
         run: bash db/tests/run_tests.sh
 
-  # Frontend: Typprüfung, Vitest (Mock), beide Build-Modi (Mock + Real).
-  # Der Real-Build-Schritt fängt HTTP-Schicht-Typfehler (A4), die 'npm test'
-  # gegen den Mock nicht sieht.
+  # Frontend: Typprüfung (tsc -b über die Projektreferenzen), Vitest (Mock) und
+  # beide Build-Modi. Der Real-Build fängt HTTP-Schicht-Typfehler, die der
+  # Mock-Vitest nicht sieht.
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -82,7 +85,57 @@ jobs:
         with:
           node-version: '22'
       - run: cd frontend && npm ci
-      - run: cd frontend && npx tsc --noEmit
+      - run: cd frontend && npx tsc -b
       - run: cd frontend && npm test
       - run: cd frontend && npm run build
       - run: cd frontend && VITE_API_MODE=real npm run build
+
+  # Durchstich: fährt die ECHTEN Frontend-HTTP-Module gegen eine LAUFENDE Wm.Api
+  # (echte DB, echtes Auth) und findet Drift zwischen Frontend-Erwartung und
+  # Backend-Realität — den weder tsc noch der Mock-Vitest sieht. Browserlos.
+  durchstich:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Frische DB migrieren
+        run: |
+          set -e
+          psql -h localhost -U postgres -c "DROP DATABASE IF EXISTS wartungsmanager WITH (FORCE)"
+          psql -h localhost -U postgres -c "CREATE DATABASE wartungsmanager"
+          for f in db/migrations/*.sql; do
+            psql -h localhost -U postgres -d wartungsmanager -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: API starten und Durchstich fahren
+        run: |
+          set -e
+          dotnet build backend/src/Wm.Api -c Release
+          ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS="http://127.0.0.1:5210" \
+            Jobs__Enabled=false \
+            dotnet run --project backend/src/Wm.Api -c Release --no-build --no-launch-profile \
+            > /tmp/api.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:5210/health >/dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:5210/health || { echo "API nicht hochgekommen"; tail -50 /tmp/api.log; exit 1; }
+          cd frontend && npm ci
+          WM_API_URL=http://127.0.0.1:5210 VITE_API_BASE=http://127.0.0.1:5210/api npx vitest run durchstich
