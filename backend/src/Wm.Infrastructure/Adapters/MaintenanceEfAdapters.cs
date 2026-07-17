@@ -95,11 +95,21 @@ public sealed class MaintenanceTaskEfRepository(WmDbContext ctx, ITenantContext 
 
 /// <summary>
 /// B4: EF-Adapter für IBulkSchedulingPort (AP 5.2). PersistScheduled schreibt
-/// ALLE erfolgreichen Terminierungen in EINER Transaktion — verschwindet eine
-/// Aufgabe zwischendurch (0 Zeilen betroffen), rollt alles zurück.
+/// jede Terminierung in EIGENER Transaktion; vom DB-Konfliktnetz (Migration 017)
+/// abgewiesene Buchungen werden als abgelehnte TaskIds gemeldet statt den Batch
+/// zu kippen. Verschwindet eine Aufgabe (0 Zeilen), ist das weiterhin ein Fehler.
 /// </summary>
 public sealed class BulkSchedulingEfAdapter(WmDbContext ctx) : IBulkSchedulingPort
 {
+    /// <summary>Techniker-Überlappung aus Migration 017 (EXCLUDE ex_task_technician_no_overlap).</summary>
+    private static bool IsTechnicianOverlap(Exception ex)
+    {
+        var pg = ex as Npgsql.PostgresException
+                 ?? (ex as DbUpdateException)?.InnerException as Npgsql.PostgresException;
+        return pg is { SqlState: "23P01" }   // exclusion_violation
+            && pg.ConstraintName == "ex_task_technician_no_overlap";
+    }
+
     /// <summary>Stati, die einen Techniker-Zeitslot belegen (aktive Buchungen).</summary>
     private static readonly TaskStatus[] BookedStatuses =
         [TaskStatus.Scheduled, TaskStatus.Confirmed, TaskStatus.InProgress];
@@ -123,21 +133,42 @@ public sealed class BulkSchedulingEfAdapter(WmDbContext ctx) : IBulkSchedulingPo
                     t.Id, t.AssignedUserId!.Value, t.ScheduledStart!.Value, t.ScheduledEnd!.Value))
                 .ToListAsync(ct), ct);
 
-    public Task PersistScheduledAsync(
+    public async Task<IReadOnlyList<Guid>> PersistScheduledAsync(
         IReadOnlyList<BulkScheduler.Request> scheduled, CancellationToken ct = default)
-        => ctx.InTxAsync(async () =>
+    {
+        var rejected = new List<Guid>();
+        foreach (var r in scheduled)
         {
-            foreach (var r in scheduled)
+            try
             {
-                var updated = await ctx.MaintenanceTasks
-                    .Where(t => t.Id == r.TaskId)
-                    .ExecuteUpdateAsync(s => s
-                        .SetProperty(t => t.Status, TaskStatus.Scheduled)
-                        .SetProperty(t => t.AssignedUserId, r.TechnicianId)
-                        .SetProperty(t => t.ScheduledStart, r.Start)
-                        .SetProperty(t => t.ScheduledEnd, r.End), ct);
-                if (updated == 0)
-                    throw new TaskNotFoundException(r.TaskId);   // ⇒ Rollback der GESAMTEN Transaktion
+                // Eigene Transaktion je Aufgabe: das DB-Konfliktnetz (EXCLUDE) prüft
+                // beim Schreiben gegen ALLE parallel bereits gebuchten Slots — ohne
+                // die übrigen Positionen des Batches mitzureißen.
+                await ctx.InTxAsync(async () =>
+                {
+                    var updated = await ctx.MaintenanceTasks
+                        .Where(t => t.Id == r.TaskId)
+                        .ExecuteUpdateAsync(s => s
+                            .SetProperty(t => t.Status, TaskStatus.Scheduled)
+                            .SetProperty(t => t.AssignedUserId, r.TechnicianId)
+                            .SetProperty(t => t.ScheduledStart, r.Start)
+                            .SetProperty(t => t.ScheduledEnd, r.End), ct);
+                    if (updated == 0)
+                        throw new TaskNotFoundException(r.TaskId);
+                }, ct);
             }
-        }, ct);
+            catch (Exception ex) when (IsTechnicianOverlap(ex))
+            {
+                rejected.Add(r.TaskId);   // gleichzeitige/kollidierende Buchung — DB-Netz hat gegriffen
+            }
+            catch (TaskNotFoundException)
+            {
+                // Aufgabe zwischen Prüfung und Schreiben verschwunden (z. B. paralleler
+                // Plan-Recalc, der offene due-Aufgaben löscht) — als Fehlversuch melden,
+                // nicht den ganzen Batch kippen.
+                rejected.Add(r.TaskId);
+            }
+        }
+        return rejected;
+    }
 }

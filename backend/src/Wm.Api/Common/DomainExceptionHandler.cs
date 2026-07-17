@@ -59,6 +59,13 @@ public sealed class DomainExceptionHandler(
             _ when pg is { SqlState: PostgresErrorCodes.UniqueViolation }
                 => (StatusCodes.Status409Conflict,
                     "Der Datensatz verletzt eine Eindeutigkeitsregel.", "Konflikt"),
+            _ when pg is { SqlState: PostgresErrorCodes.ExclusionViolation }
+                // Techniker-Überlappung (Migration 017). Der Scheduling-Adapter fängt
+                // das normalerweise per-Position ab; hier als Sicherheitsnetz für
+                // jeden anderen Pfad, der eine Doppelbuchung versuchen würde.
+                => (StatusCodes.Status409Conflict,
+                    "Terminkonflikt: Der Techniker ist in diesem Zeitfenster bereits verplant.",
+                    "Terminkonflikt"),
             _ => (StatusCodes.Status500InternalServerError, null, "Interner Fehler"),
         };
     }

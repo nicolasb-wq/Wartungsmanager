@@ -21,12 +21,16 @@ file sealed class FakeBulkPort : IBulkSchedulingPort
         => Task.FromResult<IReadOnlyList<ScheduleConflicts.Slot>>(
             Slots.Where(s => technicianIds.Contains(s.TechnicianId)).ToList());
 
-    public Task PersistScheduledAsync(
+    /// <summary>TaskIds, die der Fake als DB-abgelehnt simulieren soll (Race/Overlap).</summary>
+    public HashSet<Guid> RejectOnPersist = [];
+
+    public Task<IReadOnlyList<Guid>> PersistScheduledAsync(
         IReadOnlyList<BulkScheduler.Request> scheduled, CancellationToken ct = default)
     {
         PersistCallCount++;
-        Persisted.AddRange(scheduled);
-        return Task.CompletedTask;
+        var rejected = scheduled.Where(r => RejectOnPersist.Contains(r.TaskId)).Select(r => r.TaskId).ToList();
+        Persisted.AddRange(scheduled.Where(r => !RejectOnPersist.Contains(r.TaskId)));
+        return Task.FromResult<IReadOnlyList<Guid>>(rejected);
     }
 }
 
@@ -95,6 +99,21 @@ public static class BulkSchedulingServiceTests
                 .ScheduleAsync([Req(a, 9, 11)], overrideConflicts: true).GetAwaiter().GetResult();
             Assert.Equal(1, forced.SucceededCount);
             Assert.Single(forcedPort.Persisted);
+        }),
+
+        ("DB-Konfliktnetz lehnt eine Buchung ab ⇒ Position wird im Report nachträglich Fehler", () =>
+        {
+            // Apply hält die Position optimistisch für erfolgreich; die DB (Migration 017)
+            // lehnt sie wegen gleichzeitiger Buchung ab ⇒ Service dreht sie auf Fehler.
+            var a = Guid.NewGuid();
+            var port = new FakeBulkPort { Statuses = { [a] = TaskStatus.Due }, RejectOnPersist = { a } };
+            var report = new BulkSchedulingService(port)
+                .ScheduleAsync([Req(a, 8, 9)]).GetAwaiter().GetResult();
+            Assert.Equal(0, report.SucceededCount);
+            Assert.Equal(1, report.FailedCount);
+            Assert.True(report.Items.Any(i => i.TaskId == a && !i.Success
+                && i.Error!.Contains("Terminkonflikt")));
+            Assert.Empty(port.Persisted);   // die abgelehnte Buchung ist NICHT gespeichert
         }),
 
         ("Nur die Slots der angefragten Techniker werden geladen (kein Fremd-Techniker-Konflikt)", () =>

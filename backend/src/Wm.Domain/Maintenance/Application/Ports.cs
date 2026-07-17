@@ -62,10 +62,12 @@ public interface IBulkSchedulingPort
         IReadOnlyList<Guid> technicianIds, CancellationToken ct = default);
 
     /// <summary>
-    /// Schreibt Terminierung + Statuswechsel (→ scheduled) der erfolgreichen
-    /// Aufgaben in EINER Transaktion. Der DB-Unique-Index/Konfliktschutz bleibt
-    /// letzte Instanz — bei Verletzung MUSS die Transaktion zurückrollen.
+    /// Schreibt Terminierung + Statuswechsel (→ scheduled) der Aufgaben — jede in
+    /// EIGENER Transaktion, damit eine vom DB-Konfliktnetz (Migration 017:
+    /// EXCLUDE gegen Techniker-Überlappung) abgewiesene Buchung die anderen nicht
+    /// mitreißt (Teilfehler-Prinzip). Liefert die TaskIds, die die DB wegen einer
+    /// gleichzeitigen/kollidierenden Buchung ABGELEHNT hat (leer = alles geschrieben).
     /// </summary>
-    Task PersistScheduledAsync(
+    Task<IReadOnlyList<Guid>> PersistScheduledAsync(
         IReadOnlyList<BulkScheduler.Request> scheduled, CancellationToken ct = default);
 }

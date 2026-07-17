@@ -122,7 +122,7 @@ public sealed class MaintenanceAdapterTests(PostgresFixture fx)
     }
 
     [Fact]
-    public async Task PersistScheduled_ist_alles_oder_nichts()
+    public async Task PersistScheduled_meldet_fehlende_Aufgabe_ohne_die_gueltige_zu_kippen()
     {
         var g = await TestData.SeedOrgGraph(fx);
         var tenant = new TenantContext { OrganizationId = g.OrgId };
@@ -135,19 +135,18 @@ public sealed class MaintenanceAdapterTests(PostgresFixture fx)
         var okId = await GetSingleTaskId(fx, g.PlanId, new DateOnly(2027, 10, 1));
 
         var start = new DateTimeOffset(2027, 10, 5, 8, 0, 0, TimeSpan.Zero);
+        var missingId = Guid.NewGuid();   // existiert nicht (z. B. paralleler Plan-Recalc)
         var requests = new[]
         {
             new BulkScheduler.Request(okId, techId, start, start.AddHours(2)),
-            new BulkScheduler.Request(Guid.NewGuid(), techId, start.AddHours(3), start.AddHours(4)),  // existiert nicht
+            new BulkScheduler.Request(missingId, techId, start.AddHours(3), start.AddHours(4)),
         };
 
-        await Assert.ThrowsAsync<TaskNotFoundException>(() => bulk.PersistScheduledAsync(requests));
-
-        // Rollback-Beweis: auch die GÜLTIGE Aufgabe blieb unterminiert.
-        Assert.Equal(TaskStatus.Due, (await taskRepo.GetStatusAsync(okId))!.Status);
-
-        // Erfolgsfall danach:
-        await bulk.PersistScheduledAsync([requests[0]]);
+        // Per-Aufgabe-Transaktion (Migration 017 verlangt sie fürs Overlap-Netz):
+        // die fehlende Aufgabe wird GEMELDET, die gültige trotzdem terminiert —
+        // Teilfehler brechen den Batch nicht ab.
+        var rejected = await bulk.PersistScheduledAsync(requests);
+        Assert.Equal(missingId, Assert.Single(rejected));
         Assert.Equal(TaskStatus.Scheduled, (await taskRepo.GetStatusAsync(okId))!.Status);
 
         var slots = await bulk.GetSlotsForTechniciansAsync([techId]);

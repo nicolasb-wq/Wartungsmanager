@@ -26,13 +26,26 @@ public sealed class BulkSchedulingService(IBulkSchedulingPort port)
 
         var report = BulkScheduler.Apply(requests, statusByTask, existingSlots, overrideConflicts);
 
-        // Nur Erfolge persistieren — in einer Transaktion (Port garantiert Atomarität).
+        // Nur Erfolge persistieren. Das DB-Konfliktnetz (Migration 017) ist die
+        // letzte Instanz: hat zwischen Lesen und Schreiben ein paralleler Vorgang
+        // denselben Techniker-Slot belegt, lehnt die DB die Buchung ab und meldet
+        // die betroffene TaskId zurück — diese Position wird dann NACHträglich im
+        // Report auf Fehler gedreht (Teilfehler brechen den Batch nicht ab).
         var toPersist = requests
             .Where(r => report.Items.First(i => i.TaskId == r.TaskId).Success)
             .ToList();
-        if (toPersist.Count > 0)
-            await port.PersistScheduledAsync(toPersist, ct);
+        if (toPersist.Count == 0) return report;
 
-        return report;
+        var rejected = await port.PersistScheduledAsync(toPersist, ct);
+        if (rejected.Count == 0) return report;
+
+        var rejectedSet = rejected.ToHashSet();
+        var amended = report.Items
+            .Select(i => rejectedSet.Contains(i.TaskId)
+                ? i with { Success = false,
+                    Error = "Terminierung fehlgeschlagen (Terminkonflikt beim Techniker oder Aufgabe nicht mehr verfügbar)." }
+                : i)
+            .ToList();
+        return new BulkScheduler.Report(amended);
     }
 }

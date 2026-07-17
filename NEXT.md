@@ -12,11 +12,21 @@
   FK-Indizes (Postgres legt für FKs keine an → Seq-Scans + langsame FK-Prüfungen).
   **(Robustheit)** `/health/ready` prüft die DB-Verbindung (Liveness `/health`
   bleibt reine Prozess-Probe). **(UX)** „Heute" defaultet auf den eingeloggten
-  Nutzer statt einer fest verdrahteten Mock-Techniker-ID. Befund ohne Fix
-  (dokumentiert): BulkScheduler hat ein TOCTOU-Fenster (Doppelbuchung bei echt
-  paralleler Terminierung) — bewusst advisory, echte Absicherung = DB-Exclusion-
-  Constraint, eigener Slice. Ebenen nach Review: **196** Unit · **120** Integration
-  (+2) · **6** SQL · **51** Vitest · Smoke-Test grün.
+  Nutzer statt einer fest verdrahteten Mock-Techniker-ID. Ebenen nach Review:
+  **196** Unit · **120** Integration (+2) · **6** SQL · **51** Vitest · Smoke-Test grün.
+- ✅ **BulkScheduler-Doppelbuchung behoben** (Folge-Slice zum Review, 2026-07-14):
+  Das im Review gefundene TOCTOU-Fenster ist geschlossen. Migration 017 —
+  GiST-Ausschluss-Constraint (`btree_gist`) verbietet überlappende
+  Techniker-Zeitfenster PHYSISCH (halboffen `[start,ende)`, identisch zur
+  App-Logik; storniert/anderer Techniker/Anschlusstermine bleiben erlaubt) — egal
+  über wie viele parallele Transaktionen der Schreibversuch kommt. Der Adapter
+  schreibt jede Buchung in EIGENER Transaktion und meldet vom DB-Netz abgelehnte
+  Positionen als Teilfehler zurück (Semantik von „alles-oder-nichts" auf
+  per-Aufgabe umgestellt — Teilfehler-Prinzip). Bewiesen auf 3 Ebenen: Unit
+  (Service dreht abgelehnte Position auf Fehler), Integration (Adapter lehnt
+  Overlap ab, terminiert die gültige trotzdem), SQL-Suite
+  (`schedule_overlap_test.sql` S1–S5 als wm_app). Ebenen: **197** Unit · **122**
+  Integration · **7** SQL-Suiten · **51** Vitest.
 - ✅ **D4-Software fertig** (2026-07-14): Testmodus steuerbar (Banner + Org-Versand-
   Einstellungen, admin-only), Go-Live-Smoke-Test (`deploy/smoke-test.mjs`, lokal
   grün inkl. PDF) + Pilot-Runbook (`deploy/PILOT.md`). Live-Betrieb = Nutzeraktion.
