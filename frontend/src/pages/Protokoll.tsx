@@ -96,6 +96,11 @@ function PruefpunktKarte(props: {
   const [messEingabe, setMessEingabe] = useState(
     item.measuredValue?.replace('.', ',') ?? '')
   const messUngueltig = messEingabe !== '' && parseMeasurementInput(messEingabe) === null
+  // Ein Messpunkt darf NICHT als „OK" abgehakt werden, ohne dass ein gültiger
+  // Messwert erfasst ist (sonst „grüner Haken" ohne Beleg). „Mangel"/„n. a."
+  // bleiben ohne Wert erlaubt (Problem notiert bzw. nicht gemessen).
+  const okGesperrt = item.itemType === 'measurement'
+    && parseMeasurementInput(messEingabe) === null
 
   // Große Touch-Ziele (AP 7.2 Schritt 3) — min. 44px Höhe
   const btn = (aktiv: boolean, farbe: string) =>
@@ -138,7 +143,8 @@ function PruefpunktKarte(props: {
             </div>
           )}
           <div className="mt-2 flex gap-2">
-            <button disabled={props.busy} onClick={() => props.onResult('ok')}
+            <button disabled={props.busy || okGesperrt} onClick={() => props.onResult('ok')}
+              title={okGesperrt ? 'Erst einen gültigen Messwert eintragen' : undefined}
               className={btn(item.result === 'ok', 'bg-(--color-ok)')}>✓ OK</button>
             <button disabled={props.busy} onClick={() => props.onResult('defect')}
               className={btn(item.result === 'defect', 'bg-(--color-overdue)')}>! Mangel</button>
