@@ -189,6 +189,35 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Mangelfoto_wird_persistiert_im_DTO_zurueckgegeben_und_materialisiert()
+    {
+        var (client, taskId) = await SeedGasthermeTask();
+        var pid = Guid.NewGuid();
+        var start = await (await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol",
+            new { clientProtocolId = pid })).Content.ReadFromJsonAsync<JsonElement>();
+        var itemId = start.GetProperty("items")[0].GetProperty("id").GetGuid();
+        const string photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
+
+        await client.PatchAsync($"/api/protocols/{pid}/items/{itemId}", JsonContent.Create(new
+        {
+            result = "defect",
+            defect = new { description = "Dichtung porös", severity = "medium",
+                repairRecommended = true, photoDataUrl = photo },
+        }));
+
+        // (K1-Fix) Das Foto reist im DefectDto zurück — vorher war es hart null.
+        var reload = await client.GetFromJsonAsync<JsonElement>($"/api/protocols/{pid}");
+        var defect = reload.GetProperty("items")[0].GetProperty("defect");
+        Assert.Equal(photo, defect.GetProperty("photoDataUrl").GetString());
+
+        // Nach Abschluss ist das Foto am materialisierten defect-Datensatz (den das PDF liest).
+        await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
+            new { signerName = "Herr Petersen", customerAbsent = false, completedOn = Today });
+        Assert.Equal(photo, await Fx.RawScalar(
+            "SELECT photo_data_url FROM defect WHERE protocol_id = @p", ("p", pid)));
+    }
+
+    [Fact]
     public async Task Complete_mit_Zukunfts_oder_fehlendem_Abschlussdatum_ist_422()
     {
         var (client, taskId) = await SeedGasthermeTask();

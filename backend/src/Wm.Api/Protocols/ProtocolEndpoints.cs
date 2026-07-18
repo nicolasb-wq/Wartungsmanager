@@ -137,7 +137,13 @@ public static class ProtocolEndpoints
                 && EnumWire.TryParse<DefectSeverity>(sevE.GetString(), out var s)) sev = s;
             var repair = dE.TryGetProperty("repairRecommended", out var rr)
                          && rr.ValueKind is JsonValueKind.True or JsonValueKind.False && rr.GetBoolean();
-            defect = new DefectDraft(desc!.Trim(), sev, repair);
+            var photo = dE.TryGetProperty("photoDataUrl", out var pE) && pE.ValueKind == JsonValueKind.String
+                ? pE.GetString() : null;
+            // Foto ist eine komprimierte Data-URL; Rohlänge begrenzen (DB-Bloat/DoS),
+            // analog zur Unterschrift. ~4 Mio Zeichen ≈ 3 MB decodiert.
+            if (photo is { Length: > 4_000_000 })
+            { problem = Validator.Single("photoDataUrl", "Das Foto ist zu groß."); return false; }
+            defect = new DefectDraft(desc!.Trim(), sev, repair, photo);
         }
 
         patch = new ItemPatch(hasResult, result, hasMv, mv, hasNote, note, hasDefect, defect);

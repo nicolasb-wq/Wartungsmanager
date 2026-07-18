@@ -70,7 +70,8 @@ public sealed class ProtocolPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
                 CompletedOn: DateOnly.FromDateTime((head.CompletedAt ?? DateTimeOffset.UtcNow).UtcDateTime),
                 Items: items.Select(i => i.ToContent()).ToList(),
                 Defects: defects.Select(d => new ProtocolHtmlDocument.DefectView(
-                    d.Description, d.Severity, d.RepairRecommended, [])).ToList(),
+                    d.Description, d.Severity, d.RepairRecommended,
+                    ParseDataUri(d.PhotoDataUrl) is { } img ? [img] : [])).ToList(),
                 Signature: head.CustomerAbsent ? null : ParseDataUri(head.SignatureDataUrl),
                 SignerName: head.SignerName,
                 CustomerAbsent: head.CustomerAbsent,

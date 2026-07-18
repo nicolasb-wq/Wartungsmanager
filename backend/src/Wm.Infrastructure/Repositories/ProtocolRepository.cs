@@ -13,7 +13,8 @@ public sealed record ItemPatch(
     bool HasNote, string? Note,
     bool HasDefect, DefectDraft? Defect);
 
-public sealed record DefectDraft(string Description, DefectSeverity Severity, bool RepairRecommended);
+public sealed record DefectDraft(string Description, DefectSeverity Severity,
+    bool RepairRecommended, string? PhotoDataUrl);
 
 /// <summary>
 /// B6 §6 — Protokoll-Datenzugriffe: Start (idempotent per Client-UUID,
@@ -109,6 +110,7 @@ public sealed class ProtocolRepository(WmDbContext ctx)
                 item.DefectDescription = patch.Defect?.Description;
                 item.DefectSeverity = patch.Defect?.Severity;
                 item.DefectRepairRecommended = patch.Defect?.RepairRecommended ?? false;
+                item.DefectPhotoDataUrl = patch.Defect?.PhotoDataUrl;   // Foto mit-patchen/löschen
             }
             // Freeze-Trigger (008/009) wirft bei abgeschlossenem Protokoll P0001
             // ⇒ DbUpdateException ⇒ Handler ⇒ 409 (Parität zum Mock „eingefroren").

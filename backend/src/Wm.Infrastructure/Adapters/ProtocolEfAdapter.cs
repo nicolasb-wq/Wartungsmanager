@@ -79,14 +79,16 @@ public sealed class ProtocolEfAdapter(WmDbContext ctx) : IProtocolPort
             // der SaveChanges-Interceptor.
             var drafts = await ctx.ProtocolItems.AsNoTracking()
                 .Where(i => i.ProtocolId == protocolId && i.DefectDescription != null)
-                .Select(i => new { i.Id, i.DefectDescription, i.DefectSeverity, i.DefectRepairRecommended })
+                .Select(i => new { i.Id, i.DefectDescription, i.DefectSeverity,
+                    i.DefectRepairRecommended, i.DefectPhotoDataUrl })
                 .ToListAsync(ct);
             foreach (var d in drafts)
                 ctx.Defects.Add(new Defect
                 {
                     Id = Guid.NewGuid(), ProtocolId = protocolId, ProtocolItemId = d.Id,
                     Description = d.DefectDescription!, Severity = d.DefectSeverity ?? DefectSeverity.Medium,
-                    RepairRecommended = d.DefectRepairRecommended, Status = DefectStatus.Open,
+                    RepairRecommended = d.DefectRepairRecommended, PhotoDataUrl = d.DefectPhotoDataUrl,
+                    Status = DefectStatus.Open,
                 });
             if (drafts.Count > 0)
                 await ctx.SaveChangesAsync(ct);

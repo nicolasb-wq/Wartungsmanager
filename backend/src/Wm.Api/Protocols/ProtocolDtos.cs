@@ -3,8 +3,8 @@ using Wm.Domain.Maintenance;
 
 namespace Wm.Api.Protocols;
 
-/// <summary>Eingebetteter Mangel am Prüfpunkt (Vertrag §6). photoDataUrl bleibt
-/// vorerst null (Foto-Upload ist separate Arbeit, nicht in der DB).</summary>
+/// <summary>Eingebetteter Mangel am Prüfpunkt (Vertrag §6) inkl. optionalem
+/// Mangel-Foto (Data-URL, Migration 021).</summary>
 public sealed record DefectDto(
     string Description, DefectSeverity Severity, bool RepairRecommended, string? PhotoDataUrl);
 
@@ -19,7 +19,7 @@ public sealed record ProtocolItemDto(
         i.DefectDescription is null
             ? null
             : new DefectDto(i.DefectDescription, i.DefectSeverity ?? DefectSeverity.Medium,
-                i.DefectRepairRecommended, null));
+                i.DefectRepairRecommended, i.DefectPhotoDataUrl));
 }
 
 public sealed record ProtocolDto(
