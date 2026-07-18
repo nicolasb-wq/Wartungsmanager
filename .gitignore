@@ -3,7 +3,10 @@ obj/
 node_modules/
 dist/
 .env
-deploy/rclone/          # rclone.conf mit Off-Site-Credentials — NIE committen
 *.user
 .vs/
 .idea/
+# rclone.conf mit Off-Site-Credentials — NIE committen
+deploy/rclone/
+# dev-up.sh: lokale Logs + PID-Dateien (API/Frontend)
+.dev/

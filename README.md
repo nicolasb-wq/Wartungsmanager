@@ -11,12 +11,25 @@
 ## Schnellstart (Dev)
 
 ```bash
-docker compose up -d        # PostgreSQL + Mailpit
-cd backend && dotnet run --project src/Wm.Api
-cd frontend && npm install && npm run dev
+./dev-up.sh        # PostgreSQL (+Mailpit) + Migrationen + API (:5000) + Frontend (:5173)
 ```
 
-Browser: http://localhost:5173 → zeigt API-Health-Status.
+Ein Befehl bringt die ganze Umgebung hoch: er nutzt eine laufende PostgreSQL-
+Instanz oder startet sie via `docker compose`, wendet die Migrationen an (getrackt,
+derselbe Pfad wie in Produktion — `deploy/migrate.sh`) und startet API + Frontend
+im Hintergrund (Logs unter `.dev/`). Stoppen: `./dev-down.sh`.
+Frisch aufsetzen (DB neu): `./dev-up.sh --recreate-db`. Nur Infrastruktur:
+`./dev-up.sh --infra-only`. Details siehe `docs/decisions/ADR-0013`.
+
+Browser: http://localhost:5173 (Frontend, real-Modus) · http://localhost:8025
+(Mailpit — abgefangene E-Mails) · http://localhost:5000/health (API).
+
+Manuell (falls gewünscht) geht weiterhin:
+
+```bash
+cd backend && ASPNETCORE_URLS=http://localhost:5000 dotnet run --project src/Wm.Api
+cd frontend && npm install && VITE_API_MODE=real npm run dev
+```
 
 ## Projektnavigation
 
