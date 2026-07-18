@@ -3,6 +3,21 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Cross-Audit Runde 2 — Selbst-Review + Härtung** (2026-07-18): Unabhängiger
+  Regressions-Agent auf den eigenen Audit-Diff → **4 Regressionen behoben**:
+  Heute-Filter versteckte auch VERGANGENE (verpasste) Termine → `<= HEUTE`;
+  `HEUTE`/`TODAY`/Plan-`HEUTE` als Modul-Konstanten veralteten über Mitternacht →
+  in den Render verschoben (Dashboard-Muster); `completedOn` blieb UTC → lokaler
+  Tag; Aufgaben-Badge/Panel/Select-all auf `ausgewaehlt.length` vereinheitlicht.
+  Zusätzlich das **Fehleranzeige-Muster über ALLE mutierenden Seiten** vereinheit-
+  licht (Protokoll-Autosave im Feld, Aufgaben, Verkaufschancen, Plan, KundenDetail)
+  — still scheiternde Mutationen (Funkloch/409/500) sind jetzt sichtbar (`role=
+  alert`), statt Datenverlust ohne Rückmeldung. Doku-/Kommentar-Hygiene
+  (README hangfire 016→019, veraltete Kommentare). Ein weiterer frischer Prüf-
+  durchlauf fand nichts Neues (PdfEndpoint autorisiert + RLS-gebunden, keine
+  Modul-`Date`-Fallen mehr, kein setState-im-Render). Ebenen unverändert grün:
+  **197** Unit · **128** Integration · **8** SQL · **72** Vitest · Durchstich **10**
+  · Smoke (PDF 53 KB) · beide Builds. Backend seit Wave 4 unverändert.
 - ✅ **Projektweiter Cross-Audit + Abarbeitung** (2026-07-18): 6 parallele Prüf-
   Agenten (Frontend↔Backend-Contract, DB/EF/Migrationen, TODOs/Doku, Deploy/Ops,
   Backend-Sicherheit, Frontend-Konsistenz) → konsolidierte, priorisierte Liste,
