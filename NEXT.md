@@ -3,6 +3,27 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Projektweiter Cross-Audit + Abarbeitung** (2026-07-18): 6 parallele Prüf-
+  Agenten (Frontend↔Backend-Contract, DB/EF/Migrationen, TODOs/Doku, Deploy/Ops,
+  Backend-Sicherheit, Frontend-Konsistenz) → konsolidierte, priorisierte Liste,
+  in 4 Waves abgearbeitet, jeder Fix verifiziert. **Kernbefunde behoben:**
+  **(kritisch)** Caddy proxte `/feed/*` nicht (ICS-Abo in Prod kaputt); Backend
+  verwarf `photoDataUrl` still (Datenverlust) → Foto-Persistenz komplett nachgerüstet
+  (Migration 021, Entwurf→Materialisierung→PDF); kein Query-Cache-Reset bei Login/
+  Logout (Cross-Tenant-Bleed). **(mittel)** Doppel-Complete→500 statt 409;
+  Status-Wechsel-TOCTOU; `completedOn` unvalidiert; EXCLUDE-Constraint(017) vs.
+  App-BookedStatuses (Migration 020); `Mail__FromAddress`→`FromEmail` + `UseTls`
+  (Klartext-SMTP); PILOT-ENV-Namen; KundenDetail-Felder nicht leerbar; „Heute"
+  ignorierte das Datum; UTC-vs-Lokalzeit; 422-Feldfehler unsichtbar;
+  checklist_item_template DeleteBehavior; doppelte Migrationsnummer 016→019 +
+  Guard. **(bewusst belassen, dokumentiert):** Mock-Toleranz gegenüber Backend
+  (reine Demo-Fidelität, realer Pfad durchstich-verifiziert); Rollen-Policy für
+  Aufgaben-/Protokoll-Mutationen (by design, kleiner Betrieb); AuditLog-Nullability
+  (org-scoped Realität, DB-Spielraum als Reserve); ForwardedHeaders trust-all (nur
+  hinter Caddy sicher — Warnung ergänzt). **Sicherheit gegengeprüft: keine
+  Cross-Tenant-Lecks, keine SQL-Injection.** Alle Ebenen grün: **197** Unit · **128**
+  Integration (+2) · **8** SQL-Suiten · **72** Vitest · Durchstich **10** ·
+  Smoke-Test grün (PDF 53 KB) · beide Frontend-Builds · Build 0 Warnungen.
 - ✅ **D4 Off-Site-Backup-Spiegel + Backup-Bugfix** (2026-07-18): Der bisher nur als
   Kommentar angedeutete Off-Site-Spiegel ist jetzt ein echtes, geprüftes Skript:
   `deploy/offsite-sync.sh` (POSIX-sh, läuft auch im rclone-Container) spiegelt die
