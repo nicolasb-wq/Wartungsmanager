@@ -6,9 +6,11 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { protocolsApi, tasksApi } from '../api'
 import { useAuth } from '../auth/AuthContext'
+import { localDay } from '../lib/plan'
 import type { MaintenanceTask } from '../api/types'
 
 const AKTIV = ['scheduled', 'confirmed', 'in_progress'] as const
+const HEUTE = localDay(new Date())
 
 export default function Heute() {
   const navigate = useNavigate()
@@ -27,8 +29,15 @@ export default function Heute() {
     setWer(techniker.some((t) => t.id === me?.id) ? me!.id : techniker[0].id)
   }, [techniker, me, wer])
 
-  const meine = (tasks ?? []).filter(
-    (t) => t.technicianId === wer && (AKTIV as readonly string[]).includes(t.status))
+  // „Heute" = die heutige Arbeit des Technikers: für heute terminierte Slots,
+  // laufende Wartungen (immer sichtbar) sowie zugewiesene, aber noch undatierte
+  // Aufgaben. Künftig terminierte Termine erscheinen NICHT mehr (Befund: sie
+  // hingen dauerhaft unter „Heute"). Nach Startzeit sortiert (undatiert zuletzt).
+  const meine = (tasks ?? [])
+    .filter((t) => t.technicianId === wer && (AKTIV as readonly string[]).includes(t.status)
+      && (t.status === 'in_progress' || t.scheduledStart == null
+          || localDay(new Date(t.scheduledStart)) === HEUTE))
+    .sort((a, b) => (a.scheduledStart ?? '9999').localeCompare(b.scheduledStart ?? '9999'))
 
   async function starten(task: MaintenanceTask) {
     setStarting(task.id)
@@ -48,7 +57,7 @@ export default function Heute() {
     <section className="mx-auto max-w-xl">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">Heute</h1>
-        <select value={wer} onChange={(e) => setWer(e.target.value)}
+        <select value={wer} onChange={(e) => setWer(e.target.value)} aria-label="Techniker"
           className="rounded border border-(--color-line) bg-(--color-surface-raised) px-2 py-1.5 text-sm">
           {techniker?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>

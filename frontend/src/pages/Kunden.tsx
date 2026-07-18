@@ -1,7 +1,7 @@
 // AP 3.1 Schritt 4: Kundenliste (Suche, Pagination) + Anlege-/Bearbeiten-Formular.
 // Bewusst MVP-schlicht (Plan-Stolperfalle: UI-Perfektionismus) — Modal, Tabelle, fertig.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { customersApi } from '../api'
 import type { Customer, CustomerInput, ImportResult } from '../api/types'
@@ -56,9 +56,11 @@ export default function Kunden() {
   const remove = useMutation({ mutationFn: customersApi.remove, onSuccess: invalidate })
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1
-  // Review-Befund: nach Löschen des letzten Eintrags einer Seite zeigte die
-  // Seitenzahl ins Leere — zurückklemmen statt leerer Liste.
-  if (data && page > totalPages) setPage(totalPages)
+  // Nach Löschen des letzten Eintrags einer Seite zeigt die Seitenzahl ins Leere —
+  // zurückklemmen. In useEffect (nicht während des Renders) → kein Doppel-Render-Smell.
+  useEffect(() => {
+    if (data && page > totalPages) setPage(totalPages)
+  }, [data, page, totalPages])
 
   return (
     <section>

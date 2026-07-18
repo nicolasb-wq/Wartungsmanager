@@ -32,7 +32,9 @@ function Auslastung({ min, className = '' }: { min: number; className?: string }
   const farbe = pct > 100 ? 'var(--color-overdue)' : pct > 85 ? 'var(--color-warn)' : 'var(--color-accent)'
   return (
     <div className={`h-1.5 rounded bg-(--color-line) ${className}`}
-      title={`${pct} % von 8 h (${formatHours(min)})`}>
+      title={`${pct} % von 8 h (${formatHours(min)})`}
+      role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}
+      aria-label={`Auslastung ${pct} Prozent (${formatHours(min)})`}>
       <div className="h-full rounded" style={{ width: `${Math.min(100, pct)}%`, background: farbe }} />
     </div>
   )

@@ -8,6 +8,7 @@ import {
   createContext, useCallback, useContext, useEffect, useRef, useState,
   type ReactNode,
 } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { authApi, meApi } from '../api'
 import { setAuthToken, setUnauthorizedHandler } from '../api/http/client'
 import type { Me } from '../api/types'
@@ -33,6 +34,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthState['status']>('loading')
   const [me, setMe] = useState<Me | null>(null)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
+  const qc = useQueryClient()
 
   // Profil laden, sobald ein Token gesetzt ist (Rolle steuert die UI). Ein Fehler
   // hier sperrt nicht aus — die App läuft, nur die Admin-Bereiche bleiben verborgen.
@@ -50,8 +52,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     stopTimer()
     setAuthToken(null)
     setMe(null)
+    qc.clear()   // Query-Cache leeren: kein Mandanten-Bleed in die nächste Sitzung.
     setStatus('anonymous')
-  }, [stopTimer])
+  }, [stopTimer, qc])
 
   const startTimer = useCallback(() => {
     stopTimer()
@@ -91,8 +94,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     stopTimer()
     await authApi.logout()
-    setMe(null); setStatus('anonymous')
-  }, [stopTimer])
+    setMe(null)
+    qc.clear()   // Query-Cache leeren, bevor ein anderer Betrieb sich anmeldet.
+    setStatus('anonymous')
+  }, [stopTimer, qc])
 
   return (
     <AuthContext.Provider value={{

@@ -11,9 +11,9 @@ import type {
   BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, MaintenanceTask,
 } from '../api/types'
 import { ampelClass, ampelFor, statusLabel, type TaskStatus } from '../lib/ampel'
-import { slotIso } from '../lib/plan'
+import { localDay, slotIso } from '../lib/plan'
 
-const TODAY = new Date().toISOString().slice(0, 10)
+const TODAY = localDay(new Date())   // lokaler Kalendertag (nicht UTC) — konsistent zu Plan
 const OFFEN: TaskStatus[] = ['due', 'scheduled', 'confirmed', 'in_progress', 'postponed']
 
 const fmtSlot = (iso: string) =>
@@ -72,7 +72,9 @@ export default function Aufgaben() {
   )
 
   const zuweisen = useMutation({
-    mutationFn: () => tasksApi.bulkAssign([...selected], zielTechniker),
+    // Dieselbe Menge wie „Terminieren": nur die aktuell sichtbaren Ausgewählten
+    // (sonst betrifft „Zuweisen" auch ausgeblendete Aufgaben — divergenter Umfang).
+    mutationFn: () => tasksApi.bulkAssign(ausgewaehlt.map((t) => t.id), zielTechniker),
     onSuccess: (r) => {
       setSchedReport(null)
       setReport(r)

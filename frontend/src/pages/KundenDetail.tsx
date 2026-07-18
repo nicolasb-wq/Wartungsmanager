@@ -106,10 +106,12 @@ function ObjektKarte({ property }: { property: Property }) {
   const [bearbeiten, setBearbeiten] = useState(false)
 
   const updateProperty = useMutation({
+    // Das Formular liefert ALLE Felder (leere Felder als null). Direkt übernehmen —
+    // ein `?? property.x` würde ein bewusstes Leeren still zurückdrehen (Datenverlust).
     mutationFn: (patch: Partial<Property>) => assetsApi.updateProperty(property.id, {
       customerId: property.customerId, label: patch.label ?? property.label,
-      street: patch.street ?? property.street, postalCode: patch.postalCode ?? property.postalCode,
-      city: patch.city ?? property.city, accessNotes: patch.accessNotes ?? property.accessNotes,
+      street: patch.street ?? null, postalCode: patch.postalCode ?? null,
+      city: patch.city ?? null, accessNotes: patch.accessNotes ?? null,
     }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['properties', property.customerId] }); setBearbeiten(false) },
   })
@@ -349,14 +351,14 @@ function WartungsplanKarte(props: {
   asset: Asset; plan: MaintenancePlan | null; categories: AssetCategory[]; onSaved: () => void
 }) {
   const kategorie = props.categories.find((c) => c.id === props.asset.categoryId)
-  const [interval, setInterval] = useState(
+  const [intervalMonths, setIntervalMonths] = useState(
     props.plan?.intervalMonths ?? kategorie?.defaultIntervalMonths ?? 12)
   const [monat, setMonat] = useState<number | null>(props.plan?.preferredMonth ?? null)
   const qc = useQueryClient()
 
   const save = useMutation({
     mutationFn: () => assetsApi.savePlan({
-      assetId: props.asset.id, intervalMonths: interval, preferredMonth: monat,
+      assetId: props.asset.id, intervalMonths: intervalMonths, preferredMonth: monat,
       isActive: true, lastCompletedOn: props.plan?.lastCompletedOn ?? null,
     }),
     onSuccess: props.onSaved,
@@ -376,8 +378,8 @@ function WartungsplanKarte(props: {
       )}
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-xs text-(--color-ink-muted)">Intervall (Monate)
-          <input type="number" min={1} max={120} value={interval}
-            onChange={(e) => setInterval(Number(e.target.value))}
+          <input type="number" min={1} max={120} value={intervalMonths}
+            onChange={(e) => setIntervalMonths(Number(e.target.value))}
             className={`${feld} block w-24`} />
         </label>
         <label className="text-xs text-(--color-ink-muted)">Bevorzugter Monat
@@ -387,7 +389,7 @@ function WartungsplanKarte(props: {
             {MONATE.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
           </select>
         </label>
-        <button disabled={interval < 1 || interval > 120 || save.isPending}
+        <button disabled={intervalMonths < 1 || intervalMonths > 120 || save.isPending}
           onClick={() => save.mutate()}
           className="rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
           {props.plan ? 'Aktualisieren' : 'Plan aktivieren'}

@@ -87,9 +87,12 @@ export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Prom
     let title = `Fehler ${res.status}`
     let detail: string | undefined
     try {
-      const problem = await res.json() as { title?: string; detail?: string }
+      const problem = await res.json() as
+        { title?: string; detail?: string; errors?: Record<string, string[]> }
       title = problem.title ?? title
-      detail = problem.detail
+      // 422 (ValidationProblem) legt die Feldmeldungen unter `errors` ab, `detail`
+      // bleibt leer — die erste konkrete Meldung ist hilfreicher als der Titel.
+      detail = problem.detail ?? Object.values(problem.errors ?? {}).flat()[0]
     } catch { /* kein problem+json — Standardtext behalten */ }
     throw new ApiError(res.status, detail ?? title, detail)
   }
@@ -118,9 +121,12 @@ export async function apiFetchBlob(path: string, opts: RequestOptions = {}): Pro
     let title = `Fehler ${res.status}`
     let detail: string | undefined
     try {
-      const problem = await res.json() as { title?: string; detail?: string }
+      const problem = await res.json() as
+        { title?: string; detail?: string; errors?: Record<string, string[]> }
       title = problem.title ?? title
-      detail = problem.detail
+      // 422 (ValidationProblem) legt die Feldmeldungen unter `errors` ab, `detail`
+      // bleibt leer — die erste konkrete Meldung ist hilfreicher als der Titel.
+      detail = problem.detail ?? Object.values(problem.errors ?? {}).flat()[0]
     } catch { /* kein problem+json — Standardtext behalten */ }
     throw new ApiError(res.status, detail ?? title, detail)
   }
@@ -146,9 +152,12 @@ export async function apiPostForm<T>(path: string, form: FormData): Promise<T> {
     let title = `Fehler ${res.status}`
     let detail: string | undefined
     try {
-      const problem = await res.json() as { title?: string; detail?: string }
+      const problem = await res.json() as
+        { title?: string; detail?: string; errors?: Record<string, string[]> }
       title = problem.title ?? title
-      detail = problem.detail
+      // 422 (ValidationProblem) legt die Feldmeldungen unter `errors` ab, `detail`
+      // bleibt leer — die erste konkrete Meldung ist hilfreicher als der Titel.
+      detail = problem.detail ?? Object.values(problem.errors ?? {}).flat()[0]
     } catch { /* kein problem+json */ }
     throw new ApiError(res.status, detail ?? title, detail)
   }

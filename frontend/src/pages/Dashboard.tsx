@@ -4,8 +4,11 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { tasksApi } from '../api'
 import { ampelFor } from '../lib/ampel'
+import { localDay } from '../lib/plan'
 
 async function fetchHealth(): Promise<{ status: string }> {
+  // Absichtlich same-origin /health (kein VITE_API_BASE): hinter Caddy proxyt
+  // dieser Pfad auf die API; im Vite-Dev-Proxy ebenso. Reine Statusanzeige.
   const res = await fetch('/health')
   if (!res.ok) throw new Error(`API antwortet mit ${res.status}`)
   return res.json()
@@ -25,11 +28,13 @@ export default function Dashboard() {
       : { farbe: 'text-(--color-ok)', text: data!.status }
 
   const { data: tasks } = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
-  const today = new Date().toISOString().slice(0, 10)
-  const faellig = (tasks ?? []).filter(
-    (t) => t.status === 'due' && t.dueFrom.slice(0, 7) === today.slice(0, 7)).length
+  const today = localDay(new Date())   // lokaler Tag (nicht UTC) — konsistent zu Plan/Aufgaben
   const ueberfaellig = (tasks ?? []).filter(
     (t) => ampelFor(t.status, t.dueUntil, t.dueFrom, today) === 'overdue').length
+  // „Fällig diesen Monat" OHNE die bereits Überfälligen (sonst doppelt gezählt).
+  const faellig = (tasks ?? []).filter(
+    (t) => t.status === 'due' && t.dueFrom.slice(0, 7) === today.slice(0, 7)
+      && ampelFor(t.status, t.dueUntil, t.dueFrom, today) !== 'overdue').length
 
   return (
     <section>

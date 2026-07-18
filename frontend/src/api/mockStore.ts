@@ -13,7 +13,7 @@ export function createMockStore(seed: Customer[] = defaultSeed()): CustomersApi 
     async get(id) {
       return data.find((c) => c.id === id && !deleted.has(id)) ?? null
     },
-    async list(search, page, pageSize = 10): Promise<Paged<Customer>> {
+    async list(search, page, pageSize = 20): Promise<Paged<Customer>> {   // Default wie HTTP-Client (20)
       const q = search.trim().toLowerCase()
       const filtered = data
         .filter((c) => !deleted.has(c.id))

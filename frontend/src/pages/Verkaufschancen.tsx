@@ -26,10 +26,10 @@ export default function Verkaufschancen() {
     <section>
       <h1 className="text-xl font-semibold">Verkaufschancen</h1>
       <p className="mt-1 text-sm text-(--color-ink-muted)">
-        Mängel mit Reparatur-Empfehlung aus abgeschlossenen Protokollen.
+        Alle bei Wartungen dokumentierten Mängel (offen, angeboten, erledigt).
       </p>
       {defects?.length === 0 && (
-        <p className="mt-4 text-(--color-ink-muted)">Keine offenen Verkaufschancen.</p>
+        <p className="mt-4 text-(--color-ink-muted)">Noch keine Mängel erfasst.</p>
       )}
       <div className="mt-3 space-y-2">
         {defects?.map((d) => (
