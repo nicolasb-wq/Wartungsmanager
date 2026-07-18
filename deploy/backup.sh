@@ -13,14 +13,25 @@ KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
 mkdir -p "$BACKUP_DIR"
 
 dump_once() {
-  local ts file
+  local ts file tmp
   ts="$(date +%Y%m%d-%H%M%S)"
   file="$BACKUP_DIR/wartungsmanager-$ts.sql.gz"
+  tmp="$file.partial"
   echo ">> pg_dump -> $file"
   # -Fc wäre kompakter, aber .sql.gz ist ohne Tools inspizierbar/wiederherstellbar.
-  pg_dump --no-owner --clean --if-exists "$PGDATABASE" | gzip -9 > "$file"
-  echo ">> fertig ($(du -h "$file" | cut -f1))"
-  # Rotation: alles älter als KEEP_DAYS löschen.
+  # ATOMAR: erst in *.partial schreiben, nur bei Erfolg auf den finalen Namen
+  # umbenennen. Sonst hinterlässt ein fehlgeschlagenes pg_dump (DB weg, Platte
+  # voll, …) eine abgeschnittene .sql.gz, die restore.sh/offsite später für ein
+  # gültiges Backup halten würden. pipefail lässt den if-Zweig sauber greifen.
+  if pg_dump --no-owner --clean --if-exists "$PGDATABASE" | gzip -9 > "$tmp"; then
+    mv "$tmp" "$file"
+    echo ">> fertig ($(du -h "$file" | cut -f1))"
+  else
+    rm -f "$tmp"
+    echo "!! pg_dump fehlgeschlagen — KEIN Backup geschrieben ($file)." >&2
+    return 1
+  fi
+  # Rotation: alles älter als KEEP_DAYS löschen (nur fertige Dumps, nie *.partial).
   find "$BACKUP_DIR" -name 'wartungsmanager-*.sql.gz' -type f -mtime "+$KEEP_DAYS" -print -delete
 }
 

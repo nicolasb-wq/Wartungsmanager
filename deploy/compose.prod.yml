@@ -113,6 +113,29 @@ services:
       - backups:/backups
     entrypoint: ["bash", "/usr/local/bin/backup.sh", "loop"]
 
+  # D3 — Off-Site-Spiegel der Backups (OPTIONAL, Profil "offsite"). Ein Server-
+  # Ausfall darf nicht Daten UND Backup treffen. Non-invasiv: läuft NUR mit
+  #   docker compose --profile offsite -f deploy/compose.prod.yml up -d
+  # Voraussetzung: RCLONE_REMOTE in .env + eine rclone.conf unter ./rclone/.
+  # (Alternative ohne Container: deploy/offsite-sync.sh per Host-Cron, siehe README.)
+  offsite:
+    image: rclone/rclone:latest
+    restart: unless-stopped
+    profiles: ["offsite"]
+    depends_on:
+      - backup
+    environment:
+      RCLONE_REMOTE: ${RCLONE_REMOTE:-}
+      OFFSITE_MODE: ${OFFSITE_MODE:-sync}
+      BACKUP_DIR: /backups
+      RCLONE_CONFIG: /config/rclone/rclone.conf
+    volumes:
+      - backups:/backups:ro
+      - ./offsite-sync.sh:/usr/local/bin/offsite-sync.sh:ro
+      - ${RCLONE_CONFIG_DIR:-./rclone}:/config/rclone:ro
+    # Täglich spiegeln. offsite-sync.sh ist POSIX-sh (läuft im rclone-Alpine-Image).
+    entrypoint: ["/bin/sh", "-c", "while true; do offsite-sync.sh || echo 'offsite-sync fehlgeschlagen'; sleep 86400; done"]
+
 volumes:
   pgdata:
   caddy_data:

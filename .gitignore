@@ -3,6 +3,7 @@ obj/
 node_modules/
 dist/
 .env
+deploy/rclone/          # rclone.conf mit Off-Site-Credentials — NIE committen
 *.user
 .vs/
 .idea/

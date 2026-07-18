@@ -3,6 +3,20 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **D4 Off-Site-Backup-Spiegel + Backup-Bugfix** (2026-07-18): Der bisher nur als
+  Kommentar angedeutete Off-Site-Spiegel ist jetzt ein echtes, geprüftes Skript:
+  `deploy/offsite-sync.sh` (POSIX-sh, läuft auch im rclone-Container) spiegelt die
+  `.sql.gz`-Dumps per rclone auf ein entferntes Ziel (S3/B2). Zwei Wege dokumentiert
+  (Host-Cron ODER Compose-Profil „offsite" mit `rclone/rclone`-Image, non-invasiv —
+  Default-Deploy unberührt); `.env.example` + `.gitignore` (`deploy/rclone/`)
+  ergänzt. **Nebenbei einen realen Backup-Bug gefunden & behoben:** `backup.sh`
+  ließ bei fehlgeschlagenem `pg_dump` eine abgeschnittene 20-Byte-`.sql.gz` liegen,
+  die `restore.sh latest`/Off-Site für ein gültiges Backup gehalten hätten — jetzt
+  **atomar** (erst `*.partial`, nur bei Erfolg umbenennen). Alles BEWIESEN (rclone
+  v1.60.1 gegen lokalen Remote): Fehlversuch → 0 Dateien/exit 1, echtes Dump 68 KB
+  ohne `.partial`; Sync erstmalig (Prüfsummen lokal≡off-site), idempotent („nothing
+  to transfer"), Rotation spiegelt Löschung. Reiner Deploy-/Doku-Umbau, App-Code
+  unberührt (197 · 126 · 8 · 72 · Durchstich 10 tragen unverändert).
 - ✅ **D4 Backup-Restore geprüft** (2026-07-17): Das fehlende Gegenstück zu
   `backup.sh` — ein Backup zählt erst, wenn der Restore bewiesen ist. Neues
   `deploy/restore.sh` (jüngstes/benanntes `.sql.gz`, Sicherheitsabfrage, `FORCE=1`

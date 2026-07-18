@@ -126,8 +126,10 @@ Reihenfolge bei **komplettem** Verlust (leerer Cluster): `postgres` hoch →
 `migrate` (legt Rollen `wm_app`/`wm_migrator` + Passwörter an — `pg_dump` sichert
 GRANTs/RLS, aber **nicht** die Rollen) → `restore.sh` → `api` neu starten. Danach
 `migrate.sh` erneut, falls das Backup vor neueren Migrationen liegt (idempotent).
-**Off-Site:** das `/backups`-Volume zusätzlich spiegeln (`rclone sync /backups
-remote:wm-backups`) — ein Server-Ausfall darf nicht Daten UND Backup treffen.
+**Off-Site (dringend empfohlen):** die Dumps zusätzlich entfernt spiegeln —
+`deploy/offsite-sync.sh` (rclone) per Host-Cron ODER `docker compose --profile
+offsite up -d`. Setup + beide Wege in `deploy/README.md`. Ein Server-Ausfall darf
+nicht Daten UND Backup gleichzeitig treffen.
 
 ---
 
@@ -141,4 +143,5 @@ remote:wm-backups`) — ein Server-Ausfall darf nicht Daten UND Backup treffen.
 | Techniker anlegen | UI → Einstellungen → Benutzer |
 | Testmodus prüfen/schalten | UI → Einstellungen → Versand |
 | Backup / Restore | `deploy/backup.sh once` · `FORCE=1 deploy/restore.sh latest` (geprüft) |
+| Off-Site-Spiegel | `deploy/offsite-sync.sh` (Host-Cron) oder `--profile offsite` |
 | Globaler Not-Aus | `app_config`-Kill-Switch via psql |

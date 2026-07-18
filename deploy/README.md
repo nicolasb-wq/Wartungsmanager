@@ -74,9 +74,29 @@ Bei **komplettem** Verlust (leerer Cluster) zuerst `migrate` laufen lassen —
 `pg_dump` sichert GRANTs/RLS, aber nicht die Rollen `wm_app`/`wm_migrator`.
 Der Restore-Weg ist end-to-end geprüft (Schema + Daten + GRANTs + RLS zurück).
 
-**Off-Site dringend empfohlen:** das `backups`-Volume regelmäßig auf Object
-Storage spiegeln (z. B. `rclone sync … remote:wm-backups`) — ein Server-Ausfall
-darf nicht Daten und Backup gleichzeitig treffen.
+**Off-Site dringend empfohlen** (ein Server-Ausfall darf nicht Daten UND Backup
+treffen). Zwei Wege, beide über `deploy/offsite-sync.sh` (spiegelt nur die
+`wartungsmanager-*.sql.gz`, `--checksum`; `OFFSITE_MODE=sync` mirrort das lokale
+Rotationsfenster, `copy` löscht nie):
+
+1. **Host-Cron** (rclone auf dem Server, kein Container):
+   ```bash
+   rclone config                       # einmalig: Remote "s3"/"b2" anlegen
+   # /etc/cron.d/wm-offsite:
+   30 4 * * * root RCLONE_REMOTE=s3:mein-bucket/wm-backups \
+     BACKUP_DIR=/var/lib/docker/volumes/deploy_backups/_data \
+     bash /opt/wartungsmanager/deploy/offsite-sync.sh
+   ```
+2. **Compose-Profil** (rclone-Container, alles in Compose):
+   ```bash
+   mkdir -p deploy/rclone && rclone config --config deploy/rclone/rclone.conf
+   # in deploy/.env: RCLONE_REMOTE=s3:mein-bucket/wm-backups
+   docker compose -f deploy/compose.prod.yml --profile offsite up -d
+   ```
+   Der `offsite`-Dienst läuft nur MIT `--profile offsite` (Default-Deploy unberührt).
+   `deploy/rclone/` steht in `.gitignore` — die Credentials nie committen.
+
+Der Sync-Weg ist geprüft (erstmalig, idempotent, Rotation spiegelt Löschungen).
 
 ## Betrieb
 
