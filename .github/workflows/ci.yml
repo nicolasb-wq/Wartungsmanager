@@ -128,8 +128,11 @@ jobs:
         run: |
           set -e
           dotnet build backend/src/Wm.Api -c Release
+          # Mail__Host leer ⇒ LoggingMailTransport (kein SMTP-Netz). appsettings.
+          # Development zeigt auf Mailpit (:1025), das es in CI nicht gibt — der
+          # Durchstich-Lauf von /jobs/run-reminders darf nie an SMTP hängen.
           ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS="http://127.0.0.1:5210" \
-            Jobs__Enabled=false \
+            Jobs__Enabled=false Mail__Host="" \
             dotnet run --project backend/src/Wm.Api -c Release --no-build --no-launch-profile \
             > /tmp/api.log 2>&1 &
           for i in $(seq 1 60); do

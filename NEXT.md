@@ -3,6 +3,32 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Drei-Block-Ausbau: DX + Härtung + Erinnerungen** (2026-07-18):
+  - **Block 1 (DX):** `dev-up.sh`/`dev-down.sh` — Ein-Befehl-Dev-Umgebung
+    (PG/Mailpit erkennen-oder-starten → `migrate.sh` getrackt → API :5000 +
+    Frontend :5173 im Hintergrund, setsid-Prozessgruppen-Teardown). `initdb.d`-
+    Mount aus docker-compose entfernt ⇒ EIN Migrationspfad (dev==prod, ADR-0013).
+    Bewiesen gegen laufende PG (Wächter/--recreate-db/idempotent/Health/Proxy/
+    sauberer Teardown). Nebenbei `.gitignore`-Inline-Kommentar-Bug behoben
+    (`.dev/` + `deploy/rclone/` matchten nie).
+  - **Block 2 (Härtung):** Rollen-Policy `office` (admin+office) auf ALLE
+    Büro-Mutationen (CRM/Pläne/Bulk-Terminierung/CSV-Import/Verkaufschancen);
+    Feldarbeit (Aufgabenstatus/Protokolle) + GETs bleiben offen; admin-only
+    unverändert (ADR-0014). Frontend spiegelt (`useAuth().isOffice`): office-only
+    Schreib-Aktionen für Techniker ausgeblendet, Lesesichten bleiben, Plan-Karte
+    read-only. Bewiesen: RoleAuthorizationTests (3).
+  - **Block 3 (Erinnerungen echt versenden, ADR-0015):** SMTP-Weg erstmals
+    bewiesen (SmtpMailTransportTests gegen In-Process-Sink — vorher IMMER
+    gefälscht). **Stillen Template-Drift behoben:** Planer nutzt
+    `customer_reminder`, `MailTemplates` mappte nur `reminder_upcoming` ⇒ jede
+    Kunden-Erinnerung fiel in den generischen Fallback. `POST /api/jobs/run-
+    reminders` (admin-only, per-Org/RLS) + Frontend-Knopf „Erinnerungen jetzt
+    senden". Dev sendet an Mailpit; CI/E2E `Mail__Host=""` (kein SMTP-Netz).
+    **LIVE bewiesen** gegen echten SMTP-Server: register→seed→run-reminders →
+    Betreff `[TESTMODUS] Erinnerung: Ihre Wartung steht an` an der Betriebsadresse.
+  - Ebenen grün: **197** Unit · **135** Integration (+7) · **8** SQL-Suiten ·
+    **72** Vitest · Durchstich **11** (+1, live) · Smoke (PDF 52 KB) · beide
+    Builds · 0 Warnungen. ADR-0013/0014/0015; api-contract §1/§8a; PILOT/README.
 - ✅ **Cross-Audit Runde 2 — Selbst-Review + Härtung** (2026-07-18): Unabhängiger
   Regressions-Agent auf den eigenen Audit-Diff → **4 Regressionen behoben**:
   Heute-Filter versteckte auch VERGANGENE (verpasste) Termine → `<= HEUTE`;

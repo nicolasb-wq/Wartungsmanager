@@ -51,6 +51,7 @@ dotnet build "$API_PROJ" -clp:ErrorsOnly >/dev/null || { echo "!! API-Build fehl
 ASPNETCORE_ENVIRONMENT=Development \
 ASPNETCORE_URLS="http://localhost:5000" \
 Jobs__Enabled=false \
+Mail__Host="" \
 dotnet run --project "$API_PROJ" --no-build --no-launch-profile \
   >"$LOG_DIR/api.log" 2>&1 &
 API_PID=$!
