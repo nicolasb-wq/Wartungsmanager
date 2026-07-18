@@ -7,7 +7,7 @@ namespace Wm.Domain.Crm.Import;
 ///    NIE den Gesamtimport ab (Fehlerliste wird gesammelt, Stolperfallen-Regel)
 ///  * <see cref="FindDuplicate"/>: Match auf Name+PLZ (Option überspringen/anlegen
 ///    trifft der Nutzer in der UI)
-/// Pure Funktionen — der Controller (später) hängt nur DB-Zugriff und Transaktion dran.
+/// Pure Funktionen — CsvEndpoints (POST /customers/import) hängt DB-Zugriff + Transaktion dran.
 /// </summary>
 public static class CustomerImport
 {

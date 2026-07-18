@@ -4,8 +4,8 @@ using Wm.Domain.Maintenance;
 namespace Wm.Domain.Documents;
 
 /// <summary>
-/// AP 8.1 Schritt 3: HTML-Vorlage des Wartungsprotokolls — wird später von
-/// headless Chromium (Playwright) zu PDF gedruckt. Pure String-Erzeugung.
+/// AP 8.1 Schritt 3: HTML-Vorlage des Wartungsprotokolls — wird von headless
+/// Chromium (Playwright, ProtocolPdfService) zu PDF gedruckt. Pure String-Erzeugung.
 ///
 /// Sicherheits-/Korrektheitsgarantien (jede getestet):
 ///  * HASH-KONSISTENZ BY DESIGN: Prüfpunkte kommen als ProtocolHash.ProtocolItemContent

@@ -1,7 +1,8 @@
 // AP 4.4 (Liste "Fällige Wartungen") + AP 5.2 (Filter, Mehrfachauswahl, Zuweisen).
 // AP 5.3 Terminierung mit Datum: die ausgewählten Wartungen werden dem Techniker
-// als Anschlusstermine (halboffen [Start,Ende), back-to-back) in den Tag gelegt;
-// der Server meldet Terminkonflikte, die per Häkchen bewusst überschrieben werden.
+// als Anschlusstermine (halboffen [Start,Ende), back-to-back) in den Tag gelegt.
+// Terminkonflikte beim Techniker BLOCKIEREN hart (Migration 017 verbietet
+// Doppelbuchung physisch — kein Override); der Report zeigt die Kollision.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'

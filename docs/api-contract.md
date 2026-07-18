@@ -155,12 +155,15 @@ den Batch NIE ab; Persistenz der Erfolge in EINER Transaktion.
 | GET | `/protocols/{id}` | `ProtocolDto` | Repo | 200/404 |
 | GET | `/tasks/{taskId}/protocol-draft` | `ProtocolDto?` | `findDraftByTask` | 200 |
 | PATCH | `/protocols/{id}/items/{itemId}` | `ItemPatch` → `ProtocolItemDto` | idempotenter Item-Patch | 200/404/409 |
-| POST | `/protocols/{id}/complete` | `CompleteRequest` → `{contentHash, wasAlreadyComplete}` | `ProtocolCompletionService.CompleteAsync` | 200/404/409/422 |
+| POST | `/protocols/{id}/complete` | `CompleteRequest` → `ProtocolDto` | `ProtocolCompletionService.CompleteAsync` | 200/404/409/422 |
 
-`CompleteRequest`: `{ signerName?, customerAbsent, completedOn }`.
+`CompleteRequest`: `{ signerName?, customerAbsent, signatureDataUrl?, completedOn }`.
+**Antwort:** das vollständige `ProtocolDto` (Status `completed`, gesetzter
+`contentHash`) — NICHT `{contentHash, wasAlreadyComplete}` (Entscheidung B6d:
+das Frontend braucht das ganze Protokoll für die Abschlussansicht).
 **Idempotenz LESEND (kritisch):** Zweiter `complete`-Aufruf eines fertigen
-Protokolls liefert den gespeicherten Hash zurück (200, `wasAlreadyComplete=true`)
-— läuft NICHT in den Freeze-Trigger. Ein PATCH nach Abschluss → 409 (Trigger).
+Protokolls liefert dasselbe abgeschlossene `ProtocolDto` zurück (200) — läuft
+NICHT in den Freeze-Trigger. Ein PATCH nach Abschluss → 409 (Trigger).
 **Abschlussbedingung:** `customerAbsent==true` ODER `signerName` gesetzt; mind.
 1 Item; sonst 422. **Kunde-nicht-anwesend verwirft das Unterschriftsbild.**
 `complete` setzt zusätzlich `last_completed_on` am Plan → über

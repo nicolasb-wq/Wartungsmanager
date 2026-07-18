@@ -17,10 +17,11 @@ beschreibt den Weg von „Server steht" bis „Pilot läuft und gibt Feedback".
 
 - [ ] Server (Ubuntu 22.04/24.04), Docker + Compose v2, Ports 80/443 offen.
 - [ ] Domain-A-Record zeigt auf die Server-IP (für Let's-Encrypt).
-- [ ] `deploy/.env` ausgefüllt — **echte** Secrets, nie committen:
-      `POSTGRES_PASSWORD`, `WM_APP_DB_PASSWORD`, `WM_MIGRATOR_DB_PASSWORD`,
-      `AUTH_JWT_SECRET` (≥32 Zeichen, zufällig), `FEED_SECRET` (zufällig),
-      `WM_DOMAIN`, `WM_ACME_EMAIL`, ggf. `MAIL__*` (SMTP).
+- [ ] `deploy/.env` ausgefüllt — **echte** Secrets, nie committen (exakte Namen
+      aus `deploy/.env.example`; `bash deploy/preflight.sh` prüft sie):
+      `POSTGRES_SUPERUSER_PASSWORD`, `WM_APP_PASSWORD`, `WM_MIGRATOR_PASSWORD`,
+      `WM_JWT_SECRET` (≥32 Zeichen, zufällig), `WM_FEED_SECRET` (zufällig),
+      `WM_DOMAIN`, `WM_ACME_EMAIL`, ggf. `WM_MAIL_*` (SMTP).
 - [ ] Backups aktiv und **einmal wiederhergestellt getestet** (`backup.sh` +
       Restore-Probe auf eine Wegwerf-DB) — ein ungetestetes Backup ist keins.
 - [ ] `Jobs__Enabled=true` in der API (Standard im Image) → Erinnerungen/Digest laufen.

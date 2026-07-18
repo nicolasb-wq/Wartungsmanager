@@ -1,5 +1,5 @@
-// Walking Skeleton (AP 0.2 DoD): zeigt den /health-Status der API.
-// Dashboard-Kacheln (AP 4.4) folgen, sobald es Aufgaben-Endpoints gibt.
+// Übersicht (AP 4.4): Kacheln „Fällig diesen Monat" / „Überfällig" aus den
+// Aufgaben plus eine schlichte /health-Statusanzeige der API.
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { tasksApi } from '../api'

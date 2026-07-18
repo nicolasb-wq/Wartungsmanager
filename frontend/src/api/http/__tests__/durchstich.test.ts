@@ -219,7 +219,7 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
     expect((await tasks.list()).find((t) => t.id === task.id)?.technicianId).toBe(tech.id)
   })
 
-  it('AP 5.3 Terminierung: Anschlusstermine ok, Überlappung meldet Konflikt, Override terminiert', async () => {
+  it('AP 5.3 Terminierung: Anschlusstermine ok, Überlappung blockt hart, Umterminieren auf freien Slot', async () => {
     // Techniker + zwei fällige Aufgaben desselben Betriebs anlegen.
     const tech = await users.create({
       email: `sched-${Date.now()}@test.de`, displayName: 'Termin-Techniker',

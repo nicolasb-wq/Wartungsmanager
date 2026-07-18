@@ -83,8 +83,10 @@ Rotationsfenster, `copy` löscht nie):
    ```bash
    rclone config                       # einmalig: Remote "s3"/"b2" anlegen
    # /etc/cron.d/wm-offsite:
+   # Volume-Name = <compose project name>_backups; compose.prod.yml setzt
+   # explizit `name: wartungsmanager` → Volume `wartungsmanager_backups`.
    30 4 * * * root RCLONE_REMOTE=s3:mein-bucket/wm-backups \
-     BACKUP_DIR=/var/lib/docker/volumes/deploy_backups/_data \
+     BACKUP_DIR=/var/lib/docker/volumes/wartungsmanager_backups/_data \
      bash /opt/wartungsmanager/deploy/offsite-sync.sh
    ```
 2. **Compose-Profil** (rclone-Container, alles in Compose):

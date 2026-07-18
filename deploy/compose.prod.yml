@@ -66,11 +66,14 @@ services:
       Feed__Secret: ${WM_FEED_SECRET}
       Jobs__Enabled: "true"
       # Mail: ohne Host wird nur geloggt (B8-Fallback). Für echten Versand setzen.
+      # Keys müssen exakt zu MailOptions passen (FromEmail, UseTls) — sonst still ignoriert.
       Mail__Host: ${WM_MAIL_HOST:-}
       Mail__Port: ${WM_MAIL_PORT:-587}
       Mail__User: ${WM_MAIL_USER:-}
       Mail__Password: ${WM_MAIL_PASSWORD:-}
-      Mail__FromAddress: ${WM_MAIL_FROM:-}
+      Mail__FromEmail: ${WM_MAIL_FROM:-}
+      # Bei echtem Versand mit Zugangsdaten TLS erzwingen (Port 587 = STARTTLS).
+      Mail__UseTls: ${WM_MAIL_TLS:-true}
     # Kein Host-Port: nur Caddy spricht die API an (internes Netz).
 
   caddy:

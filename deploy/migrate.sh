@@ -21,6 +21,15 @@ export PGDATABASE="${PGDATABASE:-wartungsmanager}"
 
 psql_super() { psql -v ON_ERROR_STOP=1 -q "$@"; }
 
+# 0) Guard: doppelte Nummernpräfixe (z. B. zweimal 016_) laufen sonst in einer nur
+# vom Dateinamen abhängigen, willkürlichen Reihenfolge — bei echter Abhängigkeit ein
+# stiller Fehler. Lieber hart abbrechen als raten.
+dups="$(ls "$MIGRATIONS_DIR"/*.sql | xargs -n1 basename | sed -E 's/^([0-9]+)_.*/\1/' | LC_ALL=C sort | uniq -d)"
+if [ -n "$dups" ]; then
+  echo "!! FEHLER: doppelte Migrationsnummer(n): $(echo "$dups" | tr '\n' ' ')— jede Nummer nur einmal vergeben."
+  exit 1
+fi
+
 echo ">> Migrationslauf gegen ${PGDATABASE}@${PGHOST:-localhost}:${PGPORT:-5432} (User ${PGUSER:-postgres})"
 
 # 1) Tracking-Tabelle (im public-Schema, gehört dem Superuser — die App liest sie nie).

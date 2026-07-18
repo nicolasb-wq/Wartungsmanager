@@ -10,11 +10,13 @@
 {$WM_DOMAIN::80} {
     encode gzip zstd
 
-    # API + Health-Proben zum Backend (interner Compose-Hostname "api").
-    # /health = Liveness (reine Prozess-Probe), /health/ready = Readiness
-    # (prüft die DB-Verbindung). Beide müssen proxen — sonst fängt der
-    # SPA-Fallback unten /health/ready ab und liefert index.html statt JSON.
-    @backend path /api/* /health /health/*
+    # Backend-Pfade zum API-Container (interner Compose-Hostname "api"):
+    #  /api/*        REST-API
+    #  /health(/*)   Liveness (Prozess) + Readiness (/health/ready, DB-Probe)
+    #  /feed/*       anonymer ICS-Kalender-Feed (/feed/{token}.ics, außerhalb /api)
+    # Alle müssen proxen — sonst fängt der SPA-Fallback unten den Pfad ab und
+    # liefert index.html statt JSON/ICS (z. B. Kalender-Abo → kaputt).
+    @backend path /api/* /health /health/* /feed/*
     handle @backend {
         reverse_proxy api:8080
     }
