@@ -18,6 +18,9 @@ interface AuthState {
   /** Profil des eingeloggten Nutzers (Rolle steuert z. B. die Benutzerverwaltung). */
   me: Me | null
   isAdmin: boolean
+  /** admin ODER office — darf Büro-/Dispo-Mutationen (CRM, Pläne, Terminierung,
+   * Verkaufschancen). Spiegelt die Backend-Policy „office" (ADR-0014). */
+  isOffice: boolean
   register(orgName: string, email: string, password: string): Promise<void>
   login(email: string, password: string): Promise<void>
   logout(): Promise<void>
@@ -101,7 +104,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      status, me, isAdmin: me?.role === 'admin', register, login, logout, refreshMe: loadMe,
+      status, me, isAdmin: me?.role === 'admin',
+      isOffice: me?.role === 'admin' || me?.role === 'office',
+      register, login, logout, refreshMe: loadMe,
     }}>
       {children}
     </AuthContext.Provider>

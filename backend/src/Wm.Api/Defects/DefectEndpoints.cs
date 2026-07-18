@@ -55,6 +55,6 @@ public static class DefectEndpoints
             await audit.AppendAsync(http.ActorUserId(), "defect.status_changed", "defect", id.ToString(),
                 $"Verkaufschance ({row.Description}) auf Status {Common.EnumWire.ToWire(row.Status)} gesetzt.", ct);
             return Results.Ok(DefectDto.From(row));
-        });
+        }).RequireAuthorization("office");   // Verkaufschancen-Triage ist Büro/Dispo (ADR-0014)
     }
 }

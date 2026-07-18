@@ -61,6 +61,6 @@ public static class CsvEndpoints
                 .ToList();
             return Results.Ok(new ImportResult(
                 imported, skippedDuplicates + report.Errors.Count, errors));
-        }).DisableAntiforgery();
+        }).DisableAntiforgery().RequireAuthorization("office");   // Massenimport ist Büro (ADR-0014)
     }
 }

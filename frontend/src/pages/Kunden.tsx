@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { customersApi } from '../api'
+import { useAuth } from '../auth/AuthContext'
 import type { Customer, CustomerInput, ImportResult } from '../api/types'
 
 const PAGE_SIZE = 10
@@ -15,6 +16,7 @@ const leer: CustomerInput = {
 
 export default function Kunden() {
   const qc = useQueryClient()
+  const { isOffice } = useAuth()   // Schreibaktionen sind Büro/Dispo (ADR-0014)
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [editing, setEditing] = useState<Customer | 'neu' | null>(null)
@@ -72,19 +74,23 @@ export default function Kunden() {
             className="rounded border border-(--color-line) px-3 py-2 text-sm disabled:opacity-40">
             {csvBusy ? 'Export …' : 'CSV-Export'}
           </button>
-          <button
-            onClick={() => fileRef.current?.click()} disabled={importieren.isPending}
-            className="rounded border border-(--color-line) px-3 py-2 text-sm disabled:opacity-40">
-            {importieren.isPending ? 'Import …' : 'CSV-Import'}
-          </button>
+          {isOffice && (
+            <button
+              onClick={() => fileRef.current?.click()} disabled={importieren.isPending}
+              className="rounded border border-(--color-line) px-3 py-2 text-sm disabled:opacity-40">
+              {importieren.isPending ? 'Import …' : 'CSV-Import'}
+            </button>
+          )}
           <input
             ref={fileRef} type="file" accept=".csv,text/csv" className="hidden"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) importieren.mutate(f) }} />
-          <button
-            onClick={() => setEditing('neu')}
-            className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink)">
-            Kunde anlegen
-          </button>
+          {isOffice && (
+            <button
+              onClick={() => setEditing('neu')}
+              className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink)">
+              Kunde anlegen
+            </button>
+          )}
         </div>
       </div>
 
@@ -143,14 +149,21 @@ export default function Kunden() {
                   {c.email ?? '—'}
                 </td>
                 <td className="p-3 text-right whitespace-nowrap">
-                  <button onClick={() => setEditing(c)}
-                    className="text-(--color-accent) hover:underline">Bearbeiten</button>
-                  <button
-                    onClick={() => {
-                      if (window.confirm(`„${c.displayName}" wirklich löschen?`))
-                        remove.mutate(c.id)
-                    }}
-                    className="ml-3 text-(--color-overdue) hover:underline">Löschen</button>
+                  {isOffice ? (
+                    <>
+                      <button onClick={() => setEditing(c)}
+                        className="text-(--color-accent) hover:underline">Bearbeiten</button>
+                      <button
+                        onClick={() => {
+                          if (window.confirm(`„${c.displayName}" wirklich löschen?`))
+                            remove.mutate(c.id)
+                        }}
+                        className="ml-3 text-(--color-overdue) hover:underline">Löschen</button>
+                    </>
+                  ) : (
+                    <Link to={`/kunden/${c.id}`}
+                      className="text-(--color-accent) hover:underline">Ansehen</Link>
+                  )}
                 </td>
               </tr>
             ))}

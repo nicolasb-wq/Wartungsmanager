@@ -1,6 +1,7 @@
 // AP 7.4: bewusst NUR eine Liste — kein Board, kein Drag & Drop (Plan-Disziplin).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { protocolsApi } from '../api'
+import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
 import type { DefectStatus , DefectSeverity} from '../api/types'
 import { DEFECT_TRANSITIONS } from '../lib/defectTransitions'
@@ -16,6 +17,7 @@ const STATUS_LABEL: Record<DefectStatus, string> = {
 
 export default function Verkaufschancen() {
   const qc = useQueryClient()
+  const { isOffice } = useAuth()   // Status-Nachverfolgung ist Büro/Dispo (ADR-0014)
   const { data: defects } = useQuery({ queryKey: ['defects'], queryFn: protocolsApi.listDefects })
   const setStatus = useMutation({
     mutationFn: (p: { id: string; status: DefectStatus }) =>
@@ -59,8 +61,9 @@ export default function Verkaufschancen() {
                 📷 Foto
               </span>
             )}
-            {DEFECT_TRANSITIONS[d.status].length === 0 ? (
-              /* done/dismissed sind terminal (DefectStateMachine) — keine Auswahl */
+            {!isOffice || DEFECT_TRANSITIONS[d.status].length === 0 ? (
+              /* Techniker (nur Lesen) ODER terminal (done/dismissed, DefectStateMachine)
+                 — Status nur als Anzeige, keine Auswahl. */
               <span className="rounded border border-(--color-line) px-2 py-1 text-sm text-(--color-ink-muted)">
                 {STATUS_LABEL[d.status]}
               </span>

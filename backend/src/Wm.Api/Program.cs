@@ -87,9 +87,16 @@ builder.Services
         };
     });
 builder.Services.AddAuthorization(o =>
-    // AP 2.x: Benutzerverwaltung ist admin-only. Rolle steckt als ClaimTypes.Role
-    // ("admin"/"office"/"technician") im JWT (TokenService).
-    o.AddPolicy("admin", p => p.RequireRole("admin")));
+{
+    // Rolle steckt als ClaimTypes.Role ("admin"/"office"/"technician") im JWT
+    // (TokenService). Drei Ebenen (ADR-0014):
+    //   admin   — Benutzer-/Org-Verwaltung, Audit.
+    //   office  — Büro-/Dispo-Arbeit: CRM-Schreiben, Pläne, Bulk-Terminierung,
+    //             CSV-Import, Verkaufschancen-Status. (admin ist eingeschlossen.)
+    //   (alle)  — Feldarbeit: Aufgabenstatus, Protokolle — nur `RequireAuthorization()`.
+    o.AddPolicy("admin", p => p.RequireRole("admin"));
+    o.AddPolicy("office", p => p.RequireRole("admin", "office"));
+});
 
 // --- ICS-Feed (§8): HMAC-Secret + Service mit Secret verdrahten ---
 var feedSecretRaw = builder.Configuration["Feed:Secret"];

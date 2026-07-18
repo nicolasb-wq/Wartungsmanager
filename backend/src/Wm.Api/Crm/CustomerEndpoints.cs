@@ -29,12 +29,13 @@ public static class CustomerEndpoints
                 : Results.Ok(CustomerDto.From(c));
         });
 
+        // Schreibzugriffe sind Büro/Dispo (ADR-0014); Lesen bleibt für alle Rollen.
         group.MapPost("/", async (CustomerInput input, CustomerRepository repo, CancellationToken ct) =>
         {
             if (input.Validate() is { } problem) return problem;
             var created = await repo.CreateAsync(input.ToEntity(), ct);
             return Results.Created($"/api/customers/{created.Id}", CustomerDto.From(created));
-        });
+        }).RequireAuthorization("office");
 
         group.MapPut("/{id:guid}", async (
             Guid id, CustomerInput input, CustomerRepository repo, CancellationToken ct) =>
@@ -45,7 +46,7 @@ public static class CustomerEndpoints
                 ? Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
                     detail: "Kunde nicht gefunden.")
                 : Results.Ok(CustomerDto.From(updated));
-        });
+        }).RequireAuthorization("office");
 
         group.MapDelete("/{id:guid}", async (Guid id, CustomerRepository repo, CancellationToken ct) =>
         {
@@ -54,6 +55,6 @@ public static class CustomerEndpoints
                 ? Results.NoContent()
                 : Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
                     detail: "Kunde nicht gefunden.");
-        });
+        }).RequireAuthorization("office");
     }
 }

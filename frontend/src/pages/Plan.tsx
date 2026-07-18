@@ -6,6 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { tasksApi } from '../api'
+import { useAuth } from '../auth/AuthContext'
 import type { BulkScheduleOutcome, Technician } from '../api/types'
 import { statusLabel } from '../lib/ampel'
 import {
@@ -86,6 +87,7 @@ function Umterminieren({ edit, setEdit, techniker, onSave, pending }: {
 
 export default function Plan() {
   const qc = useQueryClient()
+  const { isOffice } = useAuth()   // Umterminieren ist Büro/Dispo (ADR-0014); Techniker sieht den Kalender nur lesend
   const HEUTE = localDay(new Date())   // lokaler Tag im Render (kein Modul-Konstant, das über Mitternacht veraltet)
   const { data: tasks } = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
   const { data: techniker } = useQuery({ queryKey: ['technicians'], queryFn: tasksApi.technicians })
@@ -202,10 +204,10 @@ export default function Plan() {
                       <span className="block text-(--color-ink-muted)">
                         {t.task.customerName} · {t.task.postalCode} {t.task.city}
                       </span>
-                      {edit?.taskId === t.task.id ? (
+                      {isOffice && edit?.taskId === t.task.id ? (
                         <Umterminieren edit={edit} {...formularProps} />
                       ) : (
-                        t.task.status !== 'completed' && (
+                        isOffice && t.task.status !== 'completed' && (
                           <button onClick={() => startEdit(t, tk.id)}
                             className="mt-2 text-xs text-(--color-accent) hover:underline">
                             Verschieben
@@ -252,7 +254,7 @@ export default function Plan() {
                         <div className="mt-1 space-y-1">
                           {termine.length === 0 && <span className="text-(--color-ink-muted)">—</span>}
                           {termine.map((t) => (
-                            t.task.status === 'completed' ? (
+                            !isOffice || t.task.status === 'completed' ? (
                               <div key={t.task.id} className="truncate">
                                 <span className="tabular-nums text-(--color-ink-muted)">{localTime(t.start)}</span>{' '}
                                 {t.task.assetLabel}

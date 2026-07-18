@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { protocolsApi, tasksApi } from '../api'
+import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
 import type {
   BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, MaintenanceTask,
@@ -23,6 +24,7 @@ const fmtSlot = (iso: string) =>
 export default function Aufgaben() {
   const TODAY = localDay(new Date())   // lokaler Tag im Render (kein Modul-Konstant, das über Mitternacht veraltet)
   const qc = useQueryClient()
+  const { isOffice } = useAuth()   // Zuweisen/Terminieren ist Büro/Dispo (ADR-0014); „Wartung starten" bleibt Feldarbeit
   const navigate = useNavigate()
   const { data: tasks } = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
   const { data: techniker } = useQuery({ queryKey: ['technicians'], queryFn: tasksApi.technicians })
@@ -143,7 +145,7 @@ export default function Aufgaben() {
           onChange={(e) => setPlzFilter(e.target.value)} />
       </div>
 
-      {ausgewaehlt.length > 0 && (
+      {isOffice && ausgewaehlt.length > 0 && (
         <div className="mt-3 space-y-3 rounded-lg border border-(--color-accent) bg-(--color-surface-raised) p-3 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             {/* Zähler = sichtbare Ausgewählte (= worauf beide Aktionen wirken). */}
@@ -240,9 +242,11 @@ export default function Aufgaben() {
           <thead>
             <tr className="border-b border-(--color-line) text-left text-(--color-ink-muted)">
               <th className="p-3">
-                <input type="checkbox" aria-label="Alle sichtbaren auswählen"
-                  checked={gefiltert.length > 0 && ausgewaehlt.length === gefiltert.length}
-                  onChange={alleSichtbaren} />
+                {isOffice && (
+                  <input type="checkbox" aria-label="Alle sichtbaren auswählen"
+                    checked={gefiltert.length > 0 && ausgewaehlt.length === gefiltert.length}
+                    onChange={alleSichtbaren} />
+                )}
               </th>
               <th className="p-3 font-medium">Anlage / Kunde</th>
               <th className="p-3 font-medium">Fällig</th>
@@ -263,8 +267,10 @@ export default function Aufgaben() {
               return (
                 <tr key={t.id} className="border-b border-(--color-line) last:border-0">
                   <td className="p-3">
-                    <input type="checkbox" checked={selected.has(t.id)}
-                      onChange={() => toggle(t.id)} aria-label={`${t.assetLabel} auswählen`} />
+                    {isOffice && (
+                      <input type="checkbox" checked={selected.has(t.id)}
+                        onChange={() => toggle(t.id)} aria-label={`${t.assetLabel} auswählen`} />
+                    )}
                   </td>
                   <td className="p-3">
                     <span className="font-medium">{t.assetLabel}</span>

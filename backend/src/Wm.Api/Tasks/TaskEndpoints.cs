@@ -48,7 +48,7 @@ public static class TaskEndpoints
                 : Results.Ok(TaskDto.From(row));
         });
 
-        // POST /tasks/bulk-assign
+        // POST /tasks/bulk-assign  (Dispo/Büro — ADR-0014)
         api.MapPost("/tasks/bulk-assign", async (
             BulkAssignRequest req, BulkAssignService service, TaskQueryRepository repo,
             CancellationToken ct) =>
@@ -61,9 +61,9 @@ public static class TaskEndpoints
             var outcomes = await service.AssignAsync(req.TaskIds, req.TechnicianId, ct);
             return Results.Ok(outcomes.Select(o =>
                 new BulkItemOutcomeDto(o.TaskId, o.Success, o.Error)).ToList());
-        });
+        }).RequireAuthorization("office");
 
-        // POST /tasks/bulk-schedule (noch kein UI — Vertrag vollständig umgesetzt)
+        // POST /tasks/bulk-schedule  (Dispo/Büro — ADR-0014)
         api.MapPost("/tasks/bulk-schedule", async (
             BulkScheduleRequest req, BulkSchedulingService service, CancellationToken ct) =>
         {
@@ -76,6 +76,6 @@ public static class TaskEndpoints
                 i.TaskId, i.Success, i.Error,
                 i.Conflicts.Select(c => new ConflictDto(c.ExistingTaskId, c.OverlapStart, c.OverlapEnd)).ToList()
             )).ToList()));
-        });
+        }).RequireAuthorization("office");
     }
 }

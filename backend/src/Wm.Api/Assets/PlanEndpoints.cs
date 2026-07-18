@@ -38,7 +38,7 @@ public static class PlanEndpoints
 
             var (deleted, created) = await planService.RecalculateAfterPlanChangeAsync(plan.Id, ct);
             return Results.Ok(new PlanSaveResponse(MaintenancePlanDto.From(plan), deleted, created));
-        });
+        }).RequireAuthorization("office");   // Planpflege ist Büro/Dispo (ADR-0014)
 
         api.MapDelete("/", async (
             Guid assetId, PlanRepository repo, IMaintenanceTaskRepository tasks, IClock clock,
@@ -50,7 +50,7 @@ public static class PlanEndpoints
             if (planId is { } id)
                 await tasks.DeleteUnscheduledFutureTasksAsync(id, clock.Today, ct);
             return Results.NoContent();
-        });
+        }).RequireAuthorization("office");
 
         api.MapPost("/generate", async (
             Guid assetId, PlanRepository repo, MaintenancePlanService planService, CancellationToken ct) =>
@@ -61,6 +61,6 @@ public static class PlanEndpoints
                     title: "Nicht gefunden", detail: "Kein Wartungsplan für diese Anlage.");
             var created = await planService.GenerateForPlanAsync(id, ct);
             return Results.Ok(new { created });
-        });
+        }).RequireAuthorization("office");
     }
 }

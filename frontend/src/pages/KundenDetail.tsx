@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { assetsApi, customersApi } from '../api'
+import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
 import type { Asset, AssetCategory, MaintenancePlan, Property } from '../api/types'
 
@@ -17,6 +18,7 @@ export default function KundenDetail() {
     queryKey: ['properties', id], queryFn: () => assetsApi.propertiesByCustomer(id),
   })
   const qc = useQueryClient()
+  const { isOffice } = useAuth()   // Stammdatenpflege ist Büro/Dispo (ADR-0014); Techniker sieht die Akte nur lesend
   const [neuesObjekt, setNeuesObjekt] = useState(false)
 
   const createProperty = useMutation({
@@ -46,10 +48,12 @@ export default function KundenDetail() {
 
       <div className="mt-6 flex items-center justify-between">
         <h2 className="text-lg font-semibold">Objekte</h2>
-        <button onClick={() => setNeuesObjekt(true)}
-          className="rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink)">
-          Objekt anlegen
-        </button>
+        {isOffice && (
+          <button onClick={() => setNeuesObjekt(true)}
+            className="rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink)">
+            Objekt anlegen
+          </button>
+        )}
       </div>
 
       {neuesObjekt && (
@@ -93,6 +97,7 @@ function NeuesObjektFormular(props: {
 
 function ObjektKarte({ property }: { property: Property }) {
   const qc = useQueryClient()
+  const { isOffice } = useAuth()
   const { data: rooms } = useQuery({
     queryKey: ['rooms', property.id], queryFn: () => assetsApi.roomsByProperty(property.id),
   })
@@ -131,14 +136,16 @@ function ObjektKarte({ property }: { property: Property }) {
             <p className="mt-0.5 text-sm text-(--color-warn)">⚑ {property.accessNotes}</p>
           )}
         </div>
-        <div className="flex shrink-0 gap-2">
-          <button onClick={() => setBearbeiten(!bearbeiten)}
-            className="text-xs text-(--color-ink-muted) hover:underline">Bearbeiten</button>
-          <button onClick={() => setNeueAnlage(true)}
-            className="rounded border border-(--color-accent) px-2 py-1 text-xs font-medium text-(--color-accent)">
-            + Anlage
-          </button>
-        </div>
+        {isOffice && (
+          <div className="flex shrink-0 gap-2">
+            <button onClick={() => setBearbeiten(!bearbeiten)}
+              className="text-xs text-(--color-ink-muted) hover:underline">Bearbeiten</button>
+            <button onClick={() => setNeueAnlage(true)}
+              className="rounded border border-(--color-accent) px-2 py-1 text-xs font-medium text-(--color-accent)">
+              + Anlage
+            </button>
+          </div>
+        )}
       </div>
 
       {bearbeiten && (
@@ -154,12 +161,14 @@ function ObjektKarte({ property }: { property: Property }) {
             {r.name}
           </span>
         ))}
-        <input value={neuerRaum} onChange={(e) => setNeuerRaum(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && neuerRaum.trim() !== '') createRoom.mutate(neuerRaum)
-          }}
-          placeholder="+ Raum (Enter)"
-          className="w-28 rounded-full border border-dashed border-(--color-line) bg-transparent px-2 py-0.5 text-xs" />
+        {isOffice && (
+          <input value={neuerRaum} onChange={(e) => setNeuerRaum(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && neuerRaum.trim() !== '') createRoom.mutate(neuerRaum)
+            }}
+            placeholder="+ Raum (Enter)"
+            className="w-28 rounded-full border border-dashed border-(--color-line) bg-transparent px-2 py-0.5 text-xs" />
+        )}
       </div>
 
       {/* Anlagen */}
@@ -233,6 +242,7 @@ function AnlagenZeile({ asset, rooms, categories }: {
   asset: Asset; rooms: { id: string; name: string }[]; categories: AssetCategory[]
 }) {
   const qc = useQueryClient()
+  const { isOffice } = useAuth()
   const raum = rooms.find((r) => r.id === asset.roomId)?.name
   const [offen, setOffen] = useState(false)
   const [bearbeiten, setBearbeiten] = useState(false)
@@ -265,12 +275,17 @@ function AnlagenZeile({ asset, rooms, categories }: {
           {raum && <span className="text-(--color-ink-muted)"> · {raum}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-3">
-          <button onClick={() => { setBearbeiten(!bearbeiten); setOffen(false) }}
-            className="text-xs text-(--color-ink-muted) hover:underline">Bearbeiten</button>
-          <button onClick={() => { setOffen(!offen); setBearbeiten(false) }}
-            className="text-xs text-(--color-accent) hover:underline">
-            {plan ? `Wartung alle ${plan.intervalMonths} Mon.` : 'Wartungsplan +'}
-          </button>
+          {isOffice && (
+            <button onClick={() => { setBearbeiten(!bearbeiten); setOffen(false) }}
+              className="text-xs text-(--color-ink-muted) hover:underline">Bearbeiten</button>
+          )}
+          {/* Techniker sieht einen bestehenden Plan lesend; „Wartungsplan +" (Neuanlage) nur Büro. */}
+          {(isOffice || plan) && (
+            <button onClick={() => { setOffen(!offen); setBearbeiten(false) }}
+              className="text-xs text-(--color-accent) hover:underline">
+              {plan ? `Wartung alle ${plan.intervalMonths} Mon.` : 'Wartungsplan +'}
+            </button>
+          )}
         </div>
       </div>
       {bearbeiten && (
@@ -351,6 +366,7 @@ function AnlageBearbeitenFormular(props: {
 function WartungsplanKarte(props: {
   asset: Asset; plan: MaintenancePlan | null; categories: AssetCategory[]; onSaved: () => void
 }) {
+  const { isOffice } = useAuth()
   const kategorie = props.categories.find((c) => c.id === props.asset.categoryId)
   const [intervalMonths, setIntervalMonths] = useState(
     props.plan?.intervalMonths ?? kategorie?.defaultIntervalMonths ?? 12)
@@ -369,6 +385,19 @@ function WartungsplanKarte(props: {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['plan', props.asset.id] }); props.onSaved() },
   })
   const planFehler = save.error ?? deactivate.error   // Serverfehler sonst still
+
+  // Techniker sehen den Plan nur lesend (Planpflege ist Büro/Dispo, ADR-0014);
+  // erreichbar ist die Karte für sie ohnehin nur bei bestehendem Plan.
+  if (!isOffice) {
+    return (
+      <div className="mt-2 rounded border border-(--color-line) bg-(--color-surface) p-3 text-sm text-(--color-ink-muted)">
+        {props.plan
+          ? <>Wartung alle {props.plan.intervalMonths} Monate{props.plan.preferredMonth
+              ? ` · bevorzugt ${MONATE[props.plan.preferredMonth - 1]}` : ''}.</>
+          : <>Kein aktiver Wartungsplan.</>}
+      </div>
+    )
+  }
 
   const feld = 'rounded border border-(--color-line) bg-(--color-surface) px-2 py-1.5 text-sm'
   return (

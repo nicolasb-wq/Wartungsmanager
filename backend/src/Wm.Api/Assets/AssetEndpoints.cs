@@ -24,7 +24,7 @@ public static class AssetEndpoints
             return created is null
                 ? NotFound("Kunde nicht gefunden.")
                 : Results.Created($"/api/properties/{created.Id}", PropertyDto.From(created));
-        });
+        }).RequireAuthorization("office");
 
         api.MapPut("/properties/{id:guid}", async (
             Guid id, PropertyInput input, AssetsRepository repo, CancellationToken ct) =>
@@ -32,7 +32,7 @@ public static class AssetEndpoints
             if (input.Validate() is { } problem) return problem;
             var updated = await repo.UpdatePropertyAsync(id, input.ToEntity(Guid.Empty), ct);
             return updated is null ? NotFound("Objekt nicht gefunden.") : Results.Ok(PropertyDto.From(updated));
-        });
+        }).RequireAuthorization("office");
 
         // ---- Räume ----
         api.MapGet("/properties/{propertyId:guid}/rooms", async (
@@ -47,7 +47,7 @@ public static class AssetEndpoints
             return created is null
                 ? NotFound("Objekt nicht gefunden.")
                 : Results.Created($"/api/rooms/{created.Id}", RoomDto.From(created));
-        });
+        }).RequireAuthorization("office");
 
         // ---- Anlagen ----
         api.MapGet("/properties/{propertyId:guid}/assets", async (
@@ -62,7 +62,7 @@ public static class AssetEndpoints
             return created is null
                 ? NotFound("Objekt nicht gefunden.")
                 : Results.Created($"/api/assets/{created.Id}", AssetDto.From(created));
-        });
+        }).RequireAuthorization("office");
 
         api.MapPut("/assets/{id:guid}", async (
             Guid id, AssetInput input, AssetsRepository repo, CancellationToken ct) =>
@@ -70,7 +70,7 @@ public static class AssetEndpoints
             if (input.Validate() is { } problem) return problem;
             var updated = await repo.UpdateAssetAsync(id, input.ToEntity(Guid.Empty), ct);
             return updated is null ? NotFound("Anlage nicht gefunden.") : Results.Ok(AssetDto.From(updated));
-        });
+        }).RequireAuthorization("office");
 
         // ---- Katalog (Umlaut-/case-insensitive Suche ≡ Mock) ----
         api.MapGet("/asset-categories", async (
