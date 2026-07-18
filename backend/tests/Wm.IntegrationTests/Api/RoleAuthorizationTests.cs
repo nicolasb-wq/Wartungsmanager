@@ -58,11 +58,11 @@ public sealed class RoleAuthorizationTests(PostgresFixture fx) : ApiTestBase(fx)
         // Verkaufschancen-Status
         Assert.Equal(HttpStatusCode.Forbidden,
             (await tech.PostAsJsonAsync($"/api/defects/{Guid.NewGuid()}/status", new { target = "won" })).StatusCode);
-        // Anlagen-/Objektregister
+        // Objektregister (Gebäude/Adresse) bleibt Büro
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await tech.PutAsJsonAsync($"/api/assets/{Guid.NewGuid()}",
-                new { label = "Kessel", assetType = "heating" })).StatusCode);
-        // Planpflege
+            (await tech.PutAsJsonAsync($"/api/properties/{Guid.NewGuid()}",
+                new { label = "Objekt" })).StatusCode);
+        // Planpflege (Erinnerungs-Kadenz) bleibt Büro
         Assert.Equal(HttpStatusCode.Forbidden,
             (await tech.PutAsJsonAsync($"/api/assets/{Guid.NewGuid()}/plan",
                 new { intervalMonths = 12 })).StatusCode);
@@ -84,6 +84,17 @@ public sealed class RoleAuthorizationTests(PostgresFixture fx) : ApiTestBase(fx)
             new { target = "scheduled" });
         Assert.NotEqual(HttpStatusCode.Forbidden, status.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, status.StatusCode);
+
+        // Anlagen-Stammdaten im Feld (ADR-0014, „Feld darf"): Anlage/Raum anlegen +
+        // Anlage korrigieren sind Feldarbeit — KEIN 403 (fehlendes Objekt ⇒ 404).
+        Assert.NotEqual(HttpStatusCode.Forbidden,
+            (await tech.PutAsJsonAsync($"/api/assets/{Guid.NewGuid()}", new { label = "Kessel" })).StatusCode);
+        Assert.NotEqual(HttpStatusCode.Forbidden,
+            (await tech.PostAsJsonAsync($"/api/properties/{Guid.NewGuid()}/assets",
+                new { label = "Kessel" })).StatusCode);
+        Assert.NotEqual(HttpStatusCode.Forbidden,
+            (await tech.PostAsJsonAsync($"/api/properties/{Guid.NewGuid()}/rooms",
+                new { name = "Heizungskeller" })).StatusCode);
     }
 
     [Fact]

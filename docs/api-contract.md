@@ -54,13 +54,14 @@ Rate-Limit auf `/login` und `/register`.
 **Rollen-Autorisierung (ADR-0014).** Drei Ebenen; der Token trägt die Rolle als
 `ClaimTypes.Role` (`admin`/`office`/`technician`):
 - **admin:** Users-CRUD (`/users*`), Org-Einstellungen (`/org/settings`), Audit (`/audit*`).
-- **office (admin+office):** alle CRM-/Stammdaten-Schreibzugriffe (`POST/PUT/DELETE
-  /customers*`, `POST/PUT /properties|rooms|assets*`), Planpflege
+- **office (admin+office):** Kunden-Schreiben (`POST/PUT/DELETE /customers*`),
+  Objekte (`POST /customers/{id}/properties`, `PUT /properties/{id}`), Planpflege
   (`PUT/DELETE/POST /assets/{id}/plan*`), Bulk-Terminierung (`/tasks/bulk-assign`,
   `/tasks/bulk-schedule`), CSV-Import (`/customers/import`), Verkaufschancen-Status
   (`POST /defects/{id}/status`).
 - **alle Rollen (nur angemeldet):** Feldarbeit (`POST /tasks/{id}/status`, alle
-  `/protocols*`) und **sämtliche GET-Lesezugriffe**.
+  `/protocols*`, **Anlagen** `POST /properties/{id}/assets` + `PUT /assets/{id}`,
+  **Räume** `POST /properties/{id}/rooms`) und **sämtliche GET-Lesezugriffe**.
 
 Verletzung ⇒ **403**. Das Frontend spiegelt das (blendet office-only Schreib-
 Aktionen für Techniker aus, `useAuth().isOffice`).

@@ -136,16 +136,17 @@ function ObjektKarte({ property }: { property: Property }) {
             <p className="mt-0.5 text-sm text-(--color-warn)">⚑ {property.accessNotes}</p>
           )}
         </div>
-        {isOffice && (
-          <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 gap-2">
+          {/* Objekt (Gebäude/Adresse) bearbeiten bleibt Büro; Anlage anlegen ist Feldarbeit. */}
+          {isOffice && (
             <button onClick={() => setBearbeiten(!bearbeiten)}
               className="text-xs text-(--color-ink-muted) hover:underline">Bearbeiten</button>
-            <button onClick={() => setNeueAnlage(true)}
-              className="rounded border border-(--color-accent) px-2 py-1 text-xs font-medium text-(--color-accent)">
-              + Anlage
-            </button>
-          </div>
-        )}
+          )}
+          <button onClick={() => setNeueAnlage(true)}
+            className="rounded border border-(--color-accent) px-2 py-1 text-xs font-medium text-(--color-accent)">
+            + Anlage
+          </button>
+        </div>
       </div>
 
       {bearbeiten && (
@@ -161,14 +162,13 @@ function ObjektKarte({ property }: { property: Property }) {
             {r.name}
           </span>
         ))}
-        {isOffice && (
-          <input value={neuerRaum} onChange={(e) => setNeuerRaum(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && neuerRaum.trim() !== '') createRoom.mutate(neuerRaum)
-            }}
-            placeholder="+ Raum (Enter)"
-            className="w-28 rounded-full border border-dashed border-(--color-line) bg-transparent px-2 py-0.5 text-xs" />
-        )}
+        {/* Raum anlegen ist Feldarbeit (Anlage vor Ort platzieren, ADR-0014). */}
+        <input value={neuerRaum} onChange={(e) => setNeuerRaum(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && neuerRaum.trim() !== '') createRoom.mutate(neuerRaum)
+          }}
+          placeholder="+ Raum (Enter)"
+          className="w-28 rounded-full border border-dashed border-(--color-line) bg-transparent px-2 py-0.5 text-xs" />
       </div>
 
       {/* Anlagen */}
@@ -275,10 +275,9 @@ function AnlagenZeile({ asset, rooms, categories }: {
           {raum && <span className="text-(--color-ink-muted)"> · {raum}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-3">
-          {isOffice && (
-            <button onClick={() => { setBearbeiten(!bearbeiten); setOffen(false) }}
-              className="text-xs text-(--color-ink-muted) hover:underline">Bearbeiten</button>
-          )}
+          {/* Anlage bearbeiten (Stammdaten wie Seriennummer) ist Feldarbeit (ADR-0014). */}
+          <button onClick={() => { setBearbeiten(!bearbeiten); setOffen(false) }}
+            className="text-xs text-(--color-ink-muted) hover:underline">Bearbeiten</button>
           {/* Techniker sieht einen bestehenden Plan lesend; „Wartungsplan +" (Neuanlage) nur Büro. */}
           {(isOffice || plan) && (
             <button onClick={() => { setOffen(!offen); setBearbeiten(false) }}

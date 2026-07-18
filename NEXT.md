@@ -14,9 +14,11 @@
   - **Block 2 (Härtung):** Rollen-Policy `office` (admin+office) auf ALLE
     Büro-Mutationen (CRM/Pläne/Bulk-Terminierung/CSV-Import/Verkaufschancen);
     Feldarbeit (Aufgabenstatus/Protokolle) + GETs bleiben offen; admin-only
-    unverändert (ADR-0014). Frontend spiegelt (`useAuth().isOffice`): office-only
-    Schreib-Aktionen für Techniker ausgeblendet, Lesesichten bleiben, Plan-Karte
-    read-only. Bewiesen: RoleAuthorizationTests (3).
+    unverändert (ADR-0014). **Nutzerentscheidung „Feld darf":** Anlagen-Stammdaten
+    (Anlage/Raum anlegen + Anlage korrigieren, z. B. Seriennummer) sind Feldarbeit;
+    Objekte/Pläne/CRM bleiben Büro. Frontend spiegelt (`useAuth().isOffice`):
+    office-only Schreib-Aktionen für Techniker ausgeblendet, Lesesichten +
+    Anlagen-Bearbeitung bleiben, Plan-Karte read-only. Bewiesen: RoleAuthorizationTests (3).
   - **Block 3 (Erinnerungen echt versenden, ADR-0015):** SMTP-Weg erstmals
     bewiesen (SmtpMailTransportTests gegen In-Process-Sink — vorher IMMER
     gefälscht). **Stillen Template-Drift behoben:** Planer nutzt
