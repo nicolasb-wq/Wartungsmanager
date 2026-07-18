@@ -56,3 +56,9 @@ public sealed class ProtocolCompletionService(IProtocolPort port)
 public sealed class ProtocolNotFoundException(Guid id)
     : Exception($"Protokoll {id} nicht gefunden (oder fremde Org — RLS).");
 public sealed class ProtocolIncompleteException(string message) : Exception(message);
+
+/// <summary>Ein ECHTER paralleler Doppel-Complete (Race zwischen Idempotenz-Lesen
+/// und Schreiben): der Verlierer sieht 0 Entwurfs-Zeilen. Der Controller übersetzt
+/// das in 409 (Konflikt) statt in einen 500er.</summary>
+public sealed class ProtocolNotDraftException(Guid id)
+    : Exception($"Protokoll {id} ist nicht (mehr) im Entwurfsstatus — paralleler Abschluss.");

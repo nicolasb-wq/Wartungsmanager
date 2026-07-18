@@ -56,7 +56,7 @@ public sealed class MaintenancePlanService(
         var info = await tasks.GetStatusAsync(taskId, ct)
             ?? throw new TaskNotFoundException(taskId);
         TaskStateMachine.EnsureTransition(info.Status, TaskStatus.Completed);
-        await tasks.UpdateStatusAsync(taskId, TaskStatus.Completed, ct);
+        await tasks.UpdateStatusAsync(taskId, info.Status, TaskStatus.Completed, ct);   // geguarded (TOCTOU)
         await plans.SetLastCompletedOnAsync(info.PlanId, clock.Today, ct);
     }
 }

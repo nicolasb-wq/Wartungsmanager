@@ -45,6 +45,10 @@ public sealed class DomainExceptionHandler(
         {
             InvalidTransitionException or InvalidDefectTransitionException
                 => (StatusCodes.Status409Conflict, ex.Message, "Statusübergang nicht erlaubt"),
+            Wm.Domain.Maintenance.Application.TaskStatusConflictException
+            or Wm.Domain.Documents.Application.ProtocolNotDraftException
+                // Nebenläufiger Statuswechsel / paralleler Doppel-Complete (Race-Verlierer).
+                => (StatusCodes.Status409Conflict, ex.Message, "Nebenläufiger Konflikt"),
             ProtocolIncompleteException
                 => (StatusCodes.Status422UnprocessableEntity, ex.Message, "Protokoll unvollständig"),
             Wm.Infrastructure.Pdf.ProtocolNotCompletedException

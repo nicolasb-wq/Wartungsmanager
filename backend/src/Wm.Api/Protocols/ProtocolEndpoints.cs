@@ -59,6 +59,17 @@ public static class ProtocolEndpoints
             ProtocolRepository repo, Wm.Infrastructure.Audit.AuditLogger audit, HttpContext http,
             CancellationToken ct) =>
         {
+            // completedOn fließt in plan.last_completed_on → Basis der Folge-Fälligkeit.
+            // Fehlt das Feld, ist es default(0001-01-01); ein Zukunftsdatum verschöbe
+            // den Zyklus. Beides abweisen (Backdatieren auf ein reales Datum bleibt erlaubt).
+            if (req.CompletedOn == default || req.CompletedOn > DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1)))
+                return Validator.Single("completedOn", "Abschlussdatum fehlt oder liegt in der Zukunft.");
+            // Signatur ist eine PNG-Data-URL; der Renderer deckelt bei 2 MB Bilddaten
+            // (ADR-0009). Hier die Rohlänge begrenzen, damit keine Riesenblobs in die DB
+            // wandern, die nie gerendert werden (~3 MB decodiert ≈ 4 Mio Base64-Zeichen).
+            if (req.SignatureDataUrl is { Length: > 4_000_000 })
+                return Validator.Single("signatureDataUrl", "Die Unterschrift ist zu groß.");
+
             var result = await service.CompleteAsync(id, req.SignerName, req.SignatureDataUrl,
                 req.CustomerAbsent, req.CompletedOn, ct);
             var p = await repo.GetAsync(id, ct);

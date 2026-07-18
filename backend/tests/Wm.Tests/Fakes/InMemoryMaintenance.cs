@@ -90,4 +90,14 @@ public sealed class FakePlanAndTaskStore : IMaintenancePlanRepository, IMaintena
         _tasks.First(t => t.Id == taskId).Status = newStatus;
         return Task.CompletedTask;
     }
+
+    public Task UpdateStatusAsync(Guid taskId, TaskStatus expectedStatus, TaskStatus newStatus,
+        CancellationToken ct = default)
+    {
+        var row = _tasks.First(t => t.Id == taskId);
+        if (row.Status != expectedStatus)
+            throw new TaskStatusConflictException(taskId);   // TOCTOU-Guard wie im Adapter
+        row.Status = newStatus;
+        return Task.CompletedTask;
+    }
 }

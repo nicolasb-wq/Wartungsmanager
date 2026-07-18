@@ -157,7 +157,7 @@ internal static class WmModelConfig
         b.Entity<Property>().HasMany(p => p.Rooms).WithOne()
             .HasForeignKey(r => r.PropertyId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<ChecklistTemplate>().HasMany(t => t.Items).WithOne()
-            .HasForeignKey(i => i.TemplateId).OnDelete(DeleteBehavior.Restrict);
+            .HasForeignKey(i => i.TemplateId).OnDelete(DeleteBehavior.Cascade);   // 006: ON DELETE CASCADE
         b.Entity<Protocol>().HasMany(p => p.Items).WithOne()
             .HasForeignKey(i => i.ProtocolId).OnDelete(DeleteBehavior.Cascade);   // 008: ON DELETE CASCADE
         b.Entity<ProtocolPdf>().HasOne<Protocol>().WithOne()

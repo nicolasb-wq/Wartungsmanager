@@ -74,9 +74,10 @@ public sealed class ProtocolDefectAdapterTests(PostgresFixture fx)
         Assert.Equal(completedOn, await fx.RawScalar(
             "SELECT last_completed_on FROM maintenance_plan WHERE id = @id", ("id", s.PlanId)));
 
-        // Zweiter DIREKTER Port-Aufruf (Race-Verlierer): 0 Zeilen im Draft-Filter ⇒ wirft,
-        // OHNE in den Freeze-Trigger zu laufen — B6 übersetzt das in 409.
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+        // Zweiter DIREKTER Port-Aufruf (Race-Verlierer): 0 Zeilen im Draft-Filter ⇒
+        // ProtocolNotDraftException, OHNE in den Freeze-Trigger zu laufen — der
+        // Handler übersetzt das in 409 (nicht 500).
+        var ex = await Assert.ThrowsAsync<Wm.Domain.Documents.Application.ProtocolNotDraftException>(
             () => port.CompleteAsync(s.ProtocolId, "hash-anders", null, null, true,
                 s.TaskId, s.PlanId, completedOn));
         Assert.Contains("nicht (mehr) im Entwurfsstatus", ex.Message);

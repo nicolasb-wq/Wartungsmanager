@@ -96,6 +96,16 @@ public sealed class MaintenanceAdapterTests(PostgresFixture fx)
         await repo.UpdateStatusAsync(id, TaskStatus.Scheduled);
         Assert.Equal(TaskStatus.Scheduled, (await repo.GetStatusAsync(id))!.Status);
 
+        // TOCTOU-Guard (geguardete Überladung): stimmt der erwartete Alt-Status
+        // nicht mehr (paralleler Wechsel), trifft das UPDATE 0 Zeilen ⇒ Konflikt,
+        // der Status bleibt unverändert (kein Lost Update).
+        await Assert.ThrowsAsync<TaskStatusConflictException>(
+            () => repo.UpdateStatusAsync(id, TaskStatus.Due, TaskStatus.Confirmed));   // erwartet Due, ist aber Scheduled
+        Assert.Equal(TaskStatus.Scheduled, (await repo.GetStatusAsync(id))!.Status);
+        // Mit korrektem Alt-Status greift der Wechsel.
+        await repo.UpdateStatusAsync(id, TaskStatus.Scheduled, TaskStatus.Confirmed);
+        Assert.Equal(TaskStatus.Confirmed, (await repo.GetStatusAsync(id))!.Status);
+
         Assert.Null(await repo.GetStatusAsync(Guid.NewGuid()));
         await Assert.ThrowsAsync<TaskNotFoundException>(
             () => repo.UpdateStatusAsync(Guid.NewGuid(), TaskStatus.Confirmed));

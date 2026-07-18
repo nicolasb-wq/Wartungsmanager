@@ -8,6 +8,14 @@ namespace Wm.Domain.Audit;
 /// `action` ist ein semantischer Code ('org.settings_changed', 'user.role_changed',
 /// 'protocol.completed'), `summary` der deutsche Klartext fürs Admin-Protokoll.
 /// Die DB-Spalte `diff` (jsonb) bleibt bewusst ungemappt (optional, später).
+///
+/// BEWUSST org-gebunden (ITenantEntity): Jeder Eintrag gehört zu genau einer Org
+/// und wird über den Tenant-Interceptor gesetzt + per RLS gelesen. Die DB-Spalte
+/// `organization_id` ist zwar nullable (Policy 007 ließe org-lose System-Events
+/// theoretisch zu), aber die Anwendung erzeugt solche NICHT — alle Audit-Aufrufe
+/// laufen im Org-Scope (Endpoints im Request-Tenant, Jobs via TenantScopeRunner).
+/// Der DB-Spielraum bleibt als Reserve; das Modell bildet die tatsächliche,
+/// engere Realität ab (kein Drift im Normalpfad).
 /// </summary>
 public class AuditLog : ITenantEntity
 {

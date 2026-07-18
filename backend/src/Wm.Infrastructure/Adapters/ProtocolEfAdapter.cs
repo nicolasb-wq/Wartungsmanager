@@ -55,9 +55,8 @@ public sealed class ProtocolEfAdapter(WmDbContext ctx) : IProtocolPort
                     .SetProperty(p => p.CustomerAbsent, customerAbsent)
                     .SetProperty(p => p.CompletedAt, DateTimeOffset.UtcNow), ct);
             if (frozen == 0)
-                throw new InvalidOperationException(
-                    $"Protokoll {protocolId} ist nicht (mehr) im Entwurfsstatus — " +
-                    "paralleler Abschluss oder unbekannte Id. Keine Änderung geschrieben.");
+                // Race-Verlierer: der Handler übersetzt das in 409 (nicht 500).
+                throw new ProtocolNotDraftException(protocolId);
 
             var taskDone = await ctx.MaintenanceTasks
                 .Where(t => t.Id == taskId)

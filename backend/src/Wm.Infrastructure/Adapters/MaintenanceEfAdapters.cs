@@ -91,6 +91,20 @@ public sealed class MaintenanceTaskEfRepository(WmDbContext ctx, ITenantContext 
             if (updated == 0)
                 throw new TaskNotFoundException(taskId);
         }, ct);
+
+    public Task UpdateStatusAsync(Guid taskId, TaskStatus expectedStatus, TaskStatus newStatus,
+        CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            // Alt-Status im WHERE (TOCTOU-Guard): der Race-Verlierer trifft 0 Zeilen.
+            var updated = await ctx.MaintenanceTasks
+                .Where(t => t.Id == taskId && t.Status == expectedStatus)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, newStatus), ct);
+            if (updated == 0)
+                // Existenz wurde vom Service unmittelbar davor geprüft ⇒ 0 Zeilen
+                // bedeutet: der Status hat sich parallel geändert (Konflikt).
+                throw new TaskStatusConflictException(taskId);
+        }, ct);
 }
 
 /// <summary>

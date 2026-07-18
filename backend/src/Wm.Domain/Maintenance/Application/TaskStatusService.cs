@@ -13,6 +13,15 @@ public sealed class TaskStatusService(IMaintenanceTaskRepository tasks)
         var info = await tasks.GetStatusAsync(taskId, ct)
             ?? throw new TaskNotFoundException(taskId);
         TaskStateMachine.EnsureTransition(info.Status, target);   // wirft bei verboten
-        await tasks.UpdateStatusAsync(taskId, target, ct);
+        // TOCTOU-Guard: der erwartete Alt-Status wandert in die WHERE-Klausel des
+        // UPDATE. Hat ein paralleler Wechsel den Status zwischen Lesen und Schreiben
+        // verändert, trifft das UPDATE 0 Zeilen → Konflikt (kein Lost Update, der
+        // einen von der Zustandsmaschine verbotenen Endzustand hinterlassen könnte).
+        await tasks.UpdateStatusAsync(taskId, info.Status, target, ct);
     }
 }
+
+/// <summary>Nebenläufiger Statuswechsel: der erwartete Alt-Status stimmt beim
+/// Schreiben nicht mehr (paralleler Wechsel). Controller → 409.</summary>
+public sealed class TaskStatusConflictException(Guid id)
+    : Exception($"Aufgabe {id} wurde parallel geändert — Statuswechsel abgebrochen.");

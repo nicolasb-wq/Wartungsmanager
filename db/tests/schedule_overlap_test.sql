@@ -63,6 +63,17 @@ BEGIN
       scheduled_start='2027-01-10 10:30+00', scheduled_end='2027-01-10 11:00+00'
      WHERE id='bbbbbbbb-0000-0000-0000-0000000000f2';
     RAISE NOTICE 'PASS S5: Storniert blockiert nicht (Overlap mit cancelled erlaubt)';
+
+    -- S6 (Migration 020): ABGESCHLOSSENE Einsätze blockieren die Neuplanung nicht
+    -- mehr — der Constraint gilt jetzt nur für scheduled/confirmed/in_progress
+    -- (Angleichung an die App-Konfliktprüfung/BookedStatuses). f2 (e1, 10:30–11:00)
+    -- abschließen, dann f1 in GENAU dieses Fenster (e1) legen — vor 020 hätte der
+    -- abgeschlossene f2 das als exclusion_violation blockiert.
+    UPDATE maintenance_task SET status='completed' WHERE id='bbbbbbbb-0000-0000-0000-0000000000f2';
+    UPDATE maintenance_task SET status='scheduled', assigned_user_id='bbbbbbbb-0000-0000-0000-0000000000e1',
+      scheduled_start='2027-01-10 10:30+00', scheduled_end='2027-01-10 11:00+00'
+     WHERE id='bbbbbbbb-0000-0000-0000-0000000000f1';
+    RAISE NOTICE 'PASS S6: Abgeschlossener Einsatz blockiert Neuplanung nicht (Migration 020)';
 END $$;
 
 ROLLBACK;

@@ -38,6 +38,11 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
         | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
     o.KnownIPNetworks.Clear();
     o.KnownProxies.Clear();
+    // WARNUNG: „trust all X-Forwarded-*" ist NUR sicher, weil die API im Compose
+    // KEINEN Host-Port hat (nur Caddy erreicht sie im internen Netz). Wird der
+    // API-Port je direkt veröffentlicht, MUSS hier stattdessen die Proxy-IP als
+    // KnownProxies eingetragen werden — sonst kann jeder Client X-Forwarded-For
+    // fälschen (Rate-Limit-Umgehung am /api/auth-Limiter, Feed-URL-Host-Spoofing).
 });
 
 // Enums als snake_case-Strings über den gesamten JSON-Verkehr (Vertrag: 'in_progress',

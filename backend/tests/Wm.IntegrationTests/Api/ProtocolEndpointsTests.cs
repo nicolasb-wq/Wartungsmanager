@@ -16,6 +16,9 @@ namespace Wm.IntegrationTests.Api;
 /// </summary>
 public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
 {
+    // Abschlussdatum = heute: der Endpoint weist Zukunftsdaten jetzt als 422 ab.
+    private static readonly string Today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+
     private async Task<(HttpClient Client, Guid TaskId)> SeedGasthermeTask()
     {
         var (client, orgId) = await RegisterAsync();
@@ -141,7 +144,7 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
 
         // complete mit Unterschrift
         var complete = await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
-            new { signerName = "Herr Petersen", customerAbsent = false, completedOn = "2027-07-15" });
+            new { signerName = "Herr Petersen", customerAbsent = false, completedOn = Today });
         Assert.Equal(HttpStatusCode.OK, complete.StatusCode);
         var done = await complete.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("completed", done.GetProperty("status").GetString());
@@ -162,7 +165,7 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
 
         // complete erneut ⇒ lesend idempotent, KEIN zweites Defect
         var again = await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
-            new { signerName = "Herr Petersen", customerAbsent = false, completedOn = "2027-07-15" });
+            new { signerName = "Herr Petersen", customerAbsent = false, completedOn = Today });
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
         Assert.Equal(1L, await Fx.RawScalar(
             "SELECT count(*) FROM defect WHERE protocol_id = @p", ("p", pid)));
@@ -176,12 +179,31 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol", new { clientProtocolId = pid });
 
         var resp = await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
-            new { signerName = (string?)null, customerAbsent = false, completedOn = "2027-07-15" });
+            new { signerName = (string?)null, customerAbsent = false, completedOn = Today });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
 
         // Kunde nicht anwesend ⇒ Abschluss erlaubt
         var absent = await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
-            new { signerName = (string?)null, customerAbsent = true, completedOn = "2027-07-15" });
+            new { signerName = (string?)null, customerAbsent = true, completedOn = Today });
         Assert.Equal(HttpStatusCode.OK, absent.StatusCode);
+    }
+
+    [Fact]
+    public async Task Complete_mit_Zukunfts_oder_fehlendem_Abschlussdatum_ist_422()
+    {
+        var (client, taskId) = await SeedGasthermeTask();
+        var pid = Guid.NewGuid();
+        await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol", new { clientProtocolId = pid });
+        var future = DateOnly.FromDateTime(DateTime.UtcNow.AddYears(1)).ToString("yyyy-MM-dd");
+
+        // Zukunftsdatum ⇒ 422 (completedOn fließt in die Folge-Fälligkeit).
+        var futureResp = await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
+            new { signerName = "Herr Petersen", customerAbsent = false, completedOn = future });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, futureResp.StatusCode);
+
+        // Feld fehlt ⇒ default(0001-01-01) ⇒ 422 (nicht still auf Uraltdatum setzen).
+        var missingResp = await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
+            new { signerName = "Herr Petersen", customerAbsent = false });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, missingResp.StatusCode);
     }
 }

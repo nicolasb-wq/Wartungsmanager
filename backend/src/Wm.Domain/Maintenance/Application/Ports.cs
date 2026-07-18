@@ -38,6 +38,11 @@ public interface IMaintenanceTaskRepository
 
     Task<TaskStatusInfo?> GetStatusAsync(Guid taskId, CancellationToken ct = default);
     Task UpdateStatusAsync(Guid taskId, TaskStatus newStatus, CancellationToken ct = default);
+    /// <summary>Setzt den Status NUR, wenn er noch <paramref name="expectedStatus"/>
+    /// ist (TOCTOU-Guard für nutzergetriebene Wechsel). 0 Zeilen ⇒ paralleler
+    /// Wechsel ⇒ TaskStatusConflictException. Die ungeguardete Überladung bleibt
+    /// für interne Force-Sets/Tests.</summary>
+    Task UpdateStatusAsync(Guid taskId, TaskStatus expectedStatus, TaskStatus newStatus, CancellationToken ct = default);
 }
 
 public sealed record TaskStatusInfo(Guid TaskId, Guid PlanId, TaskStatus Status, DateOnly DueFrom);
