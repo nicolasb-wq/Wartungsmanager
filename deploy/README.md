@@ -112,7 +112,7 @@ Der Sync-Weg ist geprüft (erstmalig, idempotent, Rotation spiegelt Löschungen)
 - ✅ **PDF-Rendering IM Image** bewiesen: `render-pdf.mjs` erzeugt im Container ein
   gültiges PDF (`%PDF`, Chromium unter `/ms-playwright/chromium-1194`).
 - ✅ **API-Container bootet in Prod-Konfig** (Jobs an): `/health` = ok, Hangfire
-  legt seine 12 Tabellen im `hangfire`-Schema an (Migration 016).
+  legt seine 12 Tabellen im `hangfire`-Schema an (Migration 019).
 - ✅ **Voller C5-Kernpfad grün GEGEN den containerisierten API** (Browser →
   Registrieren → … → signiertes PDF, ~38 KB) — der Deploy-Artefakt rendert echt.
 - ✅ **`migrate.sh` idempotent**: 16 neu, beim zweiten Lauf 0 neu / 16 vorhanden.

@@ -7,13 +7,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { protocolsApi, tasksApi } from '../api'
+import { ApiError } from '../api/http/client'
 import type {
   BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, MaintenanceTask,
 } from '../api/types'
 import { ampelClass, ampelFor, statusLabel, type TaskStatus } from '../lib/ampel'
 import { localDay, slotIso } from '../lib/plan'
 
-const TODAY = localDay(new Date())   // lokaler Kalendertag (nicht UTC) — konsistent zu Plan
 const OFFEN: TaskStatus[] = ['due', 'scheduled', 'confirmed', 'in_progress', 'postponed']
 
 const fmtSlot = (iso: string) =>
@@ -21,6 +21,7 @@ const fmtSlot = (iso: string) =>
     { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 export default function Aufgaben() {
+  const TODAY = localDay(new Date())   // lokaler Tag im Render (kein Modul-Konstant, das über Mitternacht veraltet)
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { data: tasks } = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
@@ -46,6 +47,7 @@ export default function Aufgaben() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [zielTechniker, setZielTechniker] = useState('')
   const [report, setReport] = useState<BulkItemOutcome[] | null>(null)
+  const [aktionsFehler, setAktionsFehler] = useState<string | null>(null)
 
   // Terminierung mit Datum
   const [datum, setDatum] = useState(TODAY)
@@ -71,16 +73,22 @@ export default function Aufgaben() {
     [gefiltert, selected],
   )
 
+  // Gesamt-Fehler (Netz/500) einer Aktion — sonst scheiterten sie STILL
+  // (die Reports zeigen nur Teilfehler pro Position).
+  const fehlschlag = (e: unknown) =>
+    setAktionsFehler(e instanceof ApiError ? e.message : 'Aktion fehlgeschlagen (Verbindungsproblem).')
+
   const zuweisen = useMutation({
     // Dieselbe Menge wie „Terminieren": nur die aktuell sichtbaren Ausgewählten
     // (sonst betrifft „Zuweisen" auch ausgeblendete Aufgaben — divergenter Umfang).
     mutationFn: () => tasksApi.bulkAssign(ausgewaehlt.map((t) => t.id), zielTechniker),
     onSuccess: (r) => {
-      setSchedReport(null)
+      setSchedReport(null); setAktionsFehler(null)
       setReport(r)
       setSelected(new Set(r.filter((i) => !i.success).map((i) => i.taskId)))
       qc.invalidateQueries({ queryKey: ['tasks'] })
     },
+    onError: fehlschlag,
   })
 
   const terminieren = useMutation({
@@ -92,11 +100,12 @@ export default function Aufgaben() {
       return tasksApi.bulkSchedule(items)
     },
     onSuccess: (r) => {
-      setReport(null)
+      setReport(null); setAktionsFehler(null)
       setSchedReport(r)
       setSelected(new Set(r.filter((i) => !i.success).map((i) => i.taskId)))
       qc.invalidateQueries({ queryKey: ['tasks'] })
     },
+    onError: fehlschlag,
   })
 
   const toggle = (id: string) => {
@@ -105,7 +114,7 @@ export default function Aufgaben() {
     setSelected(next)
   }
   const alleSichtbaren = () =>
-    setSelected(selected.size === gefiltert.length
+    setSelected(ausgewaehlt.length === gefiltert.length
       ? new Set() : new Set(gefiltert.map((t) => t.id)))
 
   const techName = (id: string | null) =>
@@ -134,10 +143,11 @@ export default function Aufgaben() {
           onChange={(e) => setPlzFilter(e.target.value)} />
       </div>
 
-      {selected.size > 0 && (
+      {ausgewaehlt.length > 0 && (
         <div className="mt-3 space-y-3 rounded-lg border border-(--color-accent) bg-(--color-surface-raised) p-3 text-sm">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">{selected.size} ausgewählt</span>
+            {/* Zähler = sichtbare Ausgewählte (= worauf beide Aktionen wirken). */}
+            <span className="font-medium">{ausgewaehlt.length} ausgewählt</span>
             <select className={sel} value={zielTechniker}
               onChange={(e) => setZielTechniker(e.target.value)}>
               <option value="">Techniker wählen …</option>
@@ -178,6 +188,12 @@ export default function Aufgaben() {
             </p>
           )}
         </div>
+      )}
+
+      {aktionsFehler && (
+        <p role="alert" className="mt-3 rounded-lg border border-(--color-overdue) bg-(--color-surface-raised) p-3 text-sm text-(--color-overdue)">
+          {aktionsFehler}
+        </p>
       )}
 
       {report && (
@@ -225,7 +241,7 @@ export default function Aufgaben() {
             <tr className="border-b border-(--color-line) text-left text-(--color-ink-muted)">
               <th className="p-3">
                 <input type="checkbox" aria-label="Alle sichtbaren auswählen"
-                  checked={gefiltert.length > 0 && selected.size === gefiltert.length}
+                  checked={gefiltert.length > 0 && ausgewaehlt.length === gefiltert.length}
                   onChange={alleSichtbaren} />
               </th>
               <th className="p-3 font-medium">Anlage / Kunde</th>

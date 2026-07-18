@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { protocolsApi } from '../api'
+import { ApiError } from '../api/http/client'
 import type { DefectSeverity, ItemResult, Protocol, ProtocolItem } from '../api/types'
 import { compressPhoto, computeProgress, parseMeasurementInput } from '../lib/protokoll'
 import UnterschriftCanvas from '../components/UnterschriftCanvas'
@@ -45,6 +46,14 @@ export default function Protokoll() {
             style={{ width: `${total === 0 ? 0 : (done / total) * 100}%` }} />
         </div>
         <p className="mt-1 text-xs text-(--color-ink-muted)">{done} von {total} Punkten erfasst</p>
+        {patch.isError && (
+          // Autosave scheitert im Feld sonst STILL (Funkloch/409) → Datenverlust.
+          // Sichtbar machen + zum erneuten Antippen auffordern.
+          <p role="alert" className="mt-1 rounded bg-(--color-overdue) px-2 py-1 text-xs font-medium text-white">
+            Nicht gespeichert: {patch.error instanceof ApiError ? patch.error.message : 'Verbindungsproblem'}
+            {' '}— den Punkt bitte erneut antippen.
+          </p>
+        )}
       </div>
 
       <div className="mt-2 space-y-3">

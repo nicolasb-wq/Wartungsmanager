@@ -592,8 +592,9 @@ Alle Artefakte unter `deploy/` (+ `docs/decisions/ADR-0010`). Details/Anleitung:
       als Superuser (Migrationen brauchen CREATE ROLE/OWNER), setzt danach die
       **Rollen-Passwörter aus Secrets** (überschreibt die Dev-Defaults aus 002).
       Als `migrate`-Dienst in Compose vor `api` (`service_completed_successfully`).
-      **Verifiziert:** 1. Lauf 16 neu, 2. Lauf 0 neu / 16 vorhanden. Migration 016
-      neu: `hangfire`-Schema `AUTHORIZATION wm_migrator` (Hangfire durfte sonst als
+      **Verifiziert:** 1. Lauf 16 neu, 2. Lauf 0 neu / 16 vorhanden. Neu (damals 016,
+      im Cross-Audit auf **019** umbenannt wegen Nummern-Kollision):
+      `hangfire`-Schema `AUTHORIZATION wm_migrator` (Hangfire durfte sonst als
       Nicht-DB-Owner sein Schema nicht anlegen → 42501 beim Boot).
 - [x] **D3 Backups + TLS** ✅ 2026-07-14: `deploy/backup.sh` (nächtliches `pg_dump
       | gzip`, Rotation über `BACKUP_KEEP_DAYS`, Off-Site-Hinweis rclone/S3) als

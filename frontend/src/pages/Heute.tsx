@@ -1,6 +1,6 @@
 // AP 7.2 Schritt 1: "Heute"-Liste des Technikers (Wireframe 13.4).
-// Auth existiert noch nicht (Phase 2 braucht NuGet) — bis dahin wählt ein
-// Dropdown den Techniker; wird später durch den eingeloggten Nutzer ersetzt.
+// Default ist der eingeloggte Nutzer (falls Techniker); das Dropdown erlaubt dem
+// Büro, den Tagesplan eines anderen Technikers einzusehen.
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -10,7 +10,6 @@ import { localDay } from '../lib/plan'
 import type { MaintenanceTask } from '../api/types'
 
 const AKTIV = ['scheduled', 'confirmed', 'in_progress'] as const
-const HEUTE = localDay(new Date())
 
 export default function Heute() {
   const navigate = useNavigate()
@@ -29,14 +28,16 @@ export default function Heute() {
     setWer(techniker.some((t) => t.id === me?.id) ? me!.id : techniker[0].id)
   }, [techniker, me, wer])
 
-  // „Heute" = die heutige Arbeit des Technikers: für heute terminierte Slots,
-  // laufende Wartungen (immer sichtbar) sowie zugewiesene, aber noch undatierte
-  // Aufgaben. Künftig terminierte Termine erscheinen NICHT mehr (Befund: sie
-  // hingen dauerhaft unter „Heute"). Nach Startzeit sortiert (undatiert zuletzt).
+  // „Heute" = die aktuelle Arbeit des Technikers: heute (oder früher, verpasst)
+  // terminierte Slots, laufende Wartungen (immer sichtbar) sowie zugewiesene, aber
+  // noch undatierte Aufgaben. Nur KÜNFTIG terminierte Termine bleiben ausgeblendet
+  // (die gehören in „Plan"). HEUTE lokal im Render (kein Modul-Konstant, das über
+  // Mitternacht veraltet). Nach Startzeit sortiert (undatiert zuletzt).
+  const HEUTE = localDay(new Date())
   const meine = (tasks ?? [])
     .filter((t) => t.technicianId === wer && (AKTIV as readonly string[]).includes(t.status)
       && (t.status === 'in_progress' || t.scheduledStart == null
-          || localDay(new Date(t.scheduledStart)) === HEUTE))
+          || localDay(new Date(t.scheduledStart)) <= HEUTE))
     .sort((a, b) => (a.scheduledStart ?? '9999').localeCompare(b.scheduledStart ?? '9999'))
 
   async function starten(task: MaintenanceTask) {

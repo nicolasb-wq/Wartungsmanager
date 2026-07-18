@@ -176,7 +176,9 @@ export function createHttpProtocols(): ProtocolsApi {
           signerName: abschluss.signerName,
           customerAbsent: abschluss.customerAbsent,
           signatureDataUrl: abschluss.signatureDataUrl,
-          completedOn: new Date().toISOString().slice(0, 10),
+          // Lokaler Kalendertag (sv-SE ⇒ YYYY-MM-DD), NICHT UTC — sonst liegt der
+          // Abschluss spätabends (lokal) auf dem UTC-Vortag (Basis der Folge-Fälligkeit).
+          completedOn: new Date().toLocaleDateString('sv-SE'),
         },
       }),
 

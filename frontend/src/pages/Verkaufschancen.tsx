@@ -1,6 +1,7 @@
 // AP 7.4: bewusst NUR eine Liste — kein Board, kein Drag & Drop (Plan-Disziplin).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { protocolsApi } from '../api'
+import { ApiError } from '../api/http/client'
 import type { DefectStatus , DefectSeverity} from '../api/types'
 import { DEFECT_TRANSITIONS } from '../lib/defectTransitions'
 
@@ -30,6 +31,11 @@ export default function Verkaufschancen() {
       </p>
       {defects?.length === 0 && (
         <p className="mt-4 text-(--color-ink-muted)">Noch keine Mängel erfasst.</p>
+      )}
+      {setStatus.isError && (
+        <p role="alert" className="mt-3 rounded-lg border border-(--color-overdue) bg-(--color-surface-raised) p-3 text-sm text-(--color-overdue)">
+          Status nicht geändert: {setStatus.error instanceof ApiError ? setStatus.error.message : 'Verbindungsproblem'}.
+        </p>
       )}
       <div className="mt-3 space-y-2">
         {defects?.map((d) => (
