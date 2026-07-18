@@ -666,11 +666,13 @@ mechanische Adapter-Arbeit gegen dokumentierte Verträge, kein Neu-Design.
   10.0.2 · Microsoft.EntityFrameworkCore.Design 10.0.4 · Tests: xunit 2.9.3 ·
   xunit.runner.visualstudio 3.1.5 · Microsoft.NET.Test.Sdk 18.7.0
 
-## Offene Entscheidungen
+## Entscheidungen (ADRs)
 - ADR-0003 snake_case-Strategie (bei B2) · ADR-0004 Validierungslib (bei B6)
 - ADR-0006 PDF-Ablage: Object Storage vs. bytea (bei C2)
 - ADR-0009 Unterschrift als Data-URL im Abschluss (bei C5, Migration 015)
 - ADR-0010 Container-Strategie: self-contained .NET auf MCR-Playwright-Image (bei D1)
+- ADR-0011 Techniker-Überlappungssperre nur für aktive Buchungen (Cross-Audit, Migration 020)
+- ADR-0012 Mangelfoto als Data-URL am Prüfpunkt (Cross-Audit, Migration 021) + hasPhoto-Indikator
 
 ## Benutzer-/Techniker-Verwaltung (AP 2.x) ✅ 2026-07-14
 Schließt die Lücke, die den Techniker-Umweg bei C5 blockierte — jetzt können

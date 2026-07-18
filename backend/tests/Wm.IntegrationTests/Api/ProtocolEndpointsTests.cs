@@ -215,6 +215,13 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
             new { signerName = "Herr Petersen", customerAbsent = false, completedOn = Today });
         Assert.Equal(photo, await Fx.RawScalar(
             "SELECT photo_data_url FROM defect WHERE protocol_id = @p", ("p", pid)));
+
+        // Verkaufschancen-Liste meldet hasPhoto=true (ADR-0012), OHNE die Data-URL
+        // in die Liste zu ziehen (Foto selbst nur im Protokoll/PDF).
+        var chancen = await client.GetFromJsonAsync<JsonElement>("/api/defects");
+        var chance = chancen.EnumerateArray().Single(d => d.GetProperty("protocolId").GetGuid() == pid);
+        Assert.True(chance.GetProperty("hasPhoto").GetBoolean());
+        Assert.False(chance.TryGetProperty("photoDataUrl", out _));   // kein Voll-Foto in der Liste
     }
 
     [Fact]

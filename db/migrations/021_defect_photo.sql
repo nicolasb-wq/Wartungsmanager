@@ -1,5 +1,6 @@
 -- 021_defect_photo.sql
 -- Cross-Audit-Fix (K1): Der Techniker fotografiert einen Mangel, das Frontend
+-- Entscheidung dokumentiert in docs/decisions/ADR-0012-mangelfoto-data-url.md
 -- schickt die Foto-Data-URL im Item-Patch — bisher verwarf das Backend sie still
 -- (DefectDto lieferte immer null, keine Spalte). Der PDF-Renderer hat aber bereits
 -- einen Foto-Slot. Wir schließen das Feature: das Foto reist als Data-URL, wird im

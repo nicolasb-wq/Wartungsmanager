@@ -301,6 +301,7 @@ export interface DefectRow {
   severity: DefectSeverity
   repairRecommended: boolean
   status: DefectStatus
+  hasPhoto: boolean   // Foto vorhanden (Data-URL steht im Protokoll/PDF, nicht in der Liste)
 }
 
 export interface ProtocolsApi {

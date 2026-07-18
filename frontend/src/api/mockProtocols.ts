@@ -119,6 +119,7 @@ export function createMockProtocols(
             customerName: info?.customerName ?? 'Kunde',
             description: item.defect.description, severity: item.defect.severity,
             repairRecommended: item.defect.repairRecommended, status: 'open',
+            hasPhoto: item.defect.photoDataUrl != null,
           })
         }
       }

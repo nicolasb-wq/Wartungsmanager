@@ -8,11 +8,12 @@ namespace Wm.Api.Defects;
 /// <summary>Vertrag §7 DefectDto (= Frontend DefectRow).</summary>
 public sealed record DefectDto(
     Guid Id, Guid ProtocolId, string AssetLabel, string CustomerName,
-    string Description, DefectSeverity Severity, bool RepairRecommended, DefectStatus Status)
+    string Description, DefectSeverity Severity, bool RepairRecommended, DefectStatus Status,
+    bool HasPhoto)
 {
     public static DefectDto From(DefectRow r) => new(
         r.Id, r.ProtocolId, r.AssetLabel, r.CustomerName,
-        r.Description, r.Severity, r.RepairRecommended, r.Status);
+        r.Description, r.Severity, r.RepairRecommended, r.Status, r.HasPhoto);
 }
 
 public sealed record DefectStatusChangeRequest(DefectStatus Target);
@@ -32,9 +33,10 @@ public static class DefectEndpoints
             // Reihenfolge des Service (priorisiert) beibehalten; Labels ergänzen.
             var dtos = pipeline.Items.Select(o =>
             {
-                var (assetLabel, customerName) = labels.TryGetValue(o.DefectId, out var l) ? l : ("", "");
+                var (assetLabel, customerName, hasPhoto) =
+                    labels.TryGetValue(o.DefectId, out var l) ? l : ("", "", false);
                 return new DefectDto(o.DefectId, o.ProtocolId, assetLabel, customerName,
-                    o.Description, o.Severity, o.RepairRecommended, o.Status);
+                    o.Description, o.Severity, o.RepairRecommended, o.Status, hasPhoto);
             }).ToList();
             return Results.Ok(dtos);
         });

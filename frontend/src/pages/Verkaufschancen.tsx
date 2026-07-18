@@ -53,6 +53,12 @@ export default function Verkaufschancen() {
                 Reparatur empfohlen
               </span>
             )}
+            {d.hasPhoto && (
+              <span title="Mangelfoto im Protokoll/PDF hinterlegt"
+                className="shrink-0 rounded-full border border-(--color-line) px-2 py-0.5 text-xs text-(--color-ink-muted)">
+                📷 Foto
+              </span>
+            )}
             {DEFECT_TRANSITIONS[d.status].length === 0 ? (
               /* done/dismissed sind terminal (DefectStateMachine) — keine Auswahl */
               <span className="rounded border border-(--color-line) px-2 py-1 text-sm text-(--color-ink-muted)">

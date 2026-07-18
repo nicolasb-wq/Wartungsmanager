@@ -177,6 +177,10 @@ NICHT in den Freeze-Trigger. Ein PATCH nach Abschluss → 409 (Trigger).
 | GET | `/defects` | `DefectDto[]` (priorisiert) | `GetOpenPipelineAsync` | 200 |
 | POST | `/defects/{id}/status` | `{target}` → `DefectDto` | `ChangeStatusAsync` | 200/404/409 |
 
+`DefectDto`: `{id, protocolId, assetLabel, customerName, description, severity,
+repairRecommended, status, hasPhoto}`. `hasPhoto` (ADR-0012) ist nur ein Flag —
+das Foto selbst steht im Protokoll/PDF, nicht in der Liste.
+
 **Sortierung (Backend ist Wahrheit):** Schweregrad ↓, dann Reparatur-Empfehlung ↓,
 dann Beschreibung (Ordinal). Frontend-Mock spiegelt das exakt (Review-Fix:
 Ordinal statt localeCompare). **Übergänge** (DefectStateMachine): open→quoted|

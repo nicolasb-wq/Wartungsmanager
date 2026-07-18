@@ -4,10 +4,14 @@ using Wm.Infrastructure.Persistence;
 
 namespace Wm.Infrastructure.Repositories;
 
-/// <summary>Anzeigezeile einer Verkaufschance (Vertrag §7 DefectRow).</summary>
+/// <summary>Anzeigezeile einer Verkaufschance (Vertrag §7 DefectRow). HasPhoto
+/// signalisiert ein hinterlegtes Mangelfoto, ohne die (potenziell große)
+/// Data-URL in die Liste zu ziehen (ADR-0012) — das Foto selbst steht im
+/// Protokoll und im PDF.</summary>
 public sealed record DefectRow(
     Guid Id, Guid ProtocolId, string AssetLabel, string CustomerName,
-    string Description, DefectSeverity Severity, bool RepairRecommended, DefectStatus Status);
+    string Description, DefectSeverity Severity, bool RepairRecommended, DefectStatus Status,
+    bool HasPhoto);
 
 /// <summary>
 /// B6 §7 — Anzeigefelder (Anlage/Kunde) zu Mängeln. Die Priorisierung/Sortierung
@@ -16,9 +20,9 @@ public sealed record DefectRow(
 /// </summary>
 public sealed class DefectQueryRepository(WmDbContext ctx)
 {
-    public Task<IReadOnlyDictionary<Guid, (string AssetLabel, string CustomerName)>> LabelsForAsync(
+    public Task<IReadOnlyDictionary<Guid, (string AssetLabel, string CustomerName, bool HasPhoto)>> LabelsForAsync(
         IReadOnlyList<Guid> defectIds, CancellationToken ct = default)
-        => ctx.InTxAsync<IReadOnlyDictionary<Guid, (string, string)>>(async () =>
+        => ctx.InTxAsync<IReadOnlyDictionary<Guid, (string, string, bool)>>(async () =>
         {
             var rows = await (
                 from d in ctx.Defects.AsNoTracking()
@@ -29,9 +33,10 @@ public sealed class DefectQueryRepository(WmDbContext ctx)
                 join prop in ctx.Properties.AsNoTracking() on a.PropertyId equals prop.Id
                 join c in ctx.Customers.AsNoTracking() on prop.CustomerId equals c.Id
                 where defectIds.Contains(d.Id)
-                select new { d.Id, a.Label, c.DisplayName }
+                // Nur das FLAG (photo != null), nicht die Data-URL selbst (ADR-0012).
+                select new { d.Id, a.Label, c.DisplayName, HasPhoto = d.PhotoDataUrl != null }
             ).ToListAsync(ct);
-            return rows.ToDictionary(x => x.Id, x => (x.Label, x.DisplayName));
+            return rows.ToDictionary(x => x.Id, x => (x.Label, x.DisplayName, x.HasPhoto));
         }, ct);
 
     public Task<DefectRow?> GetRowAsync(Guid defectId, CancellationToken ct = default)
@@ -46,6 +51,7 @@ public sealed class DefectQueryRepository(WmDbContext ctx)
             where d.Id == defectId
             select new DefectRow(
                 d.Id, d.ProtocolId, a.Label, c.DisplayName,
-                d.Description, d.Severity, d.RepairRecommended, d.Status)
+                d.Description, d.Severity, d.RepairRecommended, d.Status,
+                d.PhotoDataUrl != null)
         ).SingleOrDefaultAsync(ct), ct);
 }

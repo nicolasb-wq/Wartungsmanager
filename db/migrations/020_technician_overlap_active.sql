@@ -1,5 +1,6 @@
 -- 020_technician_overlap_active.sql
 -- Cross-Audit-Fix: Die Techniker-Überlappungssperre (017) galt für ALLE nicht
+-- Entscheidung dokumentiert in docs/decisions/ADR-0011-techniker-overlap-aktive-buchungen.md
 -- stornierten Aufgaben mit Slot (`status <> 'cancelled'`) — also auch für
 -- abgeschlossene/fehlgeschlagene Einsätze. Die App-Konfliktprüfung
 -- (BulkScheduler / GetSlotsForTechniciansAsync, BookedStatuses) betrachtet aber
