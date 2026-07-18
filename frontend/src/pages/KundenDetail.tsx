@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { assetsApi, customersApi } from '../api'
+import { ApiError } from '../api/http/client'
 import type { Asset, AssetCategory, MaintenancePlan, Property } from '../api/types'
 
 export default function KundenDetail() {
@@ -367,6 +368,7 @@ function WartungsplanKarte(props: {
     mutationFn: () => assetsApi.deactivatePlan(props.asset.id),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['plan', props.asset.id] }); props.onSaved() },
   })
+  const planFehler = save.error ?? deactivate.error   // Serverfehler sonst still
 
   const feld = 'rounded border border-(--color-line) bg-(--color-surface) px-2 py-1.5 text-sm'
   return (
@@ -394,6 +396,11 @@ function WartungsplanKarte(props: {
           className="rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
           {props.plan ? 'Aktualisieren' : 'Plan aktivieren'}
         </button>
+        {planFehler && (
+          <p role="alert" className="w-full text-sm text-(--color-overdue)">
+            {planFehler instanceof ApiError ? planFehler.message : 'Speichern fehlgeschlagen.'}
+          </p>
+        )}
         {props.plan && (
           <button onClick={() => deactivate.mutate()}
             className="text-xs text-(--color-overdue) hover:underline">Deaktivieren</button>
@@ -482,6 +489,11 @@ function AnlageFormular(props: {
               </select>
             </label>
           </div>
+          {create.isError && (
+            <p role="alert" className="mt-2 text-sm text-(--color-overdue)">
+              {create.error instanceof ApiError ? create.error.message : 'Anlegen fehlgeschlagen.'}
+            </p>
+          )}
           <div className="mt-3 flex justify-end gap-2">
             <button onClick={props.onClose} className="rounded border border-(--color-line) px-3 py-2 text-sm">Abbrechen</button>
             <button disabled={label.trim() === '' || create.isPending} onClick={() => create.mutate()}

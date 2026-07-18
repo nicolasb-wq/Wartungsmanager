@@ -13,7 +13,6 @@ import {
   termineFor, utilizationPct, weekDays, weekdayLabel, type Termin,
 } from '../lib/plan'
 
-const HEUTE = localDay(new Date())
 const SEL = 'rounded border border-(--color-line) bg-(--color-surface-raised) px-2 py-2 text-sm'
 
 interface EditState {
@@ -87,6 +86,7 @@ function Umterminieren({ edit, setEdit, techniker, onSave, pending }: {
 
 export default function Plan() {
   const qc = useQueryClient()
+  const HEUTE = localDay(new Date())   // lokaler Tag im Render (kein Modul-Konstant, das über Mitternacht veraltet)
   const { data: tasks } = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
   const { data: techniker } = useQuery({ queryKey: ['technicians'], queryFn: tasksApi.technicians })
   const [ansicht, setAnsicht] = useState<'tag' | 'woche'>('tag')
@@ -112,6 +112,8 @@ export default function Plan() {
           + (kollidiert ? ` (kollidiert mit: ${kollidiert})` : '') })
       }
     },
+    // Netz-/Serverfehler (kein Teilfehler-Report) sonst still → im Formular zeigen.
+    onError: (_err, e) => setEdit({ ...e, fehler: 'Terminierung fehlgeschlagen (Verbindungsproblem).' }),
   })
 
   const startEdit = (t: Termin, technicianId: string) => setEdit({
