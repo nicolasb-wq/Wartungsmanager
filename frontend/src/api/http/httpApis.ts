@@ -6,8 +6,8 @@ import type {
   Asset, AssetCategory, AssetInput, AssetsApi, AuditApi, AuditEntry, AuthApi, AuthSession,
   BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, Customer, CustomerInput, CustomersApi,
   DefectRow, DefectStatus, FeedApi, ImportResult, MaintenancePlan, MaintenancePlanInput,
-  MaintenanceTask, Me, MeApi, OrgSettings, OrgSettingsApi, Paged, Property, PropertyInput,
-  Protocol, ProtocolItem, ProtocolsApi, Room, TasksApi, Technician,
+  JobsApi, MaintenanceTask, Me, MeApi, OrgSettings, OrgSettingsApi, Paged, Property, PropertyInput,
+  Protocol, ProtocolItem, ProtocolsApi, ReminderRun, Room, TasksApi, Technician,
   UserInput, UserRole, UsersApi, UserRow,
 } from '../types'
 
@@ -16,6 +16,13 @@ export function createHttpOrgSettings(): OrgSettingsApi {
   return {
     get: () => apiFetch<OrgSettings>('/org/settings'),
     update: (settings: OrgSettings) => apiFetch<OrgSettings>('/org/settings', { method: 'PUT', body: settings }),
+  }
+}
+
+// ---- Erinnerungslauf auf Knopfdruck (admin-only) ----
+export function createHttpJobs(): JobsApi {
+  return {
+    runReminders: () => apiFetch<ReminderRun>('/jobs/run-reminders', { method: 'POST' }),
   }
 }
 

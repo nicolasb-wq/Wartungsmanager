@@ -17,6 +17,7 @@ using Wm.Api.Common;
 using Wm.Api.Crm;
 using Wm.Api.Defects;
 using Wm.Api.Feed;
+using Wm.Api.Jobs;
 using Wm.Api.Protocols;
 using Wm.Api.Tasks;
 using Wm.Api.Users;
@@ -190,6 +191,7 @@ app.MapTaskEndpoints();
 app.MapProtocolEndpoints();
 app.MapPdfEndpoint();
 app.MapDefectEndpoints();
+app.MapJobEndpoints();
 app.MapFeedEndpoints();
 app.MapCsvEndpoints();
 

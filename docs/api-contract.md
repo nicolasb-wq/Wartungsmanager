@@ -220,6 +220,17 @@ Rotieren der Feed-URL des eingeloggten Users:
 
 ---
 
+## 8a. Jobs — Quelle: `JobEndpoints` (ADR-0015)
+| Methode | Route | Response | Codes | Auth |
+|---|---|---|---|---|
+| POST | `/jobs/run-reminders` | `{planned, sent, redirected, blocked}` | 200/403 | **admin** |
+
+Fährt Plan→Send für die **eigene Org** (RLS, nicht org-übergreifend wie der
+nächtliche Cron). Testmodus greift (Umleitung an die Betriebsadresse). Ergänzt
+den Hangfire-Job `send-reminders` (03:00), ersetzt ihn nicht.
+
+---
+
 ## 9. CSV Import/Export — Quelle: `CustomerImport`, `CustomerCsvExport`
 | Methode | Route | Response | Codes |
 |---|---|---|---|

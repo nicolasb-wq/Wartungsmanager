@@ -104,6 +104,12 @@ Ab dann gehen Erinnerungen an die echten Kundenadressen (nur an Kunden **mit
 E-Mail-Einwilligung** — das erzwingt das SendGate zusätzlich). Rückweg jederzeit
 möglich (Testmodus wieder AN).
 
+**Jetzt senden statt bis 03:00 warten:** Der nächtliche Job (`send-reminders`,
+03:00) ist die Regel-Automatik. Zum sofortigen Auslösen für den eigenen Betrieb:
+**Einstellungen → Versand → „Erinnerungen jetzt senden"** (Admin). Im Testmodus
+landet alles an der Betriebsadresse — ideal, um vor dem Scharfschalten zu sehen,
+was rausginge. Der Report zeigt `geplant / gesendet / umgeleitet / blockiert`.
+
 Not-Aus für den Betreiber (org-übergreifend, bewusst NICHT in der App): der
 globale Kill-Switch in `app_config` — per `psql` als `wm_migrator` setzen, wenn
 system­weit sofort kein externer Versand mehr laufen soll.

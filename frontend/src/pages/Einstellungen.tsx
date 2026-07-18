@@ -4,10 +4,10 @@
 // Benutzerverwaltung) kommen hier dazu.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { auditApi, feedApi, orgSettingsApi, usersApi } from '../api'
+import { auditApi, feedApi, jobsApi, orgSettingsApi, usersApi } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
-import type { OrgSettings, UserRole } from '../api/types'
+import type { OrgSettings, ReminderRun, UserRole } from '../api/types'
 
 const PROTOKOLL_SEITE = 20
 
@@ -94,6 +94,11 @@ function VersandEinstellungen() {
     mutationFn: (s: OrgSettings) => orgSettingsApi.update(s),
     onSuccess: async (s) => { setForm(s); await refreshMe() },   // Banner aktualisieren
   })
+  const [lauf, setLauf] = useState<ReminderRun | null>(null)
+  const senden = useMutation({
+    mutationFn: () => jobsApi.runReminders(),
+    onSuccess: (r) => setLauf(r),
+  })
 
   if (isPending || !form) {
     return (
@@ -161,6 +166,35 @@ function VersandEinstellungen() {
           <span role="alert" className="text-sm text-(--color-overdue)">
             {save.error instanceof ApiError ? save.error.message : 'Speichern fehlgeschlagen.'}
           </span>
+        )}
+      </div>
+
+      {/* Erinnerungen auf Knopfdruck: plant + sendet den Lauf sofort für DIESEN
+          Betrieb (sonst nächtlich 03:00). Im Testmodus geht alles an die
+          Betriebsadresse (Umleitung). */}
+      <div className="mt-5 border-t border-(--color-line) pt-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            disabled={senden.isPending || !form.externalRemindersEnabled}
+            onClick={() => { setLauf(null); senden.mutate() }}
+            className="rounded border border-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent) disabled:opacity-40">
+            {senden.isPending ? 'Sende …' : 'Erinnerungen jetzt senden'}
+          </button>
+          {lauf && (
+            <span className="text-sm text-(--color-ink-muted)">
+              {lauf.planned} geplant · {lauf.sent} gesendet · {lauf.redirected} umgeleitet (Testmodus) · {lauf.blocked} blockiert
+            </span>
+          )}
+          {senden.isError && (
+            <span role="alert" className="text-sm text-(--color-overdue)">
+              {senden.error instanceof ApiError ? senden.error.message : 'Senden fehlgeschlagen.'}
+            </span>
+          )}
+        </div>
+        {!form.externalRemindersEnabled && (
+          <p className="mt-1 text-xs text-(--color-ink-muted)">
+            Externe Erinnerungen sind deaktiviert — zum Senden oben aktivieren und speichern.
+          </p>
         )}
       </div>
     </div>

@@ -2,10 +2,26 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Wm.Infrastructure.Mail;
 
 namespace Wm.IntegrationTests.Api;
+
+/// <summary>Test-Transport: kein SMTP-Netz. Zählt Zustellungen (prozessweit).</summary>
+public sealed class TestMailTransport : IMailTransport
+{
+    private static int _count;
+    public static int Count => _count;
+    public Task SendAsync(OutgoingMail mail, CancellationToken ct = default)
+    {
+        Interlocked.Increment(ref _count);
+        return Task.CompletedTask;
+    }
+}
 
 /// <summary>
 /// B6 — Hostet die echte Wm.Api-Pipeline (Auth, Middleware, RLS, EF) gegen die
@@ -24,6 +40,15 @@ public sealed class WmApiFactory(string connectionString) : WebApplicationFactor
                 ["ConnectionStrings:App"] = connectionString,
                 ["Auth:JwtSecret"] = "integrationstest-geheimnis-mit-mehr-als-32-zeichen",
             }));
+        // Mail hart neutralisieren: appsettings.Development zeigt auf Mailpit
+        // (localhost:1025) — im Test gibt es keinen SMTP-Server. Statt am Config-
+        // Timing zu drehen, ersetzen wir den Transport direkt (kein Netz). Der echte
+        // SMTP-Weg ist separat in SmtpMailTransportTests bewiesen.
+        builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IMailTransport>();
+            services.AddScoped<IMailTransport, TestMailTransport>();
+        });
     }
 }
 

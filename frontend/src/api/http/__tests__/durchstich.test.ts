@@ -12,8 +12,8 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { setAuthToken } from '../client'
 import {
-  createHttpAssets, createHttpAudit, createHttpCustomers, createHttpFeed, createHttpMe,
-  createHttpOrgSettings, createHttpProtocols, createHttpTasks, createHttpUsers,
+  createHttpAssets, createHttpAudit, createHttpCustomers, createHttpFeed, createHttpJobs,
+  createHttpMe, createHttpOrgSettings, createHttpProtocols, createHttpTasks, createHttpUsers,
 } from '../httpApis'
 import type { CustomerInput } from '../../types'
 
@@ -29,6 +29,7 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
   const users = createHttpUsers()
   const orgSettings = createHttpOrgSettings()
   const audit = createHttpAudit()
+  const jobs = createHttpJobs()
 
   let token = ''
   beforeAll(async () => {
@@ -308,6 +309,19 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
     expect(log.items.some((e) => e.action === 'org.settings_changed'
       && e.summary.includes('Testmodus'))).toBe(true)
     expect(log.items[0].actorName).toBeTruthy()   // Actor aufgelöst
+  })
+
+  it('Block-3 Erinnerungen: Admin löst den Lauf aus, Report kommt zurück', async () => {
+    // Ohne Kandidaten ist der Lauf ein sauberer No-op — entscheidend ist, dass
+    // der echte Endpunkt antwortet und die vier Zählwerte liefert (Contract-Form).
+    const r = await jobs.runReminders()
+    expect(r).toMatchObject({
+      planned: expect.any(Number), sent: expect.any(Number),
+      redirected: expect.any(Number), blocked: expect.any(Number),
+    })
+    // Der Lauf ist im Aktivitätsprotokoll nachvollziehbar.
+    const log = await audit.list(1, 20)
+    expect(log.items.some((e) => e.action === 'reminders.run_manually')).toBe(true)
   })
 
   it('C4 CSV: Import zählt korrekt, Export enthält BOM und die importierte Zeile', async () => {

@@ -118,6 +118,18 @@ export interface OrgSettingsApi {
   update(settings: OrgSettings): Promise<OrgSettings>
 }
 
+// ---- Erinnerungslauf auf Knopfdruck (admin-only, POST /jobs/run-reminders) ----
+export interface ReminderRun {
+  planned: number       // neu eingereihte Erinnerungen
+  sent: number          // echt an Kunden versandt (Testmodus AUS)
+  redirected: number    // im Testmodus an die Betriebsadresse umgeleitet
+  blocked: number       // vom SendGate blockiert (Consent/Limit/Kill-Switch)
+}
+
+export interface JobsApi {
+  runReminders(): Promise<ReminderRun>
+}
+
 // ---- Aktivitätsprotokoll (append-only, admin-only) ----
 export interface AuditEntry {
   id: number

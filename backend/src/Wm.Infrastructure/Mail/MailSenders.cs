@@ -1,3 +1,4 @@
+using Wm.Domain.Messaging;
 using Wm.Domain.Messaging.Application;
 
 namespace Wm.Infrastructure.Mail;
@@ -6,12 +7,18 @@ namespace Wm.Infrastructure.Mail;
 /// B8 — Vorlagen für externe Kunden-Mails. Der Port übergibt nur den Template-
 /// Namen (keine personalisierten Daten), daher generische, rechtssichere Texte.
 /// HTML/Personalisierung ist Folgearbeit; hier zählt der Versandweg.
+///
+/// WICHTIG: Der Case bezieht sich auf die Planer-Konstante
+/// <see cref="ReminderPlanner.TemplateCustomerReminder"/> („customer_reminder") —
+/// NICHT auf einen freien Literal. Ein Drift zwischen Planer-Template und dieser
+/// Zuordnung ließ die Kunden-Erinnerung stumm in den generischen Fallback fallen
+/// (End-to-End-SMTP-Test deckte es auf).
 /// </summary>
 internal static class MailTemplates
 {
     public static (string Subject, string Body) Render(string template) => template switch
     {
-        "reminder_upcoming" => (
+        ReminderPlanner.TemplateCustomerReminder => (
             "Erinnerung: Ihre Wartung steht an",
             "Guten Tag,\n\nfür eine Ihrer Anlagen steht demnächst die regelmäßige "
             + "Wartung an. Ihr Fachbetrieb meldet sich zur Terminabstimmung bei Ihnen.\n\n"
