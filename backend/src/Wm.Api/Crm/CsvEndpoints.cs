@@ -12,7 +12,7 @@ public static class CsvEndpoints
 {
     public static void MapCsvEndpoints(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api/customers").RequireAuthorization();
+        var api = app.MapGroup("/api/v1/customers").RequireAuthorization();
 
         // GET /customers/export.csv — text/csv, UTF-8-BOM, CRLF (CsvExport erzeugt ;-getrennt).
         api.MapGet("/export.csv", async (CustomerRepository repo, HttpContext http, CancellationToken ct) =>

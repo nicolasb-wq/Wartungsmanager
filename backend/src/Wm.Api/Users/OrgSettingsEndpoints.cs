@@ -17,7 +17,7 @@ public static class OrgSettingsEndpoints
 {
     public static void MapOrgSettingsEndpoints(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api/org/settings").RequireAuthorization("admin");
+        var api = app.MapGroup("/api/v1/org/settings").RequireAuthorization("admin");
 
         api.MapGet("/", async (OrgSettingsService svc, CancellationToken ct) =>
         {

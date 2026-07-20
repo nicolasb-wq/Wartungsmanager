@@ -3,7 +3,14 @@
 // hält das Bundle klein. Integrationsgetestet wird erst in Phase C gegen die
 // echte API; hier zählt: kompiliert, typkonform, Verträge korrekt abgebildet.
 
-const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api'
+// Stufe-1 (Multi-Plattform): Die API lebt unter /api/v1. Alt-Pfad /api existiert
+// als Übergangs-Alias serverseitig weiter (wird später entfernt).
+const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api/v1'
+
+// Stufe-1: Client-Version für das Min-Client-Gate. Der Server kann eine zu alte
+// App mit 426 abweisen (heute Floor 0.0.0 ⇒ nie). Native Apps setzen hier später
+// ihre Build-Version; die Web-App meldet ihre.
+const CLIENT_VERSION = (import.meta.env.VITE_APP_VERSION as string | undefined) ?? '1.0.0'
 
 /** RFC-7807-Fehler aus dem Backend, in eine Exception mit deutschem Text übersetzt. */
 export class ApiError extends Error {
@@ -57,7 +64,10 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
 }
 
 export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' }
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'X-Client-Version': CLIENT_VERSION,
+  }
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
   if (authToken) headers['Authorization'] = `Bearer ${authToken}`
   if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey

@@ -61,7 +61,7 @@ export function createHttpFeed(): FeedApi {
 // ---- §1 Auth (Register/Login/Refresh/Logout) ----
 export function createHttpAuth(): AuthApi {
   // Der Access-Token wird nach jedem Erfolg in den Client gesetzt (Bearer für alle
-  // weiteren Calls); der Refresh-Token lebt im HttpOnly-Cookie (Path /api/auth).
+  // weiteren Calls); der Refresh-Token lebt im HttpOnly-Cookie (Path /api/v1/auth).
   const adopt = (s: AuthSession) => { setAuthToken(s.token); return s }
   return {
     register: (orgName, email, password) =>

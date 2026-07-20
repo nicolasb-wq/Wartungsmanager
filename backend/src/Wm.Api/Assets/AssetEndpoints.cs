@@ -8,7 +8,7 @@ public static class AssetEndpoints
 {
     public static void MapAssetEndpoints(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api").RequireAuthorization();
+        var api = app.MapGroup("/api/v1").RequireAuthorization();
 
         // ---- Objekte ----
         api.MapGet("/customers/{customerId:guid}/properties", async (
@@ -23,7 +23,7 @@ public static class AssetEndpoints
             var created = await repo.CreatePropertyAsync(customerId, input.ToEntity(customerId), ct);
             return created is null
                 ? NotFound("Kunde nicht gefunden.")
-                : Results.Created($"/api/properties/{created.Id}", PropertyDto.From(created));
+                : Results.Created($"/api/v1/properties/{created.Id}", PropertyDto.From(created));
         }).RequireAuthorization("office");
 
         api.MapPut("/properties/{id:guid}", async (
@@ -46,7 +46,7 @@ public static class AssetEndpoints
             var created = await repo.CreateRoomAsync(propertyId, input.Name!, ct);
             return created is null
                 ? NotFound("Objekt nicht gefunden.")
-                : Results.Created($"/api/rooms/{created.Id}", RoomDto.From(created));
+                : Results.Created($"/api/v1/rooms/{created.Id}", RoomDto.From(created));
         });   // Feldarbeit: Techniker legt Räume zum Platzieren von Anlagen an (ADR-0014)
 
         // ---- Anlagen ----
@@ -61,7 +61,7 @@ public static class AssetEndpoints
             var created = await repo.CreateAssetAsync(propertyId, input.ToEntity(propertyId), ct);
             return created is null
                 ? NotFound("Objekt nicht gefunden.")
-                : Results.Created($"/api/assets/{created.Id}", AssetDto.From(created));
+                : Results.Created($"/api/v1/assets/{created.Id}", AssetDto.From(created));
         });   // Feldarbeit: Techniker erfasst neu vorgefundene Anlagen vor Ort (ADR-0014)
 
         api.MapPut("/assets/{id:guid}", async (

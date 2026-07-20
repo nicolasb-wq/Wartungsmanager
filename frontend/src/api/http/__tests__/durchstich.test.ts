@@ -7,7 +7,7 @@
 // den weder tsc (nur Typen) noch die Mock-Vitests (nur gegen den Mock) sehen.
 //
 // Übersprungen, wenn WM_API_URL nicht gesetzt ist (npm test bleibt grün).
-// Lauf: WM_API_URL=http://127.0.0.1:5210 VITE_API_BASE=http://127.0.0.1:5210/api \
+// Lauf: WM_API_URL=http://127.0.0.1:5210 VITE_API_BASE=http://127.0.0.1:5210/api/v1 \
 //         npx vitest run durchstich
 import { beforeAll, describe, expect, it } from 'vitest'
 import { setAuthToken } from '../client'
@@ -34,7 +34,7 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
   let token = ''
   beforeAll(async () => {
     const email = `durchstich-${Date.now()}@test.de`
-    const resp = await fetch(`${HOST}/api/auth/register`, {
+    const resp = await fetch(`${HOST}/api/v1/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ orgName: 'Durchstich-Betrieb', email, password: 'passwort-123456' }),

@@ -8,7 +8,15 @@
 > `frontend/src/api/types.ts` (UI-Bedarf). Wo sie divergierten, ist es vermerkt.
 
 ## Konventionen (für ALLE Endpoints)
-- **Basis-Präfix:** `/api`. Alle Routen unten sind relativ dazu.
+- **Basis-Präfix:** `/api/v1` (Stufe-1-Multi-Plattform). Alle Routen unten sind
+  relativ dazu. `/api/*` bleibt als **Übergangs-Alias** bestehen (serverseitige
+  Umschreibung → `/api/v1/*`) und wird entfernt, sobald kein Client mehr das
+  unversionierte `/api` nutzt. **Unversioniert & stabil:** `/api/version` (Handshake),
+  `/health`, `/health/ready`, `/feed/{token}.ics` (externe Kalender-Abos).
+- **Versions-Handshake:** `GET /api/version` (anonym) → `{ api: "v1", minClient }`.
+  Clients senden `X-Client-Version: <semver>`; liegt sie unter `minClient` (ENV
+  `Client__MinVersion`, Default `0.0.0` = sperrt nie), antwortet der Server mit
+  **426 Upgrade Required**. `/api/version` und `/health` sind vom Gate ausgenommen.
 - **Auth:** JWT im `Authorization: Bearer`-Header, AUSSER explizit als
   „anonym" markiert (nur der ICS-Feed). Der Token trägt `sub` (UserId) und die
   `org`-Claim; ein Middleware-Schritt setzt daraus den PostgreSQL-Session-GUC

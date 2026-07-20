@@ -153,6 +153,57 @@ var app = builder.Build();
 
 app.UseForwardedHeaders();   // ZUERST: korrigiert Scheme/Host/RemoteIp aus den Proxy-Headern
 app.UseExceptionHandler();   // übersetzt Domänen-Exceptions in RFC-7807
+
+// Stufe-1: Alias + Gate laufen VOR dem Routing (explizit), damit das Endpoint-
+// Matching den umgeschriebenen Pfad sieht (sonst greift der Alias nicht).
+
+// Stufe-1: Übergangs-Alias — die API lebt jetzt unter /api/v1. Alt-Aufrufe auf /api/*
+// werden intern nach /api/v1/* umgeschrieben, damit bestehende Clients/Tests weiter
+// laufen. ENTFERNEN, sobald kein Client mehr das unversionierte /api nutzt.
+// Ausgenommen: /api/v1 selbst und das UNVERSIONIERTE /api/version.
+app.Use(async (ctx, next) =>
+{
+    var path = ctx.Request.Path.Value;
+    if (path is not null
+        && path.StartsWith("/api/", StringComparison.Ordinal)
+        && !path.StartsWith("/api/v1/", StringComparison.Ordinal)
+        && !path.StartsWith("/api/version", StringComparison.Ordinal))
+    {
+        ctx.Request.Path = "/api/v1" + path["/api".Length..];
+    }
+    await next();
+});
+
+// Stufe-1: Min-Client-Gate. Eine App, die ihre Version via X-Client-Version meldet
+// und unter dem Floor liegt, bekommt 426 (Update erforderlich). Kein Header (Web) ⇒
+// unberührt. Fail-open bei kaputtem Header (ClientVersion.IsBelow).
+app.Use(async (ctx, next) =>
+{
+    // /api/version + /health bleiben IMMER erreichbar — sonst könnte eine zu alte
+    // App nicht einmal erfahren, dass sie zu alt ist (bzw. der HEALTHCHECK bräche).
+    var p = ctx.Request.Path.Value ?? "";
+    var exempt = p.StartsWith("/api/version", StringComparison.Ordinal)
+                 || p.StartsWith("/health", StringComparison.Ordinal);
+    // Floor PER REQUEST aus der Config lesen (nicht build-time gecacht) — so greifen
+    // auch Test-/ENV-Overrides sicher. ENV: Client__MinVersion, Default 0.0.0 (sperrt nie).
+    var minClientVersion = ctx.RequestServices.GetService<IConfiguration>()?["Client:MinVersion"] ?? "0.0.0";
+    var reported = ctx.Request.Headers["X-Client-Version"].ToString();
+    if (!exempt && Wm.Api.Common.ClientVersion.IsBelow(reported, minClientVersion))
+    {
+        ctx.Response.StatusCode = StatusCodes.Status426UpgradeRequired;
+        await ctx.Response.WriteAsJsonAsync(new
+        {
+            title = "Update erforderlich",
+            detail = "Diese App-Version wird nicht mehr unterstützt. Bitte aktualisieren.",
+            minVersion = minClientVersion,
+            yourVersion = reported,
+        });
+        return;
+    }
+    await next();
+});
+
+app.UseRouting();   // explizit NACH dem Alias/Gate — Routing matcht den umgeschriebenen Pfad
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<TenantClaimMiddleware>();   // org-Claim → RLS-Kontext, NACH der Token-Validierung
@@ -170,6 +221,12 @@ if (jobsEnabled)
     recurring.AddOrUpdate<Wm.Infrastructure.Jobs.MaintenanceJobs>(
         "weekly-digest", j => j.RunWeeklyDigestAsync(CancellationToken.None), "0 6 * * 1");
 }
+
+// Stufe-1: Versions-/Kompatibilitäts-Handshake (UNVERSIONIERT, anonym, stabil).
+// Clients fragen hier ab, welche API-Version aktiv ist und ab welcher Client-
+// Version der Server sie noch bedient.
+app.MapGet("/api/version", (IConfiguration cfg) =>
+    Results.Ok(new { api = "v1", minClient = cfg["Client:MinVersion"] ?? "0.0.0" }));
 
 // Liveness: läuft der Prozess? (Docker-HEALTHCHECK, immer ok, kein DB-Zugriff).
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));

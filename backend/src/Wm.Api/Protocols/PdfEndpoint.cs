@@ -7,7 +7,7 @@ public static class PdfEndpoint
 {
     public static void MapPdfEndpoint(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/protocols/{id:guid}/pdf", async (
+        app.MapGet("/api/v1/protocols/{id:guid}/pdf", async (
             Guid id, ProtocolPdfService service, CancellationToken ct) =>
         {
             // Not-Found/Not-Completed werfen ⇒ Handler übersetzt in 404/409.

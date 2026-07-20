@@ -19,7 +19,7 @@ public static class AuthEndpoints
 
     public static void MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/auth").RequireRateLimiting("auth");
+        var group = app.MapGroup("/api/v1/auth").RequireRateLimiting("auth");
 
         group.MapPost("/register", async (
             RegisterRequest req, AuthService auth, HttpContext http, IHostEnvironment env,
@@ -33,7 +33,7 @@ public static class AuthEndpoints
             {
                 var result = await auth.RegisterAsync(req.OrgName.Trim(), req.Email.Trim(), req.Password, ct);
                 SetRefreshCookie(http, result, env);
-                return Results.Created("/api/auth/register", new TokenResponse(result.AccessToken));
+                return Results.Created("/api/v1/auth/register", new TokenResponse(result.AccessToken));
             }
             catch (DuplicateEmailException ex)
             {
@@ -114,7 +114,7 @@ public static class AuthEndpoints
             // Dev läuft über http://localhost — Secure-Cookies würden dort nie ankommen.
             Secure = !env.IsDevelopment(),
             SameSite = SameSiteMode.Strict,
-            Path = "/api/auth",   // Cookie reist NUR zu den Auth-Endpoints
+            Path = "/api/v1/auth",   // Cookie reist NUR zu den Auth-Endpoints
             Expires = expires,
             IsEssential = true,
         };

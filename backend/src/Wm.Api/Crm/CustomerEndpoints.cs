@@ -9,7 +9,7 @@ public static class CustomerEndpoints
 {
     public static void MapCustomerEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/customers").RequireAuthorization();
+        var group = app.MapGroup("/api/v1/customers").RequireAuthorization();
 
         group.MapGet("/", async (
             string? search, int? page, int? pageSize, CustomerRepository repo, CancellationToken ct) =>
@@ -34,7 +34,7 @@ public static class CustomerEndpoints
         {
             if (input.Validate() is { } problem) return problem;
             var created = await repo.CreateAsync(input.ToEntity(), ct);
-            return Results.Created($"/api/customers/{created.Id}", CustomerDto.From(created));
+            return Results.Created($"/api/v1/customers/{created.Id}", CustomerDto.From(created));
         }).RequireAuthorization("office");
 
         group.MapPut("/{id:guid}", async (

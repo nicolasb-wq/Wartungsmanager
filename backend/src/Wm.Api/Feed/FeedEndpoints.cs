@@ -20,7 +20,7 @@ public static class FeedEndpoints
 {
     public static void MapFeedEndpoints(this IEndpointRouteBuilder app)
     {
-        var me = app.MapGroup("/api/me/feed-url").RequireAuthorization();
+        var me = app.MapGroup("/api/v1/me/feed-url").RequireAuthorization();
 
         me.MapGet("/", async (HttpContext http, MeRepository repo, FeedOptions opt, CancellationToken ct) =>
         {

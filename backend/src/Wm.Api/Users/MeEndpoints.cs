@@ -13,7 +13,7 @@ public static class MeEndpoints
 {
     public static void MapMeEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/me", async (HttpContext http, MeRepository repo, CancellationToken ct) =>
+        app.MapGet("/api/v1/me", async (HttpContext http, MeRepository repo, CancellationToken ct) =>
         {
             var userId = Guid.Parse(http.User.FindFirst("sub")!.Value);
             var p = await repo.GetProfileAsync(userId, ct);

@@ -13,7 +13,7 @@ public static class PlanEndpoints
 {
     public static void MapPlanEndpoints(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api/assets/{assetId:guid}/plan").RequireAuthorization();
+        var api = app.MapGroup("/api/v1/assets/{assetId:guid}/plan").RequireAuthorization();
 
         api.MapGet("/", async (Guid assetId, PlanRepository repo, CancellationToken ct) =>
         {

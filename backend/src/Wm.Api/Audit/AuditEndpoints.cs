@@ -16,7 +16,7 @@ public static class AuditEndpoints
 {
     public static void MapAuditEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/audit", async (
+        app.MapGet("/api/v1/audit", async (
             int? page, int? pageSize, AuditLogger audit, CancellationToken ct) =>
         {
             var p = PageParams.From(page, pageSize);

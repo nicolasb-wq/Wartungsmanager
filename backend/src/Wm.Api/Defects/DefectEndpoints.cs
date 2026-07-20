@@ -24,7 +24,7 @@ public static class DefectEndpoints
 {
     public static void MapDefectEndpoints(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api/defects").RequireAuthorization();
+        var api = app.MapGroup("/api/v1/defects").RequireAuthorization();
 
         api.MapGet("/", async (DefectService service, DefectQueryRepository repo, CancellationToken ct) =>
         {

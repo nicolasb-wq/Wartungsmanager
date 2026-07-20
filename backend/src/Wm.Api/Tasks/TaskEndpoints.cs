@@ -12,7 +12,7 @@ public static class TaskEndpoints
 {
     public static void MapTaskEndpoints(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api").RequireAuthorization();
+        var api = app.MapGroup("/api/v1").RequireAuthorization();
 
         // GET /tasks?status=&month=&postalCode=
         api.MapGet("/tasks", async (

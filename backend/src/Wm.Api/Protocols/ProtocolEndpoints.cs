@@ -13,7 +13,7 @@ public static class ProtocolEndpoints
 {
     public static void MapProtocolEndpoints(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api").RequireAuthorization();
+        var api = app.MapGroup("/api/v1").RequireAuthorization();
 
         // POST /tasks/{taskId}/protocol  {clientProtocolId} → 201 (neu) / 200 (idempotent)
         api.MapPost("/tasks/{taskId:guid}/protocol", async (
@@ -24,7 +24,7 @@ public static class ProtocolEndpoints
             var (protocol, created) = await repo.StartAsync(taskId, req.ClientProtocolId, ct);
             var dto = ProtocolDto.From(protocol);
             return created
-                ? Results.Created($"/api/protocols/{protocol.Id}", dto)
+                ? Results.Created($"/api/v1/protocols/{protocol.Id}", dto)
                 : Results.Ok(dto);
         });
 

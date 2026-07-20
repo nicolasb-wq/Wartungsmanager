@@ -19,7 +19,7 @@ public static class JobEndpoints
 {
     public static void MapJobEndpoints(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api/jobs").RequireAuthorization("admin");
+        var api = app.MapGroup("/api/v1/jobs").RequireAuthorization("admin");
 
         api.MapPost("/run-reminders", async (
             ReminderPlanningService planning, ReminderSendService sending,

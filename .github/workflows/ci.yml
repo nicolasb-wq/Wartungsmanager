@@ -141,4 +141,4 @@ jobs:
           done
           curl -fsS http://127.0.0.1:5210/health || { echo "API nicht hochgekommen"; tail -50 /tmp/api.log; exit 1; }
           cd frontend && npm ci
-          WM_API_URL=http://127.0.0.1:5210 VITE_API_BASE=http://127.0.0.1:5210/api npx vitest run durchstich
+          WM_API_URL=http://127.0.0.1:5210 VITE_API_BASE=http://127.0.0.1:5210/api/v1 npx vitest run durchstich

@@ -25,7 +25,7 @@ public static class UserEndpoints
 {
     public static void MapUserEndpoints(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api/users").RequireAuthorization("admin");
+        var api = app.MapGroup("/api/v1/users").RequireAuthorization("admin");
 
         api.MapGet("/", async (UserService svc, CancellationToken ct) =>
             Results.Ok((await svc.ListAsync(ct)).Select(UserDto.From).ToList()));
@@ -47,7 +47,7 @@ public static class UserEndpoints
                 var user = await svc.CreateAsync(req.Email!.Trim(), req.DisplayName!.Trim(), role, req.Password!, ct);
                 await audit.AppendAsync(http.ActorUserId(), "user.created", "app_user", user.Id.ToString(),
                     $"Benutzer {user.DisplayName} ({user.Email}) als {RoleLabel(user.Role)} angelegt.", ct);
-                return Results.Created($"/api/users/{user.Id}", UserDto.From(user));
+                return Results.Created($"/api/v1/users/{user.Id}", UserDto.From(user));
             }
             catch (DuplicateEmailException ex)
             {
