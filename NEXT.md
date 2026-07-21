@@ -15,10 +15,19 @@
     ausgeschlossen; **kein Keystore committet**). Capacitor 8.4.2, Node 22.22.2.
   - **Umgebungs-Grenze:** Container hat JDK+Gradle+Node22, aber **kein Android SDK**
     → signierte AAB + Store-Upload laufen auf der Dev-Maschine (Runbook Stufe 2.3).
-  - **Offen 2.2 (angekündigt, wartet auf OK):** app-taugliche Auth — sichere native
-    Token-Ablage (Keychain/Keystore) + Refresh über Body statt HttpOnly-Cookie
-    (additiv, Modell unverändert); löst die 1.3-Offline-Reload-Grenze. Absolute
-    `VITE_API_BASE`-Verdrahtung für den App-Build.
+  - **2.2 App-taugliche Auth (ADR-0018):** ADDITIVER Body-Transport, plattform-
+    gewählt. App-Clients senden `X-Auth-Transport: body` ⇒ Refresh-Token reist im
+    Body (rein wie raus), verwahrt in Keychain/Keystore (`@aparajita/capacitor-
+    secure-storage` 8.0.0). Server liest ihn auf dem App-Weg NUR aus dem Body (nie
+    Cookie ⇒ keine XSS-Exfiltration); der Browser bekommt ihn NIE im Body — dort
+    UNVERÄNDERT HttpOnly-Cookie. Offline-Boot aus sicherer Ablage (löst die 1.3-
+    Reload-Grenze). Auth-MODELL unverändert (JWT-Claims, Rotation, Diebstahl-
+    Erkennung, Mandantentrennung erben den App-Weg 1:1). **Bewiesen:** Backend
+    **142 Integration** (+3: App-Rotation, Browser-kein-Leak, App-401) + **197 Unit**;
+    Frontend **85 Vitest** (+6 Body-Transport inkl. Offline-Boot), tsc + Build grün;
+    Plugin via `cap sync` im nativen Projekt registriert.
+  - **On-Device offen (2.3):** echte Keystore-Verschlüsselung + signierte AAB nur auf
+    der Dev-Maschine verifizierbar. Absolute `VITE_API_BASE` für den App-Build (2.3).
   - **Offen 2.3:** Signing-Runbook (⚠️ Play App Signing als Rettungsanker),
     Icon/Splash aus dem echten Logo, End-to-end-Nachweis auf der Dev-Maschine.
 - 🚧 **Multi-Plattform Stufe 1 (Web app-tauglich machen)** (2026-07-21):

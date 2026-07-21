@@ -51,6 +51,8 @@ interface RequestOptions {
   idempotencyKey?: string
   /** Query-Parameter; undefined-Werte werden weggelassen. */
   query?: Record<string, string | number | undefined>
+  /** Zusätzliche Header (Stufe-2.2: App-Auth-Transport „X-Auth-Transport: body"). */
+  headers?: Record<string, string>
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
@@ -71,6 +73,7 @@ export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Prom
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
   if (authToken) headers['Authorization'] = `Bearer ${authToken}`
   if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey
+  if (opts.headers) Object.assign(headers, opts.headers)
 
   let res: Response
   try {

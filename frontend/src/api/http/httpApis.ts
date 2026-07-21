@@ -1,7 +1,8 @@
 // A4: HTTP-Implementierungen der vier API-Interfaces, exakt gegen
 // docs/api-contract.md. Jede Methode entspricht einem Endpoint dort. Kommentare
 // verweisen auf den Vertragsabschnitt. Noch NICHT integrationsgetestet (Phase C).
-import { apiFetch, apiFetchBlob, apiFetchOrNull, apiPostForm, setAuthToken } from './client'
+import { ApiError, apiFetch, apiFetchBlob, apiFetchOrNull, apiPostForm, setAuthToken } from './client'
+import { memoryRefreshTokenStore, type RefreshTokenStore } from '../refreshStore'
 import type {
   Asset, AssetCategory, AssetInput, AssetsApi, AuditApi, AuditEntry, AuthApi, AuthSession,
   BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, Customer, CustomerInput, CustomersApi,
@@ -59,9 +60,25 @@ export function createHttpFeed(): FeedApi {
 }
 
 // ---- §1 Auth (Register/Login/Refresh/Logout) ----
-export function createHttpAuth(): AuthApi {
-  // Der Access-Token wird nach jedem Erfolg in den Client gesetzt (Bearer für alle
-  // weiteren Calls); der Refresh-Token lebt im HttpOnly-Cookie (Path /api/v1/auth).
+//
+// Zwei Transporte (Stufe-2.2, ADR-0018), gleiche Endpoints, gleiches Auth-Modell:
+//   'cookie' (Browser, Default): Refresh-Token im HttpOnly-Cookie — UNVERÄNDERT.
+//   'body'   (native App): Refresh-Token reist im Body, verwahrt in Keychain/
+//            Keystore; erlaubt zusätzlich den Offline-Boot aus sicherer Ablage.
+export interface AuthTransportOptions {
+  transport?: 'cookie' | 'body'
+  /** Nur für 'body': wohin der Refresh-/Access-Token sicher abgelegt wird. */
+  store?: RefreshTokenStore
+}
+
+export function createHttpAuth(opts: AuthTransportOptions = {}): AuthApi {
+  return (opts.transport ?? 'cookie') === 'body'
+    ? createBodyAuth(opts.store ?? memoryRefreshTokenStore())
+    : createCookieAuth()
+}
+
+/** Browser-Weg: Access-Token im RAM, Refresh-Token im HttpOnly-Cookie (Path /api/v1/auth). */
+function createCookieAuth(): AuthApi {
   const adopt = (s: AuthSession) => { setAuthToken(s.token); return s }
   return {
     register: (orgName, email, password) =>
@@ -78,6 +95,52 @@ export function createHttpAuth(): AuthApi {
       apiFetch<void>('/auth/logout', { method: 'POST' })
         .catch(() => undefined)   // Netzfehler beim Logout darf die UI nicht blockieren
         .then(() => { setAuthToken(null) }),
+  }
+}
+
+/** App-Weg: Refresh-Token im Body (Header X-Auth-Transport: body), sicher abgelegt. */
+interface AppTokenResponse { token: string; refreshToken: string; refreshExpiresAt: string }
+const APP_HEADERS = { 'X-Auth-Transport': 'body' }
+const isNetworkError = (e: unknown) => e instanceof ApiError && e.status === 0
+
+function createBodyAuth(store: RefreshTokenStore): AuthApi {
+  const adopt = async (r: AppTokenResponse): Promise<AuthSession> => {
+    setAuthToken(r.token)
+    await store.save({ access: r.token, refresh: r.refreshToken, expiresAt: r.refreshExpiresAt })
+    return { token: r.token }
+  }
+  return {
+    register: (orgName, email, password) =>
+      apiFetch<AppTokenResponse>('/auth/register',
+        { method: 'POST', headers: APP_HEADERS, body: { orgName, email, password } }).then(adopt),
+    login: (email, password) =>
+      apiFetch<AppTokenResponse>('/auth/login',
+        { method: 'POST', headers: APP_HEADERS, body: { email, password } }).then(adopt),
+    restore: async () => {
+      const s = await store.load()
+      if (!s) return null   // keine Sitzung abgelegt ⇒ Anmeldeseite (kein Netz-Call)
+      try {
+        return await adopt(await apiFetch<AppTokenResponse>('/auth/refresh',
+          { method: 'POST', headers: APP_HEADERS, body: { refreshToken: s.refresh } }))
+      } catch (e) {
+        if (isNetworkError(e)) {
+          // Offline: aus sicherer Ablage in die Shell booten (der Access-Token ist
+          // evtl. abgelaufen — die Offline-Schicht arbeitet lokal, bei Reconnect
+          // erneuert der Timer/401-Pfad). So bleibt die App offline eingeloggt.
+          setAuthToken(s.access)
+          return { token: s.access }
+        }
+        await store.clear(); setAuthToken(null); return null   // 401 rotiert/widerrufen
+      }
+    },
+    logout: async () => {
+      const s = await store.load()
+      try {
+        if (s) await apiFetch<void>('/auth/logout',
+          { method: 'POST', headers: APP_HEADERS, body: { refreshToken: s.refresh } })
+      } catch { /* Netzfehler beim Logout darf die UI nicht blockieren */ }
+      await store.clear(); setAuthToken(null)
+    },
   }
 }
 

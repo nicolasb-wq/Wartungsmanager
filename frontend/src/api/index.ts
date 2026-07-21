@@ -17,6 +17,8 @@ import {
   createHttpFeed, createHttpMe, createHttpUsers, createHttpOrgSettings, createHttpAudit,
   createHttpJobs,
 } from './http/httpApis'
+import { isNativePlatform } from './platform'
+import { capacitorSecureStore } from './refreshStore'
 import type {
   AssetsApi, AuditApi, AuthApi, CustomersApi, FeedApi, JobsApi, MeApi, OrgSettingsApi, ProtocolsApi,
   TasksApi, UsersApi,
@@ -37,7 +39,11 @@ let auditApi: AuditApi
 let jobsApi: JobsApi
 
 if (useReal) {
-  authApi = createHttpAuth()
+  // Stufe-2.2: In der nativen App (Capacitor) reist der Refresh-Token im Body und
+  // liegt in Keychain/Keystore; im Browser bleibt es beim HttpOnly-Cookie.
+  authApi = isNativePlatform()
+    ? createHttpAuth({ transport: 'body', store: capacitorSecureStore() })
+    : createHttpAuth()
   customersApi = createHttpCustomers()
   tasksApi = createHttpTasks()
   assetsApi = createHttpAssets()
