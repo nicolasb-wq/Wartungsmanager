@@ -6,8 +6,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { protocolsApi } from '../api'
-import { ApiError } from '../api/http/client'
+import { offlineProtocols, useProtocolSync } from '../api/offline'
+import type { SyncStatus } from '../lib/offlineProtocol'
 import type { DefectSeverity, ItemResult, Protocol, ProtocolItem } from '../api/types'
 import { compressPhoto, computeProgress, parseMeasurementInput } from '../lib/protokoll'
 import UnterschriftCanvas from '../components/UnterschriftCanvas'
@@ -15,22 +15,42 @@ import UnterschriftCanvas from '../components/UnterschriftCanvas'
 export default function Protokoll() {
   const { protocolId = '' } = useParams()
   const qc = useQueryClient()
+  const sync = useProtocolSync()
+  // Offline-fähig: get() liefert online den Serverstand, offline den lokalen
+  // Entwurf (inkl. ausstehender Änderungen). Netzabbruch wirft hier NICHT.
   const { data: protokoll } = useQuery({
     queryKey: ['protocol', protocolId],
-    queryFn: () => protocolsApi.get(protocolId),
+    queryFn: () => offlineProtocols.get(protocolId),
+    // networkMode 'always': NICHT von React Query pausieren lassen, wenn offline —
+    // die Offline-Schicht (get) liefert dann den lokalen Stand.
+    networkMode: 'always',
+  })
+  // Offline abgeschlossen? Dann wartet der Abschluss in der Outbox auf Verbindung.
+  const { data: pendingComplete } = useQuery({
+    queryKey: ['pendingComplete', protocolId, sync.pending],
+    queryFn: () => offlineProtocols.hasPendingComplete(protocolId),
+    networkMode: 'always',
   })
   const [mangelItem, setMangelItem] = useState<ProtocolItem | null>(null)
   const [abschluss, setAbschluss] = useState(false)
 
   const patch = useMutation({
-    mutationFn: (p: { itemId: string; patch: Parameters<typeof protocolsApi.patchItem>[2] }) =>
-      protocolsApi.patchItem(protocolId, p.itemId, p.patch),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['protocol', protocolId] }),
+    // patchItem schreibt ZUERST lokal (IndexedDB) + Outbox und synchronisiert
+    // best-effort — im Funkloch geht damit kein Prüfpunkt mehr verloren.
+    mutationFn: (p: { itemId: string; patch: Parameters<typeof offlineProtocols.patchItem>[2] }) =>
+      offlineProtocols.patchItem(protocolId, p.itemId, p.patch),
+    // Fire-and-forget: die Mutation NICHT auf den Refetch warten lassen (im Funkloch
+    // wäre get() langsam) — der lokale Optimist reicht, der Balken aktualisiert per Refetch.
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['protocol', protocolId] }) },
+    // networkMode 'always': offline NICHT pausieren — die Offline-Schicht schreibt
+    // in die Outbox (kein Datenverlust) statt auf Online zu warten.
+    networkMode: 'always',
   })
 
   if (protokoll === undefined) return <p className="text-(--color-ink-muted)">Lädt …</p>
   if (protokoll === null) return <p className="text-(--color-overdue)">Protokoll nicht gefunden.</p>
   if (protokoll.status === 'completed') return <Abgeschlossen protokoll={protokoll} />
+  if (pendingComplete) return <AbschlussWartet sync={sync} />
 
   const { done, total } = computeProgress(protokoll.items)
 
@@ -46,14 +66,7 @@ export default function Protokoll() {
             style={{ width: `${total === 0 ? 0 : (done / total) * 100}%` }} />
         </div>
         <p className="mt-1 text-xs text-(--color-ink-muted)">{done} von {total} Punkten erfasst</p>
-        {patch.isError && (
-          // Autosave scheitert im Feld sonst STILL (Funkloch/409) → Datenverlust.
-          // Sichtbar machen + zum erneuten Antippen auffordern.
-          <p role="alert" className="mt-1 rounded bg-(--color-overdue) px-2 py-1 text-xs font-medium text-white">
-            Nicht gespeichert: {patch.error instanceof ApiError ? patch.error.message : 'Verbindungsproblem'}
-            {' '}— den Punkt bitte erneut antippen.
-          </p>
-        )}
+        <SyncBanner sync={sync} />
       </div>
 
       <div className="mt-2 space-y-3">
@@ -90,6 +103,52 @@ export default function Protokoll() {
       {abschluss && (
         <AbschlussDialog protokoll={protokoll} onClose={() => setAbschluss(false)} />
       )}
+    </section>
+  )
+}
+
+// Sync-Status während der Erfassung: offline / offene Änderungen / Konflikt.
+// Kernbotschaft im Funkloch: „deine Eingaben sind lokal gesichert" (kein Verlust).
+function SyncBanner({ sync }: { sync: SyncStatus }) {
+  if (sync.error) {
+    return (
+      <p role="alert" className="mt-1 rounded bg-(--color-overdue) px-2 py-1 text-xs font-medium text-white">
+        {sync.error}
+      </p>
+    )
+  }
+  if (!sync.online) {
+    return (
+      <p role="status" className="mt-1 rounded bg-(--color-warn) px-2 py-1 text-xs font-medium text-white">
+        ○ Offline — {sync.pending} Änderung(en) lokal gesichert, werden bei Verbindung gesendet.
+      </p>
+    )
+  }
+  if (sync.pending > 0) {
+    return (
+      <p role="status" className="mt-1 text-xs text-(--color-ink-muted)">
+        ↑ Synchronisiere {sync.pending} Änderung(en) …
+      </p>
+    )
+  }
+  return null
+}
+
+// Offline abgeschlossen: der Abschluss liegt sicher in der Outbox und wird beim
+// nächsten Netz gesendet. Erst danach erscheint das eingefrorene Protokoll + PDF.
+function AbschlussWartet({ sync }: { sync: SyncStatus }) {
+  return (
+    <section className="mx-auto max-w-xl">
+      <Link to="/heute" className="text-sm text-(--color-ink-muted) hover:underline">← Heute</Link>
+      <div className="mt-3 rounded-lg border border-(--color-warn) bg-(--color-surface-raised) p-4">
+        <p className="font-semibold text-(--color-warn)">⏳ Abschluss wartet auf Verbindung</p>
+        <p className="mt-1 text-sm text-(--color-ink-muted)">
+          Unterschrift und alle Eingaben sind lokal auf diesem Gerät gesichert. Sobald du
+          wieder online bist, wird das Protokoll abgeschlossen, eingefroren und das PDF
+          verfügbar. Du kannst die App bedenkenlos schließen.
+        </p>
+        <div className="mt-2"><SyncBanner sync={sync} /></div>
+      </div>
     </section>
   )
 }
@@ -243,17 +302,21 @@ function AbschlussDialog(props: { protokoll: Protocol; onClose: () => void }) {
   const maengel = props.protokoll.items.filter((i) => i.result === 'defect')
 
   const complete = useMutation({
-    mutationFn: () => protocolsApi.complete(props.protokoll.id, {
+    // Offline: der Abschluss (inkl. Unterschrift) wandert sicher in die Outbox und
+    // wird beim nächsten Netz gesendet; die Seite zeigt dann „Abschluss wartet".
+    mutationFn: () => offlineProtocols.complete(props.protokoll.id, {
       signerName: absent ? null : signerName.trim() || null,
       customerAbsent: absent,
       signatureDataUrl: signature,
     }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['protocol', props.protokoll.id] })
-      qc.invalidateQueries({ queryKey: ['tasks'] })
+      void qc.invalidateQueries({ queryKey: ['protocol', props.protokoll.id] })
+      void qc.invalidateQueries({ queryKey: ['pendingComplete', props.protokoll.id] })
+      void qc.invalidateQueries({ queryKey: ['tasks'] })
       navigate(`/protokoll/${props.protokoll.id}`)
       props.onClose()
     },
+    networkMode: 'always',   // offline: Abschluss wandert in die Outbox, kein Pausieren
   })
   const bereit = absent || (signature !== null && signerName.trim() !== '')
 
@@ -315,7 +378,7 @@ function Abgeschlossen({ protokoll }: { protokoll: Protocol }) {
     setPdfFehler(null)
     try {
       // AP 8: PDF mit Bearer-Header laden und als Datei anbieten (Object-URL).
-      const blob = await protocolsApi.downloadPdf(protokoll.id)
+      const blob = await offlineProtocols.downloadPdf(protokoll.id)
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url

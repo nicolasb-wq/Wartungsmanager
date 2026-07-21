@@ -18,9 +18,23 @@
     Caddy: `no-cache` für sw.js/Shell. **End-to-end bewiesen** (Chromium gegen
     Prod-Build): SW aktiv, Manifest installierbar, Seite SW-kontrolliert, **offline
     bootet die App-Shell** (kein Whitescreen, Anmelde-UI sichtbar).
-  - **Offen (1.3, angekündigt als datenmodell-naher Umbau):** Offline-Erfassung +
-    IndexedDB-Outbox + Sync + Konfliktbehandlung (der eigentliche K.-o.-Fix).
-    Auth-App-Refresh (Body-Weg) wird mit der Android-Entscheidung (Stufe 2) final.
+  - **1.3 Offline-Erfassung + Outbox (der K.-o.-Fix, ADR-0016):** Lokal-first-
+    Dekorator (`lib/offlineProtocol.ts` über `lib/idb.ts`) NUR um den bereits online
+    gestarteten Entwurf: jede Änderung ZUERST in IndexedDB + Outbox, Server-Write
+    best-effort; Patch je (Protokoll,Punkt) idempotent (state-set, Last-Write-Wins).
+    `get` merged offene Outbox-Patches über den Server-/Lokalstand; Sync (serielle
+    Kette) bei `online`-Event/periodisch/nach jedem Write; Abschluss offline wird
+    gequeued („Abschluss wartet auf Verbindung"); Server-Freeze (ADR-0009) ⇒ 409 =
+    Konflikt-Autorität, Sync verwirft + meldet sichtbar. **Wichtig:** die 4 Offline-
+    Query/Mutations brauchen React Query `networkMode:'always'`, sonst pausiert es sie
+    offline. **Bewiesen:** tsc clean, **79 Vitest** (7 neue Offline-Unit-Tests) + Build
+    grün; **Offline-Browser-E2E grün** (Funkloch → 2 Änderungen durabel in IndexedDB,
+    Reconnect → 3 Punkte am Server synchronisiert, Offline-Banner sichtbar).
+  - **Bekannte Grenze (Stufe 2):** voller Reload im Offline-Zustand loggt aus (Token-
+    Refresh braucht Netz) — Entwurf NICHT verloren (Outbox), aber offline nach Reload
+    nicht einsehbar bis zur app-tauglichen Auth (Body-Refresh + sichere Token-Ablage).
+    Ebenso offen: Offline-Start (Template-Cache), Offline-Browsen anderer Daten,
+    Fotos als Blob statt data-URL. Auth-App-Refresh final mit Stufe 2 (Android).
 - ✅ **Drei-Block-Ausbau: DX + Härtung + Erinnerungen** (2026-07-18):
   - **Block 1 (DX):** `dev-up.sh`/`dev-down.sh` — Ein-Befehl-Dev-Umgebung
     (PG/Mailpit erkennen-oder-starten → `migrate.sh` getrackt → API :5000 +
