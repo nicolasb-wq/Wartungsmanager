@@ -24,6 +24,10 @@
     # Alles andere: statische SPA mit History-Fallback auf index.html.
     handle {
         root * /srv
+        # Service-Worker + Shell-HTML NICHT langfristig cachen, damit App-Updates
+        # ankommen (die gehashten /assets/* dürfen dagegen lange gecacht werden).
+        @swshell path /sw.js /index.html /manifest.webmanifest
+        header @swshell Cache-Control "no-cache"
         try_files {path} /index.html
         file_server
     }

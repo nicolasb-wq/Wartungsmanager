@@ -19,3 +19,15 @@ createRoot(document.getElementById('root')!).render(
     </QueryClientProvider>
   </StrictMode>,
 )
+
+// PWA-Fundament (Stufe 1): Service Worker NUR im Produktions-Build registrieren —
+// im Vite-Dev würde er HMR/Caching stören. Kein erzwungener Reload: der SW nimmt
+// beim nächsten Laden die neue Version, damit ein Monteur nicht mitten in der
+// Protokoll-Erfassung neu geladen wird (Datenverlust-Schutz).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js').catch((err) => {
+      console.warn('Service-Worker-Registrierung fehlgeschlagen:', err)
+    })
+  })
+}

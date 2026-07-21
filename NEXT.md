@@ -3,6 +3,24 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- 🚧 **Multi-Plattform Stufe 1 (Web app-tauglich machen)** (2026-07-21):
+  - **1.1 API-Versionierung:** Endpunkte unter `/api/v1`; `/api/*` als serverseitiger
+    Übergangs-Alias (Rewrite, entfernbar). `/api/version` (anonym) + Min-Client-Gate
+    (`X-Client-Version` < `Client__MinVersion` ⇒ 426; Default-Floor 0.0.0 sperrt nie;
+    `/api/version`+`/health` ausgenommen). Auth-MODELL unverändert, nur Cookie-Path
+    → `/api/v1/auth`. Frontend BASE + `X-Client-Version`. Bewiesen: 197 Unit, **139**
+    Integration (+4; 135 Alt via Alias grün), 72 Vitest, Durchstich **11** live gegen
+    `/api/v1`, Smoke via `/api`-Alias (PDF 53 KB). (Commit c133695)
+  - **1.2 PWA-Fundament:** `manifest.webmanifest` + Icons 192/512/maskable (aus dem
+    Logo gerendert) + hand-gerollter Service Worker (network-first HTML, cache-first
+    gehashte Assets, Offline-Shell-Fallback, **kein** /api-Cache — das ist 1.3). SW-
+    Registrierung nur im PROD-Build, kein erzwungener Reload. iOS-Meta additiv.
+    Caddy: `no-cache` für sw.js/Shell. **End-to-end bewiesen** (Chromium gegen
+    Prod-Build): SW aktiv, Manifest installierbar, Seite SW-kontrolliert, **offline
+    bootet die App-Shell** (kein Whitescreen, Anmelde-UI sichtbar).
+  - **Offen (1.3, angekündigt als datenmodell-naher Umbau):** Offline-Erfassung +
+    IndexedDB-Outbox + Sync + Konfliktbehandlung (der eigentliche K.-o.-Fix).
+    Auth-App-Refresh (Body-Weg) wird mit der Android-Entscheidung (Stufe 2) final.
 - ✅ **Drei-Block-Ausbau: DX + Härtung + Erinnerungen** (2026-07-18):
   - **Block 1 (DX):** `dev-up.sh`/`dev-down.sh` — Ein-Befehl-Dev-Umgebung
     (PG/Mailpit erkennen-oder-starten → `migrate.sh` getrackt → API :5000 +

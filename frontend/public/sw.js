@@ -1,0 +1,84 @@
+/*
+ * Wartungsmanager — Service Worker (Stufe-1 PWA-Fundament, hand-gerollt).
+ *
+ * Ziele dieses Inkrements:
+ *   - Installierbar (zusammen mit manifest.webmanifest).
+ *   - App-Shell lädt OFFLINE (nach mindestens einem Online-Besuch).
+ *   - KEINE stale-App-Falle: HTML network-first (online immer frisch), statische
+ *     Assets cache-first (Vite gibt ihnen content-gehashte Namen ⇒ unveränderlich).
+ *
+ * BEWUSST (noch) NICHT: /api-, /health-, /feed-Antworten werden NICHT gecacht.
+ * Offline-Daten (Anlagen einsehen, Protokoll erfassen, Sync) sind Inkrement 3 mit
+ * einer eigenen, mandanten-/auth-bewussten IndexedDB-Schicht — ein naives
+ * SW-Cachen authentifizierter, mandantengebundener Antworten wäre ein Leak-Risiko.
+ */
+const VERSION = 'v1';
+const SHELL_CACHE = `wm-shell-${VERSION}`;
+const ASSET_CACHE = `wm-assets-${VERSION}`;
+
+// Kern der App-Shell — reicht, um die SPA offline zu starten. index.html referenziert
+// die gehashten Assets, die dann beim ersten Online-Besuch in den Asset-Cache wandern.
+const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg',
+  '/icon-192.png', '/icon-512.png'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(SHELL_CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys.filter((k) => k !== SHELL_CACHE && k !== ASSET_CACHE).map((k) => caches.delete(k)),
+      ))
+      .then(() => self.clients.claim()),
+  );
+});
+
+// Nur eigener Origin + GET. Alles andere (POST, /api, cross-origin) läuft am SW vorbei.
+function isCacheableAsset(url) {
+  return url.pathname.startsWith('/assets/')
+    || /\.(?:js|css|woff2?|ttf|svg|png|jpg|jpeg|webp|ico)$/.test(url.pathname);
+}
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Daten-/Health-/Feed-Endpunkte NIE cachen (siehe Kopf).
+  if (url.pathname.startsWith('/api') || url.pathname.startsWith('/health')
+      || url.pathname.startsWith('/feed')) return;
+
+  // Navigationen (SPA-Seitenaufrufe): network-first, offline → gecachte Shell.
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((res) => {
+          // frische index.html für den nächsten Offline-Fall mitnehmen
+          const copy = res.clone();
+          caches.open(SHELL_CACHE).then((c) => c.put('/index.html', copy)).catch(() => {});
+          return res;
+        })
+        .catch(() => caches.match('/index.html').then((r) => r || caches.match('/'))),
+    );
+    return;
+  }
+
+  // Statische, gehashte Assets: cache-first (unveränderlich), sonst nachladen + ablegen.
+  if (isCacheableAsset(url)) {
+    event.respondWith(
+      caches.match(request).then((hit) => hit || fetch(request).then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(ASSET_CACHE).then((c) => c.put(request, copy)).catch(() => {});
+        }
+        return res;
+      })),
+    );
+  }
+});

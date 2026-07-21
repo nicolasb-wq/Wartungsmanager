@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "Wartungsmanager",
+  "short_name": "Wartung",
+  "description": "Wartungen terminieren, mobil Protokolle erfassen und als PDF abschließen — für SHK-/Handwerksbetriebe.",
+  "lang": "de",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#863bff",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
