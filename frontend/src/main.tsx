@@ -6,10 +6,16 @@ import './index.css'
 import App from './App'
 import { AuthProvider } from './auth/AuthContext'
 import { startProtocolAutoSync } from './api/offline'
+import { isNativePlatform, nativeApiBaseWarning } from './api/platform'
 
 // Offline-Outbox app-weit synchronisieren (Reconnect + periodisch), auch wenn der
 // Nutzer die Protokoll-Seite verlassen hat.
 startProtocolAutoSync()
+
+// Stufe-2.3: Früh und laut warnen, falls die native App mit relativer API-Basis
+// gebaut wurde (zeigt sonst auf https://localhost statt auf den Server).
+const apiBaseWarning = nativeApiBaseWarning(isNativePlatform(), import.meta.env.VITE_API_BASE)
+if (apiBaseWarning) console.error('[wm]', apiBaseWarning)
 
 const queryClient = new QueryClient()
 

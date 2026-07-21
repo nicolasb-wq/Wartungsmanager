@@ -26,8 +26,16 @@
     **142 Integration** (+3: App-Rotation, Browser-kein-Leak, App-401) + **197 Unit**;
     Frontend **85 Vitest** (+6 Body-Transport inkl. Offline-Boot), tsc + Build grün;
     Plugin via `cap sync` im nativen Projekt registriert.
-  - **On-Device offen (2.3):** echte Keystore-Verschlüsselung + signierte AAB nur auf
-    der Dev-Maschine verifizierbar. Absolute `VITE_API_BASE` für den App-Build (2.3).
+  - **2.3 Signing-Runbook + Build-Verdrahtung:** `docs/ANDROID-RELEASE.md` — Schritt
+    für Schritt auf der Dev-Maschine (absoluter `VITE_API_BASE`-Build → `cap sync` →
+    `cap open` → signierte AAB → Play), mit ⚠️ **Signing-Key-Warnung** (Play App
+    Signing als Rettungsanker) und juristischem Vorbehalt (Datenschutz „kein Anwalt").
+    Laufzeit-Wächter `nativeApiBaseWarning` (relative Basis in der App ⇒ lauter
+    Konsolen-Fehler) + Convenience-Scripts `cap:sync`/`cap:open:android`. **Bewiesen:**
+    tsc clean, **88 Vitest** (+3 Wächter-Tests), Build grün. Nicht-bestätigtes (Play-
+    Test-Auflagen, JDK-/SDK-Versionen) im Runbook als *prüfbedürftig* markiert.
+  - **Stufe 2 damit vollständig** (2.1 Fundament · 2.2 Auth · 2.3 Runbook) — bereit
+    zur Abnahme; danach erst Stufe 3 (iOS: `cap add ios`, Xcode, App Store).
   - **Offen 2.3:** Signing-Runbook (⚠️ Play App Signing als Rettungsanker),
     Icon/Splash aus dem echten Logo, End-to-end-Nachweis auf der Dev-Maschine.
 - 🚧 **Multi-Plattform Stufe 1 (Web app-tauglich machen)** (2026-07-21):
