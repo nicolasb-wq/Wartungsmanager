@@ -3,6 +3,24 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- 🚧 **Multi-Plattform Stufe 2 (Android via Capacitor)** (2026-07-21) — Nutzerwahl „Capacitor 8":
+  - **2.1 Capacitor-Fundament (ADR-0017):** Native Android-Hülle um DENSELBEN
+    Web-Build (`frontend/capacitor.config.ts`, `webDir:'dist'`, `appId
+    de.wartungsmanager.app`, `androidScheme https`). `npx cap add android` +
+    `npx cap sync` kopieren den unveränderten Vite-Build ins native Projekt.
+    **Bewiesen:** `applicationId` im nativen `android/app/build.gradle`,
+    `index.html`+`sw.js` im nativen Asset-Ordner; Frontend unverändert grün
+    (tsc clean, 79 Vitest, Vite-Build). `android/` als Quellcode eingecheckt
+    (Build-Ausgaben/kopierte Assets/generierte Config via Capacitor-`.gitignore`
+    ausgeschlossen; **kein Keystore committet**). Capacitor 8.4.2, Node 22.22.2.
+  - **Umgebungs-Grenze:** Container hat JDK+Gradle+Node22, aber **kein Android SDK**
+    → signierte AAB + Store-Upload laufen auf der Dev-Maschine (Runbook Stufe 2.3).
+  - **Offen 2.2 (angekündigt, wartet auf OK):** app-taugliche Auth — sichere native
+    Token-Ablage (Keychain/Keystore) + Refresh über Body statt HttpOnly-Cookie
+    (additiv, Modell unverändert); löst die 1.3-Offline-Reload-Grenze. Absolute
+    `VITE_API_BASE`-Verdrahtung für den App-Build.
+  - **Offen 2.3:** Signing-Runbook (⚠️ Play App Signing als Rettungsanker),
+    Icon/Splash aus dem echten Logo, End-to-end-Nachweis auf der Dev-Maschine.
 - 🚧 **Multi-Plattform Stufe 1 (Web app-tauglich machen)** (2026-07-21):
   - **1.1 API-Versionierung:** Endpunkte unter `/api/v1`; `/api/*` als serverseitiger
     Übergangs-Alias (Rewrite, entfernbar). `/api/version` (anonym) + Min-Client-Gate
