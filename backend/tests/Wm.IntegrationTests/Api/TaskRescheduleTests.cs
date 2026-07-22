@@ -140,4 +140,27 @@ public sealed class TaskRescheduleTests(PostgresFixture fx) : ApiTestBase(fx)
             Body(s.Tech1, "2027-07-05T08:00:00Z", "2027-07-05T09:00:00Z"));
         Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
     }
+
+    [Fact]
+    public async Task Umterminieren_auf_fremden_oder_unbekannten_Techniker_ist_422()
+    {
+        var (clientA, orgA) = await RegisterAsync();
+        var s = await SeedTwoTasksTwoTechs(orgA);
+
+        // (1) erfundener Techniker-GUID ⇒ 422 (kein Cross-Org-/Orakel-Fenster).
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await clientA.PostAsJsonAsync($"/api/v1/tasks/{s.TaskA}/reschedule",
+                Body(Guid.NewGuid(), "2027-07-05T08:00:00Z", "2027-07-05T09:00:00Z"))).StatusCode);
+
+        // (2) ECHTER Techniker, aber aus einer FREMDEN Org ⇒ 422 (org-gescopete Prüfung).
+        var (_, orgB) = await RegisterAsync();
+        var fremd = await SeedTwoTasksTwoTechs(orgB);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await clientA.PostAsJsonAsync($"/api/v1/tasks/{s.TaskA}/reschedule",
+                Body(fremd.Tech1, "2027-07-05T08:00:00Z", "2027-07-05T09:00:00Z"))).StatusCode);
+
+        // A behält seinen Zustand — keine Zuweisung an einen fremden Techniker.
+        var afterA = await TaskById(clientA, s.TaskA);
+        Assert.True(afterA.GetProperty("technicianId").ValueKind == JsonValueKind.Null);
+    }
 }

@@ -65,9 +65,19 @@ public static class TaskEndpoints
 
         // POST /tasks/bulk-schedule  (Dispo/Büro — ADR-0014)
         api.MapPost("/tasks/bulk-schedule", async (
-            BulkScheduleRequest req, BulkSchedulingService service, CancellationToken ct) =>
+            BulkScheduleRequest req, BulkSchedulingService service, TaskQueryRepository repo,
+            CancellationToken ct) =>
         {
             var items = req.Items ?? [];
+            // Sicherheit (ADR-0031): jeden Zieltechniker gegen die EIGENE Org prüfen
+            // (TechnicianExistsAsync ist org-gescopet). Sonst könnte ein fremder/erratener
+            // User-GUID gesetzt werden — assigned_user_id-FK zeigt auf die GLOBALE
+            // app_user-Tabelle, und der Überlappungs-Constraint ist org-übergreifend
+            // (Terminkonflikt-Orakel über fremde Kalender). Kein gültiger Techniker ⇒ 422.
+            foreach (var techId in items.Select(i => i.TechnicianId).Distinct())
+                if (!await repo.TechnicianExistsAsync(techId, ct))
+                    return Validator.Single("technicianId", "Techniker nicht gefunden.");
+
             var requests = items
                 .Select(i => new BulkScheduler.Request(i.TaskId, i.TechnicianId, i.Start, i.End))
                 .ToList();
@@ -84,8 +94,14 @@ public static class TaskEndpoints
         // blockiert hart (kein Override — das DB-Netz aus Migration 017 verböte ihn
         // ohnehin). Ergebnis als Einzel-Outcome (Erfolg oder Konflikt + Kollisionen).
         api.MapPost("/tasks/{id:guid}/reschedule", async (
-            Guid id, RescheduleRequest req, BulkSchedulingService service, CancellationToken ct) =>
+            Guid id, RescheduleRequest req, BulkSchedulingService service,
+            TaskQueryRepository repo, CancellationToken ct) =>
         {
+            // Sicherheit (ADR-0031): Zieltechniker muss zur EIGENEN Org gehören —
+            // sonst Cross-Org-Zuweisung + Konflikt-Orakel (siehe bulk-schedule). 422.
+            if (!await repo.TechnicianExistsAsync(req.TechnicianId, ct))
+                return Validator.Single("technicianId", "Techniker nicht gefunden.");
+
             var request = new BulkScheduler.Request(id, req.TechnicianId, req.Start, req.End);
             var report = await service.ScheduleAsync([request], overrideConflicts: false, ct);
             var i = report.Items[0];

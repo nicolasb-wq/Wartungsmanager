@@ -3,6 +3,18 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Security-Review neue Flächen** (2026-07-22, ADR-0031): gezielte Durchsicht der
+  neuen Endpoints (anonymize/export/reschedule) + Rate-Limit-Config + Audit-Redaktion.
+  - **Hauptbefund behoben:** `reschedule` (neu) UND `bulk-schedule` (Altbestand)
+    setzten `assigned_user_id` OHNE Org-Prüfung des Technikers. Da der FK auf die
+    GLOBALE `app_user`-Tabelle zeigt und der Überlappungs-Constraint org-übergreifend
+    ist, war ein **Cross-Org-Terminkonflikt-Orakel** möglich (fremder Kalender per
+    „Konflikt ja/nein" abfragbar). Fix: beide Endpoints prüfen den Zieltechniker jetzt
+    org-gescopet (`TechnicianExistsAsync`) ⇒ unbekannt/fremd = 422, bevor ein Slot
+    berührt wird. **Bewiesen:** **163 Integration** (+1: erfundener GUID ⇒ 422, echter
+    Techniker fremder Org ⇒ 422, Aufgabe unverändert).
+  - **Unauffällig:** anonymize/export (admin+RLS+Audit, Bearer⇒kein CSRF),
+    Audit-Redaktion (nur DEFINER-Fenster), Rate-Limit-Config (Prod-Defaults intakt).
 - ✅ **Accessibility vertieft** (2026-07-22, ADR-0027 Nachtrag): die offenen a11y-
   Punkte geschlossen. Protokoll-Seite jetzt im axe-Scan (Mock-Build startet über
   „Aufgaben → Wartung starten" ein Protokoll). Modale Dialoge (`MangelDialog`,
