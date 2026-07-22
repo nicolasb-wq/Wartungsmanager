@@ -57,7 +57,7 @@ export default function App() {
       {/* Skip-Link (A11y): erste Tab-Station, springt an den Hauptinhalt. */}
       <a href="#hauptinhalt" className="skip-link">Zum Inhalt springen</a>
       {/* Sidebar (Desktop) */}
-      <aside className="hidden border-r border-(--color-line) bg-(--color-surface-raised) p-3 md:block">
+      <aside className="shell-sidebar hidden border-r border-(--color-line) bg-(--color-surface-raised) p-3 md:block">
         <div className="mb-6 flex items-center gap-2 px-1">
           <span className="plakette text-(--color-accent)" aria-hidden="true">WM</span>
           <span className="font-semibold">Wartungsmanager</span>
@@ -84,7 +84,7 @@ export default function App() {
         </button>
       </aside>
 
-      <main id="hauptinhalt" tabIndex={-1} className="p-4 pb-20 md:p-8 md:pb-8 focus:outline-none">
+      <main id="hauptinhalt" tabIndex={-1} className="shell-main p-4 pb-20 md:p-8 md:pb-8 focus:outline-none">
         {offline.text && (
           <div role="status"
             className={`mb-4 rounded-lg border px-3 py-2 text-sm bg-(--color-surface-raised) ${
@@ -117,7 +117,7 @@ export default function App() {
 
       {/* Bottom-Tabs (Mobil) */}
       <nav aria-label="Hauptnavigation (mobil)"
-        className="fixed inset-x-0 bottom-0 flex border-t border-(--color-line) bg-(--color-surface-raised) md:hidden">
+        className="shell-tabs fixed inset-x-0 bottom-0 flex border-t border-(--color-line) bg-(--color-surface-raised) md:hidden">
         {nav.map((n) => (
           <NavLink
             key={n.to}

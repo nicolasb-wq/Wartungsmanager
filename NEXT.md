@@ -3,6 +3,15 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Geräte-Tauglichkeit: Safe-Area + responsive Shell** (2026-07-22, ADR-0045):
+  Computer/Tablet/Handy gleichermaßen — im Browser, als PWA und in der nativen Hülle. Die
+  Shell schaltet bei `md` (768px) zwischen Seiten-Sidebar (Tablet/Desktop) und Bottom-Tabs
+  (Handy). Neu: **Safe-Area-Insets** (`env(safe-area-inset-*)` via `calc()`) für
+  Sidebar/Main/Bottom-Tabs — die fixierten Tabs saßen zuvor auf iPhone/notched Tablets
+  unter der System-UI. **Bewiesen:** Browser-E2E `responsive-e2e` (Handy 390 / Tablet 820 /
+  Desktop 1280: korrekte Nav je Größe + kein horizontaler Overflow Δ=0px), Build enthält
+  alle vier Safe-Area-Insets, 143 Vitest, tsc+Build grün, axe-Pass grün. In die gesammelte
+  Suite aufgenommen.
 - ✅ **Voller Testlauf grün** (2026-07-22, `run-all-tests.sh` als Kapstein): ALLE Ebenen
   in EINEM Lauf bestanden — SQL-Suite, .NET-Integration (175), .NET-Unit (199),
   Frontend-Typecheck, Vitest (143), gesammelte E2E (**15 E2E**: kernpfad, 8 Offline-Slices

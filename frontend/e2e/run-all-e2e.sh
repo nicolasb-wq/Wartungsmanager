@@ -34,7 +34,7 @@ GROUP_DEV=(kernpfad offline-e2e offline-start-e2e offline-browse-e2e
            offline-reschedule-e2e offline-schedule-e2e offline-batch-schedule-e2e
            offline-assign-e2e gdpr-pdf-e2e photo-e2e)
 GROUP_PREVIEW_REAL=(offline-reload-e2e)
-GROUP_PREVIEW_MOCK=(a11y-e2e)
+GROUP_PREVIEW_MOCK=(a11y-e2e responsive-e2e)
 
 API_PID=""; SRV_PID=""
 LOG_DIR="$(mktemp -d)"
