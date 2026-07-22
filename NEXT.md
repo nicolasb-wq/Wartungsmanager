@@ -3,6 +3,10 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Voller Testlauf grün** (2026-07-22, `run-all-tests.sh` als Kapstein): ALLE Ebenen
+  in EINEM Lauf bestanden — SQL-Suite, .NET-Integration (175), .NET-Unit (199),
+  Frontend-Typecheck, Vitest (143), gesammelte E2E (**15 E2E**: kernpfad, 8 Offline-Slices
+  inkl. batch-schedule/assign, gdpr-pdf, photo, offline-reload, a11y).
 - ✅ **Bulk-Zuweisen („Nur zuweisen") offline-fähig** (2026-07-22, ADR-0044, schließt die
   letzte Online-only-Aktion der Aufgaben-Batch-Leiste): die Task-Outbox trägt jetzt zwei
   kinds — `reschedule` (Slot+Techniker) und `assign` (nur Techniker) — mit EINEM Schlüssel
