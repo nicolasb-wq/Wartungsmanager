@@ -91,9 +91,11 @@ function Formular({ token, view }: { token: string; view: RescheduleView }) {
             </p>
           )}
 
-          {view.suggestions.length > 0 && (
+          {view.suggestions.length > 0 ? (
             <fieldset>
-              <legend className="mb-2 text-sm font-medium">Vorschläge (Werktage)</legend>
+              {/* ADR-0050 (③): Vorschläge = Tage, an denen ohnehin ein Techniker in der
+                  PLZ-Region unterwegs ist — spart Anfahrt, oft der schnellere Termin. */}
+              <legend className="mb-2 text-sm font-medium">Wir sind ohnehin in Ihrer Nähe am …</legend>
               <div className="flex flex-wrap gap-2">
                 {view.suggestions.map((s) => (
                   <button
@@ -113,11 +115,16 @@ function Formular({ token, view }: { token: string; view: RescheduleView }) {
                 ))}
               </div>
             </fieldset>
+          ) : (
+            <p className="rounded-lg border border-(--color-line) bg-(--color-surface) p-3 text-sm text-(--color-ink-muted)">
+              Aktuell ist keine Tour in Ihrer Nähe geplant. Wählen Sie einfach ein Datum —
+              Ihr Betrieb stimmt sich dann mit Ihnen ab.
+            </p>
           )}
 
           <div>
             <label htmlFor="wunschdatum" className="mb-1 block text-sm font-medium">
-              Oder ein anderes Datum wählen
+              {view.suggestions.length > 0 ? 'Oder ein anderes Datum wählen' : 'Wunschdatum wählen'}
             </label>
             <input
               id="wunschdatum"

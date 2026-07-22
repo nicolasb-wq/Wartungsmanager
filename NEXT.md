@@ -3,6 +3,19 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **PLZ-Nähe-Vorschläge beim Verschieben (Etappe ③)** (2026-07-22, ADR-0050): der Kunde
+   bekommt im Verschiebe-Portal nur noch Tage vorgeschlagen, an denen ohnehin schon ein
+   Techniker in **seiner PLZ-Region** (erste 2 PLZ-Stellen, „Leitregion") einen terminierten
+   Termin hat — spart Anfahrt. Frei/offline, kein Geodienst: reine `PlzProximity.RegionOf`
+   + eine `GetNearbyDaysAsync`-Query (gleiche Region, terminiert/bestätigt, im Fenster, ohne
+   die eigene/stornierte, dedupliziert). **Strikt Nähe, kein Werktags-Fallback:** keine nahe
+   Tour ⇒ keine Chips, der Kunde wählt frei (das Portal zeigt einen Hinweis). Grob als Start,
+   die Präfix-Länge ist eine Konstante (später auf 3 Stellen/Nachbar-Regionen verfeinerbar
+   ohne Flow-Änderung). **Ehrliche Grenze:** PLZ-Präfix ≈ Nähe (angrenzende Regionen gelten
+   als nicht nah); „Tag" = UTC-Kalendertag wie beim Feed. **Bewiesen:** 1 Unit (`PlzProximity`)
+   → 211 Unit; 2 Adapter-Tests (`GetNearbyDaysAsync`: Region/Fenster/Status/Dedup, leer ohne
+   PLZ) + aktualisierter Endpoint-Test (nur Nähe-Tag vorgeschlagen) → 188 Integration; Portal
+   relabelt + Leer-Zustand, E2E grün, 160 Vitest, tsc+Build grün.
 - ✅ **Verschiebe-Link in der Erinnerungs-Mail (Etappe ②b)** (2026-07-22, ADR-0049): die
    Staffel-Erinnerung (ADR-0048) trägt jetzt den personalisierten login-losen Verschiebe-Link
    je Aufgabe. `RescheduleLink.For(base, taskId, secret)` baut `{base}/termin/{token}` (rein/
@@ -28,9 +41,8 @@
    **Bewiesen:** 7 Unit (Token/Fenster) → 209 Unit; 4+3 Integration (Endpoint + Adapter-
    Direkttest) → 183 Integration; 4 Frontend-Vitest (HTTP-Client-Ursprung/422 + Mock-Parität)
    → 160 Vitest; E2E `reschedule-portal-e2e` (login-los, wählen+absenden+Bestätigung); tsc+Build grün.
-   - **Nächste Etappen (offen):** ③ PLZ-Nähe-Vorschläge (Vorschläge nur an Tagen, an denen
-     ein Techniker eh in der Nähe ist), ④ Techniker-Übersicht+Nachrichten, ⑤ Foto→Teil,
-     ⑥ Sprache→Text.
+   - **Nächste Etappen (offen):** ④ Techniker-Übersicht mit Auslastung + Nachrichten
+     („Rechnung mitnehmen"), ⑤ Foto→Teil/Wartung zuordnen, ⑥ Sprache→Text (Web Speech API).
 - ✅ **Staffel-Erinnerungen (einstellbar, Standard 7/2/1)** (2026-07-22, ADR-0048, Etappe ①
    der großen Kunden-Vision): statt EINER Erinnerungsmail jetzt mehrere Stufen je Betrieb
    frei wählbar (Migration 028, `reminder_lead_days_list int[]`). Der Planer feuert je Stufe

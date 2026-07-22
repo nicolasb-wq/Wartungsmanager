@@ -1,7 +1,8 @@
-// ADR-0049: Reschedule-Mock (Demo-/Mock-Modus). Bildet die login-lose Verschiebe-
-// Seite ohne Backend nach: ein plausibler Demo-Termin, Werktags-Vorschläge im
-// Fälligkeitsfenster, und ein in-memory gemerkter Wunschtermin. Die echte
-// HMAC-Token-Prüfung + RLS-Absicherung steckt im Backend (CustomerRescheduleService).
+// ADR-0049/0050: Reschedule-Mock (Demo-/Mock-Modus). Bildet die login-lose Verschiebe-
+// Seite ohne Backend nach: ein plausibler Demo-Termin, „Nähe"-Vorschläge (③ — hier
+// vereinfacht Werktage im Fenster als Platzhalter für Tage, an denen ohnehin ein
+// Techniker in der Region ist) und ein in-memory gemerkter Wunschtermin. Die echte
+// HMAC-Token-Prüfung, RLS-Absicherung und PLZ-Nähe-Query stecken im Backend.
 import type { RescheduleApi, RescheduleView } from './types'
 
 const iso = (d: Date) => d.toLocaleDateString('sv-SE')            // YYYY-MM-DD (lokal)

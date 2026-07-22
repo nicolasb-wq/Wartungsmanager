@@ -25,7 +25,7 @@ public sealed class RescheduleEndpointsTests(PostgresFixture fx) : ApiTestBase(f
     private byte[] ServerSecret => Factory.Services.GetRequiredService<FeedOptions>().Secret;
     private string Token(Guid taskId) => RescheduleToken.Create(taskId, ServerSecret);
 
-    private async Task<(Guid TaskId, DateOnly DueFrom, DateOnly DueUntil)> SeedDueTask()
+    private async Task<(Guid OrgId, Guid TaskId, DateOnly DueFrom, DateOnly DueUntil)> SeedDueTask()
     {
         var (_, orgId) = await RegisterAsync();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -43,13 +43,40 @@ public sealed class RescheduleEndpointsTests(PostgresFixture fx) : ApiTestBase(f
             ctx.AddRange(customer, property, asset, plan, task);
             await ctx.SaveChangesAsync();
         });
-        return (task.Id, dueFrom, dueUntil);
+        return (orgId, task.Id, dueFrom, dueUntil);
+    }
+
+    /// <summary>ADR-0050 (③): terminierter Techniker-Termin in der Org mit gegebener PLZ am
+    /// gegebenen Tag — Nähe-Kandidat, wenn die PLZ-Region der Verschiebe-Aufgabe passt.</summary>
+    private async Task SeedScheduled(Guid orgId, string postalCode, DateOnly day)
+    {
+        var customer = new Customer { Id = Guid.NewGuid(), DisplayName = "Nachbar", City = "Hamburg" };
+        var property = new Property { Id = Guid.NewGuid(), CustomerId = customer.Id, Label = "Nachbar-Objekt", PostalCode = postalCode };
+        var asset = new Asset { Id = Guid.NewGuid(), PropertyId = property.Id, Label = "Nachbar-Therme" };
+        var plan = new MaintenancePlan { Id = Guid.NewGuid(), AssetId = asset.Id, IntervalMonths = 12 };
+        var start = new DateTimeOffset(day.ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
+        // AssignedUserId bewusst null (kein FK-pflichtiger app_user-Seed) — die Nähe-Query
+        // filtert auf Status/Zeit/PLZ, nicht auf den Techniker.
+        var task = new MaintenanceTask { Id = Guid.NewGuid(), PlanId = plan.Id, Status = TaskStatus.Scheduled,
+            DueFrom = day.AddDays(-5), DueUntil = day.AddDays(20),
+            ScheduledStart = start, ScheduledEnd = start.AddHours(2) };
+        await using var ctx = Fx.CreateContext(new TenantContext { OrganizationId = orgId });
+        await TestData.InTx(ctx, async () =>
+        {
+            ctx.AddRange(customer, property, asset, plan, task);
+            await ctx.SaveChangesAsync();
+        });
     }
 
     [Fact]
-    public async Task Gueltiger_Token_zeigt_die_eigene_Aufgabe_mit_Vorschlaegen()
+    public async Task Gueltiger_Token_zeigt_die_eigene_Aufgabe_mit_Naehe_Vorschlaegen()
     {
-        var (taskId, dueFrom, dueUntil) = await SeedDueTask();
+        var (orgId, taskId, dueFrom, dueUntil) = await SeedDueTask();
+        // Nähe-Termin in derselben PLZ-Region (20xxx) im Fenster → wird vorgeschlagen.
+        var nearDay = dueFrom.AddDays(4);
+        await SeedScheduled(orgId, "20144", nearDay);
+        // Weit weg (80xxx) → NICHT vorgeschlagen.
+        await SeedScheduled(orgId, "80331", dueFrom.AddDays(5));
         var pub = Factory.CreateClient();   // OHNE Auth — login-los
 
         var resp = await pub.GetAsync($"/reschedule/{Token(taskId)}");
@@ -59,7 +86,12 @@ public sealed class RescheduleEndpointsTests(PostgresFixture fx) : ApiTestBase(f
         Assert.Equal("Gastherme Keller", v.GetProperty("assetLabel").GetString());
         Assert.False(string.IsNullOrEmpty(v.GetProperty("orgName").GetString()));
         Assert.Equal(dueUntil, DateOnly.Parse(v.GetProperty("maxDate").GetString()!));
-        Assert.True(v.GetProperty("suggestions").GetArrayLength() >= 1);   // Werktage im Fenster
+        // ADR-0050 (③): NUR der Nähe-Tag (20144, gleiche Region wie 20095) wird
+        // vorgeschlagen — der weit entfernte (80331) NICHT.
+        var suggestions = v.GetProperty("suggestions").EnumerateArray()
+            .Select(e => DateOnly.Parse(e.GetString()!)).ToList();
+        Assert.Single(suggestions);
+        Assert.Equal(nearDay, suggestions[0]);
     }
 
     [Fact]
@@ -74,7 +106,7 @@ public sealed class RescheduleEndpointsTests(PostgresFixture fx) : ApiTestBase(f
     [Fact]
     public async Task Wunschtermin_wird_gespeichert_und_ist_danach_sichtbar()
     {
-        var (taskId, dueFrom, _) = await SeedDueTask();
+        var (_, taskId, dueFrom, _) = await SeedDueTask();
         var pub = Factory.CreateClient();
         var wunsch = dueFrom.AddDays(2);
 
@@ -94,7 +126,7 @@ public sealed class RescheduleEndpointsTests(PostgresFixture fx) : ApiTestBase(f
     [Fact]
     public async Task Datum_ausserhalb_des_Fensters_wird_abgewiesen_422()
     {
-        var (taskId, _, dueUntil) = await SeedDueTask();
+        var (_, taskId, _, dueUntil) = await SeedDueTask();
         var pub = Factory.CreateClient();
 
         // Vor dem frühesten erlaubten Tag (heute).

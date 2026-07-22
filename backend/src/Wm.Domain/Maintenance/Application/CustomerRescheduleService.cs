@@ -35,9 +35,13 @@ public sealed class CustomerRescheduleService(ICustomerReschedulePort port, byte
         if (view is null || !RescheduleWindow.IsReschedulable(view.Status)) return new ViewResult.Denied();
 
         var today = clock.Today;
-        return new ViewResult.Ok(view,
-            RescheduleWindow.Suggestions(view.DueFrom, view.DueUntil, today),
-            RescheduleWindow.MinDate(view.DueFrom, today), view.DueUntil);
+        var minDate = RescheduleWindow.MinDate(view.DueFrom, today);
+        // ADR-0050 (Etappe ③): Vorschläge = NUR Tage, an denen in der PLZ-Region der
+        // Aufgabe ohnehin schon ein Techniker-Termin geplant ist. Keine Nähe ⇒ keine
+        // Chips (der Kunde wählt dann frei per Datumsfeld) — bewusst, statt beliebige
+        // Werktage vorzuschlagen, an denen niemand in der Nähe wäre.
+        var nearby = await port.GetNearbyDaysAsync(taskId, minDate, view.DueUntil, 6, ct);
+        return new ViewResult.Ok(view, nearby, minDate, view.DueUntil);
     }
 
     public async Task<SubmitResult> SubmitAsync(string token, DateOnly date, CancellationToken ct = default)
@@ -63,8 +67,9 @@ public sealed record RescheduleView(
 
 /// <summary>
 /// Reine Regeln fürs Verschiebe-Fenster (unit-getestet). Der Kunde darf innerhalb des
-/// Fälligkeitsfensters ab MORGEN wählen. Die Vorschläge sind zunächst schlicht (Werktage
-/// im Fenster); Etappe ③ ersetzt sie durch „Tage, an denen ein Techniker eh in der Nähe ist".
+/// Fälligkeitsfensters ab MORGEN wählen. Die Vorschläge liefert seit Etappe ③ die
+/// PLZ-Nähe-Query (ADR-0050, <see cref="ICustomerReschedulePort.GetNearbyDaysAsync"/>) —
+/// hier bleiben nur die Fenster-Grenzen (MinDate / IsAllowed).
 /// </summary>
 public static class RescheduleWindow
 {
@@ -82,15 +87,26 @@ public static class RescheduleWindow
 
     public static bool IsAllowed(DateOnly date, DateOnly dueFrom, DateOnly dueUntil, DateOnly today)
         => date >= MinDate(dueFrom, today) && date <= dueUntil;
+}
 
-    public static IReadOnlyList<DateOnly> Suggestions(
-        DateOnly dueFrom, DateOnly dueUntil, DateOnly today, int max = 6)
+/// <summary>
+/// ADR-0050 (Etappe ③) — „Nähe" per PLZ-Region. Frei/offline, kein Geodienst: zwei
+/// Objekte gelten als nah, wenn ihre Postleitzahlen dieselbe Leitregion teilen (die
+/// ersten <see cref="RegionPrefixLength"/> Stellen). Bewusst grob als Start; später
+/// verfeinerbar (z. B. Nachbar-Leitregionen-Tabelle) ohne den Flow zu ändern.
+/// </summary>
+public static class PlzProximity
+{
+    public const int RegionPrefixLength = 2;   // 2 = Leitregion (z. B. „20" = Großraum Hamburg)
+
+    /// <summary>Region-Präfix einer PLZ (getrimmt); null, wenn zu kurz/leer — dann
+    /// ist keine Nähe-Aussage möglich.</summary>
+    public static string? RegionOf(string? postalCode)
     {
-        var result = new List<DateOnly>();
-        for (var d = MinDate(dueFrom, today); d <= dueUntil && result.Count < max; d = d.AddDays(1))
-            if (d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
-                result.Add(d);
-        return result;
+        var plz = postalCode?.Trim();
+        return string.IsNullOrEmpty(plz) || plz.Length < RegionPrefixLength
+            ? null
+            : plz[..RegionPrefixLength];
     }
 }
 
@@ -106,4 +122,14 @@ public interface ICustomerReschedulePort
     /// <summary>Setzt Wunschdatum + Zeitstempel der Aufgabe (im abgeleiteten Scope);
     /// false, wenn nicht gefunden.</summary>
     Task<bool> SetRequestedDateAsync(Guid taskId, DateOnly date, CancellationToken ct = default);
+
+    /// <summary>
+    /// ADR-0050 (③): Tage im Fenster [<paramref name="fromInclusive"/>,
+    /// <paramref name="toInclusive"/>], an denen in der PLZ-Region DIESER Aufgabe bereits
+    /// ein Techniker-Termin (terminiert/bestätigt) geplant ist — aufsteigend, ohne
+    /// Duplikate, höchstens <paramref name="max"/>. Leer, wenn die Aufgabe keine PLZ hat
+    /// oder keine Nähe-Termine existieren. Läuft im aus der Aufgabe abgeleiteten Org-Scope.
+    /// </summary>
+    Task<IReadOnlyList<DateOnly>> GetNearbyDaysAsync(
+        Guid taskId, DateOnly fromInclusive, DateOnly toInclusive, int max, CancellationToken ct = default);
 }

@@ -246,6 +246,9 @@ REQUEST (`customer_requested_date`) — das Büro bestätigt ihn mit den bestehe
 Terminierungs-Werkzeugen (kein direktes Umbuchen über den öffentlichen Pfad).
 `RescheduleView = {customerName, assetLabel, status, dueFrom, dueUntil,
 scheduledStart, orgName, alreadyRequestedDate, suggestions[], minDate, maxDate}`.
+`suggestions` = Nähe-Tage (ADR-0050 ③): Tage im Fenster, an denen in der PLZ-Region
+der Aufgabe ohnehin ein Techniker-Termin geplant ist — kann leer sein (dann freie
+Datumswahl in `[minDate, maxDate]`).
 POST-Body: `{date: "YYYY-MM-DD"}`. Der Wunsch erscheint dem Büro zusätzlich als
 `TaskDto.customerRequestedDate` (§5).
 

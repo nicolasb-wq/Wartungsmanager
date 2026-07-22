@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Wm.Domain.Assets;
+using Wm.Domain.Crm;
 using Wm.Domain.Maintenance;
 using Wm.Infrastructure.Adapters;
 using Wm.Infrastructure.Tenancy;
@@ -91,5 +93,93 @@ public sealed class CustomerRescheduleAdapterTests(PostgresFixture fx)
 
         Assert.Null(await adapter.GetViewAsync(Guid.NewGuid()));
         Assert.Null(tenant.OrganizationId);   // kein Scope gesetzt
+    }
+
+    // ---- ADR-0050 (③): Nähe-Tage per PLZ-Region ----
+
+    /// <summary>Legt in der Org einen terminierten Termin (PLZ + Tag) an — Nähe-Kandidat.</summary>
+    private static async Task SeedScheduled(PostgresFixture fx, Guid orgId, string plz, DateOnly day,
+        TaskStatus status = TaskStatus.Scheduled)
+    {
+        var tenant = new TenantContext { OrganizationId = orgId };
+        await using var ctx = fx.CreateContext(tenant);
+        var customer = new Customer { Id = Guid.NewGuid(), DisplayName = "N" };
+        var property = new Property { Id = Guid.NewGuid(), CustomerId = customer.Id, Label = "O", PostalCode = plz };
+        var asset = new Asset { Id = Guid.NewGuid(), PropertyId = property.Id, Label = "A" };
+        var plan = new MaintenancePlan { Id = Guid.NewGuid(), AssetId = asset.Id, IntervalMonths = 12 };
+        var start = new DateTimeOffset(day.ToDateTime(new TimeOnly(9, 0)), TimeSpan.Zero);
+        await TestData.InTx(ctx, async () =>
+        {
+            ctx.AddRange(customer, property, asset, plan, new MaintenanceTask
+            {
+                // AssignedUserId bewusst null: die Nähe-Query filtert auf Status/Zeit/PLZ,
+                // nicht auf den Techniker (spart einen FK-pflichtigen app_user-Seed).
+                Id = Guid.NewGuid(), PlanId = plan.Id, Status = status,
+                DueFrom = day.AddDays(-3), DueUntil = day.AddDays(10),
+                ScheduledStart = start, ScheduledEnd = start.AddHours(2),
+            });
+            await ctx.SaveChangesAsync();
+        });
+    }
+
+    /// <summary>Due-Aufgabe MIT PLZ am Objekt (nötig, damit eine Nähe-Region existiert).</summary>
+    private static async Task<Guid> SeedDueWithPlz(PostgresFixture fx, Guid orgId, string plz,
+        DateOnly dueFrom, DateOnly dueUntil)
+    {
+        var tenant = new TenantContext { OrganizationId = orgId };
+        await using var ctx = fx.CreateContext(tenant);
+        var customer = new Customer { Id = Guid.NewGuid(), DisplayName = "Kunde" };
+        var property = new Property { Id = Guid.NewGuid(), CustomerId = customer.Id, Label = "O", PostalCode = plz };
+        var asset = new Asset { Id = Guid.NewGuid(), PropertyId = property.Id, Label = "A" };
+        var plan = new MaintenancePlan { Id = Guid.NewGuid(), AssetId = asset.Id, IntervalMonths = 12 };
+        var taskId = Guid.NewGuid();
+        await TestData.InTx(ctx, async () =>
+        {
+            ctx.AddRange(customer, property, asset, plan, new MaintenanceTask
+            {
+                Id = taskId, PlanId = plan.Id, Status = TaskStatus.Due, DueFrom = dueFrom, DueUntil = dueUntil,
+            });
+            await ctx.SaveChangesAsync();
+        });
+        return taskId;
+    }
+
+    [Fact]
+    public async Task NearbyDays_nur_gleiche_Region_im_Fenster_terminiert_ohne_Duplikate()
+    {
+        var g = await TestData.SeedOrgGraph(fx);
+        var from = new DateOnly(2027, 5, 3);
+        var to = new DateOnly(2027, 5, 28);
+        var taskId = await SeedDueWithPlz(fx, g.OrgId, "20095", from, to);
+
+        var near = new DateOnly(2027, 5, 10);
+        await SeedScheduled(fx, g.OrgId, "20144", near);              // gleiche Region, im Fenster ✓
+        await SeedScheduled(fx, g.OrgId, "20537", near);              // gleiche Region, SELBER Tag ⇒ Duplikat weg
+        await SeedScheduled(fx, g.OrgId, "20099", new DateOnly(2027, 5, 17)); // gleiche Region, anderer Tag ✓
+        await SeedScheduled(fx, g.OrgId, "80331", new DateOnly(2027, 5, 12)); // andere Region ✗
+        await SeedScheduled(fx, g.OrgId, "20001", new DateOnly(2027, 6, 15)); // Region ok, aber NACH Fenster ✗
+        await SeedScheduled(fx, g.OrgId, "20002", near, TaskStatus.Cancelled); // Region/Tag ok, aber storniert ✗
+
+        var tenant = new TenantContext();
+        await using var ctx = fx.CreateContext(tenant);
+        var days = await new CustomerRescheduleEfAdapter(ctx, tenant).GetNearbyDaysAsync(taskId, from, to, 6);
+
+        Assert.Equal(new[] { near, new DateOnly(2027, 5, 17) }, days);   // sortiert, dedupliziert, gefiltert
+    }
+
+    [Fact]
+    public async Task NearbyDays_leer_wenn_Aufgabe_keine_PLZ_hat()
+    {
+        var g = await TestData.SeedOrgGraph(fx);   // Objekt „Hauptgebäude" OHNE PLZ
+        var from = new DateOnly(2027, 5, 3);
+        var to = new DateOnly(2027, 5, 28);
+        var taskId = await SeedDueWithPlz(fx, g.OrgId, "", from, to);
+        await SeedScheduled(fx, g.OrgId, "20144", new DateOnly(2027, 5, 10));
+
+        var tenant = new TenantContext();
+        await using var ctx = fx.CreateContext(tenant);
+        var days = await new CustomerRescheduleEfAdapter(ctx, tenant).GetNearbyDaysAsync(taskId, from, to, 6);
+
+        Assert.Empty(days);   // ohne PLZ keine Nähe-Aussage
     }
 }

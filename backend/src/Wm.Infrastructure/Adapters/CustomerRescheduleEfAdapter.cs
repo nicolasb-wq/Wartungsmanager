@@ -3,6 +3,7 @@ using Wm.Domain.Maintenance;
 using Wm.Domain.Maintenance.Application;
 using Wm.Infrastructure.Persistence;
 using Wm.Infrastructure.Tenancy;
+using TaskStatus = Wm.Domain.Maintenance.TaskStatus;
 
 namespace Wm.Infrastructure.Adapters;
 
@@ -60,6 +61,49 @@ public sealed class CustomerRescheduleEfAdapter(WmDbContext ctx, ITenantContext 
                     c.DisplayName, a.Label, t.Status, t.DueFrom, t.DueUntil,
                     t.ScheduledStart, o.Name, t.CustomerRequestedDate)
             ).SingleOrDefaultAsync(ct), ct);
+    }
+
+    public async Task<IReadOnlyList<DateOnly>> GetNearbyDaysAsync(
+        Guid taskId, DateOnly fromInclusive, DateOnly toInclusive, int max, CancellationToken ct = default)
+    {
+        if (await LookupTaskOrgAsync(taskId, ct) is null) return [];
+
+        // Tx 2 — im Org-Scope. PLZ-Region der Aufgabe bestimmen, dann Tage mit bereits
+        // geplanten Techniker-Terminen (terminiert/bestätigt) in derselben Region finden.
+        return await ctx.InTxAsync<IReadOnlyList<DateOnly>>(async () =>
+        {
+            var ownPlz = await (
+                from t in ctx.MaintenanceTasks.AsNoTracking()
+                join p in ctx.MaintenancePlans.AsNoTracking() on t.PlanId equals p.Id
+                join a in ctx.Assets.AsNoTracking() on p.AssetId equals a.Id
+                join pr in ctx.Properties.AsNoTracking() on a.PropertyId equals pr.Id
+                where t.Id == taskId
+                select pr.PostalCode).SingleOrDefaultAsync(ct);
+
+            var region = PlzProximity.RegionOf(ownPlz);
+            if (region is null) return [];
+
+            // Fenster [from, to] als UTC-Grenzen (Termine sind als UTC gespeichert; der
+            // „Tag" wird konsistent zum Rest der App aus dem UTC-Zeitpunkt abgeleitet).
+            var fromUtc = new DateTimeOffset(fromInclusive.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            var toUtcExcl = new DateTimeOffset(toInclusive.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+
+            var starts = await (
+                from t in ctx.MaintenanceTasks.AsNoTracking()
+                join p in ctx.MaintenancePlans.AsNoTracking() on t.PlanId equals p.Id
+                join a in ctx.Assets.AsNoTracking() on p.AssetId equals a.Id
+                join pr in ctx.Properties.AsNoTracking() on a.PropertyId equals pr.Id
+                where t.Id != taskId
+                      && (t.Status == TaskStatus.Scheduled || t.Status == TaskStatus.Confirmed)
+                      && t.ScheduledStart != null
+                      && t.ScheduledStart >= fromUtc && t.ScheduledStart < toUtcExcl
+                      && pr.PostalCode != null && pr.PostalCode.StartsWith(region)
+                select t.ScheduledStart!.Value).ToListAsync(ct);
+
+            return starts
+                .Select(s => DateOnly.FromDateTime(s.UtcDateTime))
+                .Distinct().OrderBy(d => d).Take(max).ToList();
+        }, ct);
     }
 
     public async Task<bool> SetRequestedDateAsync(Guid taskId, DateOnly date, CancellationToken ct = default)

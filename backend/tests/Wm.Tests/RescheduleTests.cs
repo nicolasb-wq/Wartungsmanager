@@ -55,21 +55,24 @@ public static class RescheduleTests
             Assert.False(RescheduleWindow.IsAllowed(new DateOnly(2026, 8, 1), from, until, Today)); // nach Fenster
         }),
 
-        ("Fenster: Vorschläge sind Werktage im Fenster, begrenzt", () =>
-        {
-            var s = RescheduleWindow.Suggestions(new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 31), Today, max: 4);
-            Assert.Equal(4, s.Count);
-            Assert.True(s.All(d => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)));
-            Assert.True(s.All(d => d >= Today.AddDays(1) && d <= new DateOnly(2026, 7, 31)));
-            Assert.True(s.Zip(s.Skip(1)).All(p => p.First < p.Second));   // aufsteigend, eindeutig
-        }),
-
         ("Verschiebbar: offene/terminierte Aufgaben ja, abgeschlossene/storniert nein", () =>
         {
             Assert.True(RescheduleWindow.IsReschedulable(TaskStatus.Due));
             Assert.True(RescheduleWindow.IsReschedulable(TaskStatus.Scheduled));
             Assert.False(RescheduleWindow.IsReschedulable(TaskStatus.Completed));
             Assert.False(RescheduleWindow.IsReschedulable(TaskStatus.Cancelled));
+        }),
+
+        ("Nähe (③): PLZ-Region = erste 2 Stellen; zu kurz/leer ⇒ null", () =>
+        {
+            Assert.Equal("20", PlzProximity.RegionOf("20095"));
+            Assert.Equal("20", PlzProximity.RegionOf("20144"));
+            Assert.Equal("80", PlzProximity.RegionOf(" 80331 "));   // getrimmt
+            Assert.True(PlzProximity.RegionOf("2") is null);         // zu kurz
+            Assert.True(PlzProximity.RegionOf("") is null);
+            Assert.True(PlzProximity.RegionOf(null) is null);
+            // Verschiedene Regionen sind NICHT nah (20 ≠ 80).
+            Assert.True(PlzProximity.RegionOf("20095") != PlzProximity.RegionOf("80331"));
         }),
 
         ("Link (②b): {base}/termin/{token}, Token validiert, Basis-Slash egal", () =>
