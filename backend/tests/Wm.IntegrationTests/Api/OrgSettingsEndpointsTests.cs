@@ -11,7 +11,7 @@ public sealed class OrgSettingsEndpointsTests(PostgresFixture fx) : ApiTestBase(
     public async Task Neue_Org_startet_im_Testmodus()
     {
         var client = await RegisterClientAsync();
-        var s = await client.GetFromJsonAsync<JsonElement>("/api/org/settings");
+        var s = await client.GetFromJsonAsync<JsonElement>("/api/v1/org/settings");
         // Sicherheits-Default (Migration 001/010): nichts geht an echte Kunden.
         Assert.True(s.GetProperty("externalMailTestMode").GetBoolean());
         Assert.True(s.GetProperty("externalRemindersEnabled").GetBoolean());
@@ -23,7 +23,7 @@ public sealed class OrgSettingsEndpointsTests(PostgresFixture fx) : ApiTestBase(
     {
         var client = await RegisterClientAsync();
 
-        var put = await client.PutAsJsonAsync("/api/org/settings",
+        var put = await client.PutAsJsonAsync("/api/v1/org/settings",
             new { externalMailTestMode = false, externalRemindersEnabled = true, reminderLeadDays = 21 });
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         var body = await put.Content.ReadFromJsonAsync<JsonElement>();
@@ -31,7 +31,7 @@ public sealed class OrgSettingsEndpointsTests(PostgresFixture fx) : ApiTestBase(
         Assert.Equal(21, body.GetProperty("reminderLeadDays").GetInt32());
 
         // /me spiegelt den neuen Testmodus (das Frontend-Banner hängt daran).
-        var me = await client.GetFromJsonAsync<JsonElement>("/api/me");
+        var me = await client.GetFromJsonAsync<JsonElement>("/api/v1/me");
         Assert.False(me.GetProperty("externalMailTestMode").GetBoolean());
     }
 
@@ -40,10 +40,10 @@ public sealed class OrgSettingsEndpointsTests(PostgresFixture fx) : ApiTestBase(
     {
         var client = await RegisterClientAsync();
         Assert.Equal(HttpStatusCode.UnprocessableEntity,
-            (await client.PutAsJsonAsync("/api/org/settings",
+            (await client.PutAsJsonAsync("/api/v1/org/settings",
                 new { externalMailTestMode = true, externalRemindersEnabled = true, reminderLeadDays = 0 })).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity,
-            (await client.PutAsJsonAsync("/api/org/settings",
+            (await client.PutAsJsonAsync("/api/v1/org/settings",
                 new { externalMailTestMode = true, externalRemindersEnabled = true, reminderLeadDays = 91 })).StatusCode);
     }
 
@@ -52,18 +52,18 @@ public sealed class OrgSettingsEndpointsTests(PostgresFixture fx) : ApiTestBase(
     {
         var admin = await RegisterClientAsync();
         var email = $"tech-{Guid.NewGuid():N}@test.de";
-        await admin.PostAsJsonAsync("/api/users",
+        await admin.PostAsJsonAsync("/api/v1/users",
             new { email, displayName = "Techniker", role = "technician", password = "techniker-123456" });
 
         var tech = Factory.CreateClient();
-        var token = (await (await tech.PostAsJsonAsync("/api/auth/login",
+        var token = (await (await tech.PostAsJsonAsync("/api/v1/auth/login",
             new { email, password = "techniker-123456" })).Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("token").GetString()!;
         tech.DefaultRequestHeaders.Authorization = new("Bearer", token);
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync("/api/org/settings")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync("/api/v1/org/settings")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await tech.PutAsJsonAsync("/api/org/settings",
+            (await tech.PutAsJsonAsync("/api/v1/org/settings",
                 new { externalMailTestMode = false, externalRemindersEnabled = true, reminderLeadDays = 14 })).StatusCode);
     }
 
@@ -71,11 +71,11 @@ public sealed class OrgSettingsEndpointsTests(PostgresFixture fx) : ApiTestBase(
     public async Task Einstellungen_sind_mandantenisoliert()
     {
         var orgA = await RegisterClientAsync();
-        await orgA.PutAsJsonAsync("/api/org/settings",
+        await orgA.PutAsJsonAsync("/api/v1/org/settings",
             new { externalMailTestMode = false, externalRemindersEnabled = false, reminderLeadDays = 30 });
 
         var orgB = await RegisterClientAsync();   // eigener Betrieb, unberührt
-        var b = await orgB.GetFromJsonAsync<JsonElement>("/api/org/settings");
+        var b = await orgB.GetFromJsonAsync<JsonElement>("/api/v1/org/settings");
         Assert.True(b.GetProperty("externalMailTestMode").GetBoolean());       // weiterhin Default
         Assert.True(b.GetProperty("externalRemindersEnabled").GetBoolean());
         Assert.Equal(14, b.GetProperty("reminderLeadDays").GetInt32());

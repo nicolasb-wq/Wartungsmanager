@@ -3,8 +3,9 @@
 // hält das Bundle klein. Integrationsgetestet wird erst in Phase C gegen die
 // echte API; hier zählt: kompiliert, typkonform, Verträge korrekt abgebildet.
 
-// Stufe-1 (Multi-Plattform): Die API lebt unter /api/v1. Alt-Pfad /api existiert
-// als Übergangs-Alias serverseitig weiter (wird später entfernt).
+// Stufe-1 (Multi-Plattform): Die API lebt unter /api/v1 (der frühere /api-
+// Übergangs-Alias ist serverseitig entfernt). Native Builds setzen VITE_API_BASE
+// absolut (https://SERVER/api/v1).
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api/v1'
 
 // Stufe-1: Client-Version für das Min-Client-Gate. Der Server kann eine zu alte

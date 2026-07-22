@@ -24,7 +24,7 @@ public sealed class ProxyAndHealthTests(PostgresFixture fx) : ApiTestBase(fx)
     public async Task Feed_URL_folgt_X_Forwarded_Proto_und_Host()
     {
         var client = await RegisterClientAsync();
-        var req = new HttpRequestMessage(HttpMethod.Get, "/api/me/feed-url");
+        var req = new HttpRequestMessage(HttpMethod.Get, "/api/v1/me/feed-url");
         req.Headers.Add("X-Forwarded-Proto", "https");
         req.Headers.Add("X-Forwarded-Host", "wartung.example.de");
 

@@ -46,7 +46,7 @@ try {
   ok('Health ok')
 
   // 2) Wegwerf-Org registrieren
-  const reg = await call('POST', '/api/auth/register', {
+  const reg = await call('POST', '/api/v1/auth/register', {
     auth: false,
     body: { orgName: `Smoke ${stamp}`, email: `smoke_${stamp}@example.test`, password: 'smoke-passwort-123' },
   })
@@ -54,42 +54,42 @@ try {
   ok('Registrierung + Token')
 
   // 3) Kunde → Objekt → Anlage (Katalogtyp Gastherme bringt die Checkliste)
-  const customer = await call('POST', '/api/customers', {
+  const customer = await call('POST', '/api/v1/customers', {
     body: { displayName: `Smoke-Kunde ${stamp}`, postalCode: '20095', city: 'Hamburg', emailConsent: false },
   })
-  const property = await call('POST', `/api/customers/${customer.id}/properties`, {
+  const property = await call('POST', `/api/v1/customers/${customer.id}/properties`, {
     body: { customerId: customer.id, label: 'Objekt', postalCode: '20095', city: 'Hamburg' },
   })
-  const categories = await call('GET', '/api/asset-categories')
+  const categories = await call('GET', '/api/v1/asset-categories')
   const gastherme = categories.find((c) => c.name.startsWith('Gastherme')) ?? categories[0]
-  const asset = await call('POST', `/api/properties/${property.id}/assets`, {
+  const asset = await call('POST', `/api/v1/properties/${property.id}/assets`, {
     body: { propertyId: property.id, categoryId: gastherme.id, label: `Gastherme ${stamp}` },
   })
   ok('Kunde, Objekt, Anlage angelegt')
 
   // 4) Plan (bevorzugter Monat = aktueller Monat ⇒ Aufgabe im Horizont)
-  await call('PUT', `/api/assets/${asset.id}/plan`, {
+  await call('PUT', `/api/v1/assets/${asset.id}/plan`, {
     body: {
       assetId: asset.id, intervalMonths: 12, preferredMonth: new Date().getMonth() + 1,
       isActive: true, lastCompletedOn: null,
     },
   })
-  const tasks = await call('GET', '/api/tasks')
+  const tasks = await call('GET', '/api/v1/tasks')
   const task = tasks.find((t) => t.assetLabel === asset.label)
   if (!task) throw new Error('Plan hat keine Aufgabe erzeugt (Horizont/Monat?).')
   ok('Wartungsplan + Aufgabe erzeugt')
 
   // 5) Protokoll starten, Checkliste ausfüllen
   const clientProtocolId = crypto.randomUUID()
-  const protocol = await call('POST', `/api/tasks/${task.id}/protocol`, { body: { clientProtocolId } })
+  const protocol = await call('POST', `/api/v1/tasks/${task.id}/protocol`, { body: { clientProtocolId } })
   if (!protocol.items?.length) throw new Error('Protokoll ohne Prüfpunkte (Checkliste fehlt).')
   for (const item of protocol.items)
     if (item.itemType !== 'note')
-      await call('PATCH', `/api/protocols/${protocol.id}/items/${item.id}`, { body: { result: 'ok' } })
+      await call('PATCH', `/api/v1/protocols/${protocol.id}/items/${item.id}`, { body: { result: 'ok' } })
   ok(`Protokoll gestartet, ${protocol.items.length} Prüfpunkte`)
 
   // 6) Abschließen MIT Unterschrift
-  const done = await call('POST', `/api/protocols/${protocol.id}/complete`, {
+  const done = await call('POST', `/api/v1/protocols/${protocol.id}/complete`, {
     body: {
       signerName: 'Smoke Unterzeichner', customerAbsent: false,
       signatureDataUrl: SIGNATURE, completedOn: new Date().toISOString().slice(0, 10),
@@ -99,7 +99,7 @@ try {
   ok('Protokoll abgeschlossen (signiert, eingefroren)')
 
   // 7) PDF — der deploy-kritische Chromium-Pfad
-  const pdfRes = await call('GET', `/api/protocols/${protocol.id}/pdf`, { raw: true })
+  const pdfRes = await call('GET', `/api/v1/protocols/${protocol.id}/pdf`, { raw: true })
   const buf = Buffer.from(await pdfRes.arrayBuffer())
   const magic = buf.subarray(0, 5).toString('ascii')
   if (magic !== '%PDF-') throw new Error(`PDF-Magic fehlt (bekam ${JSON.stringify(magic)}).`)

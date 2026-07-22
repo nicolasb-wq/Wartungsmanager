@@ -10,7 +10,7 @@ using TaskStatus = Wm.Domain.Maintenance.TaskStatus;
 namespace Wm.IntegrationTests.Api;
 
 /// <summary>
-/// Block-3 — POST /api/jobs/run-reminders: Erinnerungslauf auf Knopfdruck, NUR für
+/// Block-3 — POST /api/v1/jobs/run-reminders: Erinnerungslauf auf Knopfdruck, NUR für
 /// die eigene Org (RLS), admin-only. Beweist Plan→Send end-to-end über die echte
 /// API-Pipeline (Testmodus-Umleitung greift). Der SMTP-Transport ist im Test
 /// neutralisiert (LoggingMailTransport, siehe WmApiFactory) — die Zählung kommt
@@ -50,7 +50,7 @@ public sealed class JobEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         var (admin, orgId) = await RegisterAsync();
         await SeedReminderCandidate(orgId);
 
-        var resp = await admin.PostAsync("/api/jobs/run-reminders", null);
+        var resp = await admin.PostAsync("/api/v1/jobs/run-reminders", null);
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
 
         var dto = await resp.Content.ReadFromJsonAsync<JsonElement>();
@@ -66,7 +66,7 @@ public sealed class JobEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal("sent", status);
 
         // Zweiter Lauf ist idempotent: nichts Neues zu planen/senden.
-        var again = await (await admin.PostAsync("/api/jobs/run-reminders", null))
+        var again = await (await admin.PostAsync("/api/v1/jobs/run-reminders", null))
             .Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(0, again.GetProperty("planned").GetInt32());
         Assert.Equal(0, again.GetProperty("redirected").GetInt32());
@@ -77,16 +77,16 @@ public sealed class JobEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         var admin = await RegisterClientAsync();
         var email = $"tech-{Guid.NewGuid():N}@test.de";
-        await admin.PostAsJsonAsync("/api/users",
+        await admin.PostAsJsonAsync("/api/v1/users",
             new { email, displayName = "Tech", role = "technician", password = "geheim-123456" });
 
         var tech = Factory.CreateClient();
-        var token = (await (await tech.PostAsJsonAsync("/api/auth/login",
+        var token = (await (await tech.PostAsJsonAsync("/api/v1/auth/login",
                 new { email, password = "geheim-123456" })).Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("token").GetString()!;
         tech.DefaultRequestHeaders.Authorization = new("Bearer", token);
 
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await tech.PostAsync("/api/jobs/run-reminders", null)).StatusCode);
+            (await tech.PostAsync("/api/v1/jobs/run-reminders", null)).StatusCode);
     }
 }

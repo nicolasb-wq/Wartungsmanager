@@ -24,12 +24,12 @@ public sealed class RoleAuthorizationTests(PostgresFixture fx) : ApiTestBase(fx)
     private async Task<HttpClient> ClientForRoleAsync(HttpClient admin, string role)
     {
         var email = $"{role}-{Guid.NewGuid():N}@test.de";
-        var created = await admin.PostAsJsonAsync("/api/users",
+        var created = await admin.PostAsJsonAsync("/api/v1/users",
             new { email, displayName = $"{role} Nutzer", role, password = "geheim-123456" });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
 
         var client = Factory.CreateClient();
-        var token = (await (await client.PostAsJsonAsync("/api/auth/login",
+        var token = (await (await client.PostAsJsonAsync("/api/v1/auth/login",
                 new { email, password = "geheim-123456" })).Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("token").GetString()!;
         client.DefaultRequestHeaders.Authorization = new("Bearer", token);
@@ -44,27 +44,27 @@ public sealed class RoleAuthorizationTests(PostgresFixture fx) : ApiTestBase(fx)
 
         // CRM-Schreiben
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await tech.PostAsJsonAsync("/api/customers", NewCustomer())).StatusCode);
+            (await tech.PostAsJsonAsync("/api/v1/customers", NewCustomer())).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await tech.PutAsJsonAsync($"/api/customers/{Guid.NewGuid()}", NewCustomer())).StatusCode);
+            (await tech.PutAsJsonAsync($"/api/v1/customers/{Guid.NewGuid()}", NewCustomer())).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await tech.DeleteAsync($"/api/customers/{Guid.NewGuid()}")).StatusCode);
+            (await tech.DeleteAsync($"/api/v1/customers/{Guid.NewGuid()}")).StatusCode);
         // Bulk-Terminierung / -Zuweisung
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await tech.PostAsJsonAsync("/api/tasks/bulk-assign",
+            (await tech.PostAsJsonAsync("/api/v1/tasks/bulk-assign",
                 new { taskIds = new[] { Guid.NewGuid() }, technicianId = Guid.NewGuid() })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await tech.PostAsJsonAsync("/api/tasks/bulk-schedule", new { items = Array.Empty<object>() })).StatusCode);
+            (await tech.PostAsJsonAsync("/api/v1/tasks/bulk-schedule", new { items = Array.Empty<object>() })).StatusCode);
         // Verkaufschancen-Status
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await tech.PostAsJsonAsync($"/api/defects/{Guid.NewGuid()}/status", new { target = "won" })).StatusCode);
+            (await tech.PostAsJsonAsync($"/api/v1/defects/{Guid.NewGuid()}/status", new { target = "won" })).StatusCode);
         // Objektregister (Gebäude/Adresse) bleibt Büro
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await tech.PutAsJsonAsync($"/api/properties/{Guid.NewGuid()}",
+            (await tech.PutAsJsonAsync($"/api/v1/properties/{Guid.NewGuid()}",
                 new { label = "Objekt" })).StatusCode);
         // Planpflege (Erinnerungs-Kadenz) bleibt Büro
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await tech.PutAsJsonAsync($"/api/assets/{Guid.NewGuid()}/plan",
+            (await tech.PutAsJsonAsync($"/api/v1/assets/{Guid.NewGuid()}/plan",
                 new { intervalMonths = 12 })).StatusCode);
     }
 
@@ -75,12 +75,12 @@ public sealed class RoleAuthorizationTests(PostgresFixture fx) : ApiTestBase(fx)
         var tech = await ClientForRoleAsync(admin, "technician");
 
         // Lesen bleibt erlaubt (Techniker braucht Kunden-/Anlagensicht).
-        Assert.Equal(HttpStatusCode.OK, (await tech.GetAsync("/api/customers")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await tech.GetAsync("/api/tasks")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await tech.GetAsync("/api/v1/customers")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await tech.GetAsync("/api/v1/tasks")).StatusCode);
 
         // Feldarbeit: Aufgabenstatus ist NICHT büro-gesperrt. Ohne existierende
         // Aufgabe kommt 404 (Domäne) — entscheidend: es ist KEIN 403 (Authz passiert).
-        var status = await tech.PostAsJsonAsync($"/api/tasks/{Guid.NewGuid()}/status",
+        var status = await tech.PostAsJsonAsync($"/api/v1/tasks/{Guid.NewGuid()}/status",
             new { target = "scheduled" });
         Assert.NotEqual(HttpStatusCode.Forbidden, status.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, status.StatusCode);
@@ -88,12 +88,12 @@ public sealed class RoleAuthorizationTests(PostgresFixture fx) : ApiTestBase(fx)
         // Anlagen-Stammdaten im Feld (ADR-0014, „Feld darf"): Anlage/Raum anlegen +
         // Anlage korrigieren sind Feldarbeit — KEIN 403 (fehlendes Objekt ⇒ 404).
         Assert.NotEqual(HttpStatusCode.Forbidden,
-            (await tech.PutAsJsonAsync($"/api/assets/{Guid.NewGuid()}", new { label = "Kessel" })).StatusCode);
+            (await tech.PutAsJsonAsync($"/api/v1/assets/{Guid.NewGuid()}", new { label = "Kessel" })).StatusCode);
         Assert.NotEqual(HttpStatusCode.Forbidden,
-            (await tech.PostAsJsonAsync($"/api/properties/{Guid.NewGuid()}/assets",
+            (await tech.PostAsJsonAsync($"/api/v1/properties/{Guid.NewGuid()}/assets",
                 new { label = "Kessel" })).StatusCode);
         Assert.NotEqual(HttpStatusCode.Forbidden,
-            (await tech.PostAsJsonAsync($"/api/properties/{Guid.NewGuid()}/rooms",
+            (await tech.PostAsJsonAsync($"/api/v1/properties/{Guid.NewGuid()}/rooms",
                 new { name = "Heizungskeller" })).StatusCode);
     }
 
@@ -104,11 +104,11 @@ public sealed class RoleAuthorizationTests(PostgresFixture fx) : ApiTestBase(fx)
         var office = await ClientForRoleAsync(admin, "office");
 
         // CRM-Schreiben gelingt (201) — Office ist die Dispo/Büro-Rolle.
-        var create = await office.PostAsJsonAsync("/api/customers", NewCustomer());
+        var create = await office.PostAsJsonAsync("/api/v1/customers", NewCustomer());
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
 
         // Bulk-Assign: kein 403 (Authz passiert). Leere Auswahl ⇒ 422 aus dem Handler.
-        var bulk = await office.PostAsJsonAsync("/api/tasks/bulk-assign",
+        var bulk = await office.PostAsJsonAsync("/api/v1/tasks/bulk-assign",
             new { taskIds = Array.Empty<Guid>(), technicianId = Guid.NewGuid() });
         Assert.NotEqual(HttpStatusCode.Forbidden, bulk.StatusCode);
     }

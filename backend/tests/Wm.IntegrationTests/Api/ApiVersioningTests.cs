@@ -9,8 +9,8 @@ namespace Wm.IntegrationTests.Api;
 
 /// <summary>
 /// Stufe-1 (Multi-Plattform) — API-Versionierung: die API lebt unter /api/v1,
-/// /api ist ein Übergangs-Alias, /api/version ist der unversionierte Handshake,
-/// und ein Min-Client-Gate kann zu alte Apps mit 426 abweisen.
+/// /api/version ist der unversionierte Handshake, und ein Min-Client-Gate kann zu
+/// alte Apps mit 426 abweisen. Der frühere /api-Übergangs-Alias ist ENTFERNT.
 /// </summary>
 public sealed class ApiVersioningTests(PostgresFixture fx) : ApiTestBase(fx)
 {
@@ -41,13 +41,13 @@ public sealed class ApiVersioningTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
-    public async Task Kanonisch_v1_und_Alt_Alias_liefern_dasselbe()
+    public async Task Nur_v1_erreichbar_Alt_Alias_ist_entfernt()
     {
-        var client = await RegisterClientAsync();   // Registrierung lief über den /api-Alias
-        // Kanonisch: /api/v1/customers
+        var client = await RegisterClientAsync();
+        // Kanonisch /api/v1 funktioniert …
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/customers")).StatusCode);
-        // Übergangs-Alias: /api/customers → intern /api/v1/customers
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/customers")).StatusCode);
+        // … der frühere unversionierte Übergangs-Alias /api/* ist entfernt ⇒ 404.
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/customers")).StatusCode);
     }
 
     [Fact]

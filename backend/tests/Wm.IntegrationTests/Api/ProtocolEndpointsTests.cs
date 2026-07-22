@@ -56,10 +56,10 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         // GENAU dasselbe Gerüst bauen, das der Server beim echten Start anlegt.
         var (client, taskId) = await SeedGasthermeTask();
 
-        var checklist = await client.GetFromJsonAsync<JsonElement>($"/api/tasks/{taskId}/checklist");
+        var checklist = await client.GetFromJsonAsync<JsonElement>($"/api/v1/tasks/{taskId}/checklist");
         Assert.Equal(12, checklist.GetArrayLength());
 
-        var started = await (await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol",
+        var started = await (await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol",
             new { clientProtocolId = Guid.NewGuid() })).Content.ReadFromJsonAsync<JsonElement>();
         var items = started.GetProperty("items");
 
@@ -82,7 +82,7 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         var (client, _) = await SeedGasthermeTask();
         Assert.Equal(HttpStatusCode.NotFound,
-            (await client.GetAsync($"/api/tasks/{Guid.NewGuid()}/checklist")).StatusCode);
+            (await client.GetAsync($"/api/v1/tasks/{Guid.NewGuid()}/checklist")).StatusCode);
     }
 
     private static MultipartFormDataContent PhotoForm(byte[] bytes, string mime = "image/jpeg")
@@ -99,12 +99,12 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         var (client, taskId) = await SeedGasthermeTask();
         var pid = Guid.NewGuid();
-        var start = await (await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol",
+        var start = await (await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol",
             new { clientProtocolId = pid })).Content.ReadFromJsonAsync<JsonElement>();
         var itemId = start.GetProperty("items")[0].GetProperty("id").GetGuid();
 
         // Mangel setzen (sonst kein DefectDto ⇒ hasPhoto nicht sichtbar).
-        await client.PatchAsync($"/api/protocols/{pid}/items/{itemId}", JsonContent.Create(new
+        await client.PatchAsync($"/api/v1/protocols/{pid}/items/{itemId}", JsonContent.Create(new
         {
             result = "defect",
             defect = new { description = "Riss", severity = "high", repairRecommended = true },
@@ -112,25 +112,25 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
 
         // BINÄR hochladen (multipart).
         var bytes = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
-        using var up = await client.PostAsync($"/api/protocols/{pid}/items/{itemId}/photo", PhotoForm(bytes));
+        using var up = await client.PostAsync($"/api/v1/protocols/{pid}/items/{itemId}/photo", PhotoForm(bytes));
         Assert.Equal(HttpStatusCode.OK, up.StatusCode);
         Assert.True((await up.Content.ReadFromJsonAsync<JsonElement>()).TryGetProperty("photoId", out _));
 
         // Ausliefern: exakt die Bytes zurück.
-        var img = await client.GetAsync($"/api/protocols/{pid}/items/{itemId}/photo");
+        var img = await client.GetAsync($"/api/v1/protocols/{pid}/items/{itemId}/photo");
         Assert.Equal(HttpStatusCode.OK, img.StatusCode);
         Assert.Equal("image/jpeg", img.Content.Headers.ContentType!.MediaType);
         Assert.Equal(bytes, await img.Content.ReadAsByteArrayAsync());
 
         // DTO: hasPhoto == true am Mangel.
-        var proto = await client.GetFromJsonAsync<JsonElement>($"/api/protocols/{pid}");
+        var proto = await client.GetFromJsonAsync<JsonElement>($"/api/v1/protocols/{pid}");
         Assert.True(proto.GetProperty("items")[0].GetProperty("defect").GetProperty("hasPhoto").GetBoolean());
 
         // Mangel entfernen ⇒ Foto-Ref weg ⇒ 404.
-        await client.PatchAsync($"/api/protocols/{pid}/items/{itemId}",
+        await client.PatchAsync($"/api/v1/protocols/{pid}/items/{itemId}",
             JsonContent.Create(new { result = "ok", defect = (object?)null }));
         Assert.Equal(HttpStatusCode.NotFound,
-            (await client.GetAsync($"/api/protocols/{pid}/items/{itemId}/photo")).StatusCode);
+            (await client.GetAsync($"/api/v1/protocols/{pid}/items/{itemId}/photo")).StatusCode);
     }
 
     [Fact]
@@ -138,14 +138,14 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         var (client, taskId) = await SeedGasthermeTask();
         var pid = Guid.NewGuid();
-        var start = await (await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol",
+        var start = await (await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol",
             new { clientProtocolId = pid })).Content.ReadFromJsonAsync<JsonElement>();
         var itemId = start.GetProperty("items")[0].GetProperty("id").GetGuid();
-        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/v1/protocols/{pid}/complete",
             new { signerName = "K", customerAbsent = false, completedOn = Today })).StatusCode);
 
         // Nach dem Freeze blockt der Trigger das protocol_item-UPDATE ⇒ 409.
-        using var resp = await client.PostAsync($"/api/protocols/{pid}/items/{itemId}/photo",
+        using var resp = await client.PostAsync($"/api/v1/protocols/{pid}/items/{itemId}/photo",
             PhotoForm(new byte[] { 1, 2, 3 }));
         Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
     }
@@ -156,7 +156,7 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         var (client, taskId) = await SeedGasthermeTask();
         var clientProtocolId = Guid.NewGuid();
 
-        var create = await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol",
+        var create = await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol",
             new { clientProtocolId });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var p1 = await create.Content.ReadFromJsonAsync<JsonElement>();
@@ -168,11 +168,11 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal(JsonValueKind.Null, firstItem.GetProperty("result").ValueKind);
 
         // Aufgabe wurde in Arbeit gesetzt (scheduled → in_progress)
-        var tasks = await client.GetFromJsonAsync<JsonElement>("/api/tasks?status=in_progress");
+        var tasks = await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks?status=in_progress");
         Assert.Equal(1, tasks.GetArrayLength());
 
         // Idempotenz: gleiche Client-UUID ⇒ 200, dasselbe Protokoll
-        var again = await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol", new { clientProtocolId });
+        var again = await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol", new { clientProtocolId });
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
         Assert.Equal(clientProtocolId,
             (await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
@@ -183,15 +183,15 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         var (client, taskId) = await SeedGasthermeTask();
         var pid = Guid.NewGuid();
-        await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol", new { clientProtocolId = pid });
+        await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol", new { clientProtocolId = pid });
 
         // get
-        var get = await client.GetAsync($"/api/protocols/{pid}");
+        var get = await client.GetAsync($"/api/v1/protocols/{pid}");
         Assert.Equal(HttpStatusCode.OK, get.StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/protocols/{Guid.NewGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/protocols/{Guid.NewGuid()}")).StatusCode);
 
         // Draft-Wiedereinstieg über die Aufgabe
-        var draft = await client.GetFromJsonAsync<JsonElement>($"/api/tasks/{taskId}/protocol-draft");
+        var draft = await client.GetFromJsonAsync<JsonElement>($"/api/v1/tasks/{taskId}/protocol-draft");
         Assert.Equal(pid, draft.GetProperty("id").GetGuid());
     }
 
@@ -200,14 +200,14 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         var (client, taskId) = await SeedGasthermeTask();
         var pid = Guid.NewGuid();
-        var start = await (await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol",
+        var start = await (await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol",
             new { clientProtocolId = pid })).Content.ReadFromJsonAsync<JsonElement>();
         // Ein measurement-Item (Abgasmessung CO2, Einheit %)
         var measItem = start.GetProperty("items").EnumerateArray()
             .First(i => i.GetProperty("itemType").GetString() == "measurement");
         var itemId = measItem.GetProperty("id").GetGuid();
 
-        var patch = await client.PatchAsync($"/api/protocols/{pid}/items/{itemId}",
+        var patch = await client.PatchAsync($"/api/v1/protocols/{pid}/items/{itemId}",
             JsonContent.Create(new { result = "ok", measuredValue = "9.4", note = "im Sollbereich" }));
         Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
         var patched = await patch.Content.ReadFromJsonAsync<JsonElement>();
@@ -215,14 +215,14 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal("9.4", patched.GetProperty("measuredValue").GetString());
 
         // Idempotent: gleicher Patch ⇒ gleicher Zustand
-        var patch2 = await client.PatchAsync($"/api/protocols/{pid}/items/{itemId}",
+        var patch2 = await client.PatchAsync($"/api/v1/protocols/{pid}/items/{itemId}",
             JsonContent.Create(new { result = "ok", measuredValue = "9.4", note = "im Sollbereich" }));
         Assert.Equal("9.4",
             (await patch2.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("measuredValue").GetString());
 
         // Unbekannter Prüfpunkt ⇒ 404
         Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsync(
-            $"/api/protocols/{pid}/items/{Guid.NewGuid()}",
+            $"/api/v1/protocols/{pid}/items/{Guid.NewGuid()}",
             JsonContent.Create(new { result = "ok" }))).StatusCode);
     }
 
@@ -231,20 +231,20 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         var (client, taskId) = await SeedGasthermeTask();
         var pid = Guid.NewGuid();
-        var start = await (await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol",
+        var start = await (await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol",
             new { clientProtocolId = pid })).Content.ReadFromJsonAsync<JsonElement>();
         var items = start.GetProperty("items").EnumerateArray().ToList();
 
         // Ein Prüfpunkt bekommt einen Mangel
         var defItemId = items[0].GetProperty("id").GetGuid();
-        await client.PatchAsync($"/api/protocols/{pid}/items/{defItemId}", JsonContent.Create(new
+        await client.PatchAsync($"/api/v1/protocols/{pid}/items/{defItemId}", JsonContent.Create(new
         {
             result = "defect",
             defect = new { description = "Wärmetauscher stark verrußt", severity = "high", repairRecommended = true },
         }));
 
         // complete mit Unterschrift
-        var complete = await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
+        var complete = await client.PostAsJsonAsync($"/api/v1/protocols/{pid}/complete",
             new { signerName = "Herr Petersen", customerAbsent = false, completedOn = Today });
         Assert.Equal(HttpStatusCode.OK, complete.StatusCode);
         var done = await complete.Content.ReadFromJsonAsync<JsonElement>();
@@ -260,12 +260,12 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
             "SELECT status FROM maintenance_task WHERE id = @id", ("id", taskId)));
 
         // PATCH nach Abschluss ⇒ 409 (Freeze-Trigger)
-        var frozen = await client.PatchAsync($"/api/protocols/{pid}/items/{defItemId}",
+        var frozen = await client.PatchAsync($"/api/v1/protocols/{pid}/items/{defItemId}",
             JsonContent.Create(new { note = "zu spät" }));
         Assert.Equal(HttpStatusCode.Conflict, frozen.StatusCode);
 
         // complete erneut ⇒ lesend idempotent, KEIN zweites Defect
-        var again = await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
+        var again = await client.PostAsJsonAsync($"/api/v1/protocols/{pid}/complete",
             new { signerName = "Herr Petersen", customerAbsent = false, completedOn = Today });
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
         Assert.Equal(1L, await Fx.RawScalar(
@@ -277,14 +277,14 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         var (client, taskId) = await SeedGasthermeTask();
         var pid = Guid.NewGuid();
-        await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol", new { clientProtocolId = pid });
+        await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol", new { clientProtocolId = pid });
 
-        var resp = await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
+        var resp = await client.PostAsJsonAsync($"/api/v1/protocols/{pid}/complete",
             new { signerName = (string?)null, customerAbsent = false, completedOn = Today });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
 
         // Kunde nicht anwesend ⇒ Abschluss erlaubt
-        var absent = await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
+        var absent = await client.PostAsJsonAsync($"/api/v1/protocols/{pid}/complete",
             new { signerName = (string?)null, customerAbsent = true, completedOn = Today });
         Assert.Equal(HttpStatusCode.OK, absent.StatusCode);
     }
@@ -297,26 +297,26 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         // hasPhoto=true — OHNE das Bild selbst in die Liste zu ziehen.
         var (client, taskId) = await SeedGasthermeTask();
         var pid = Guid.NewGuid();
-        var start = await (await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol",
+        var start = await (await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol",
             new { clientProtocolId = pid })).Content.ReadFromJsonAsync<JsonElement>();
         var itemId = start.GetProperty("items")[0].GetProperty("id").GetGuid();
 
-        await client.PatchAsync($"/api/protocols/{pid}/items/{itemId}", JsonContent.Create(new
+        await client.PatchAsync($"/api/v1/protocols/{pid}/items/{itemId}", JsonContent.Create(new
         {
             result = "defect",
             defect = new { description = "Dichtung porös", severity = "medium", repairRecommended = true },
         }));
         Assert.Equal(HttpStatusCode.OK,
-            (await client.PostAsync($"/api/protocols/{pid}/items/{itemId}/photo",
+            (await client.PostAsync($"/api/v1/protocols/{pid}/items/{itemId}/photo",
                 PhotoForm(new byte[] { 5, 6, 7, 8 }))).StatusCode);
 
         // Nach Abschluss trägt der materialisierte defect die photo_id (den das PDF liest).
-        await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
+        await client.PostAsJsonAsync($"/api/v1/protocols/{pid}/complete",
             new { signerName = "Herr Petersen", customerAbsent = false, completedOn = Today });
         Assert.NotNull(await Fx.RawScalar(
             "SELECT photo_id FROM defect WHERE protocol_id = @p", ("p", pid)));
 
-        var chancen = await client.GetFromJsonAsync<JsonElement>("/api/defects");
+        var chancen = await client.GetFromJsonAsync<JsonElement>("/api/v1/defects");
         var chance = chancen.EnumerateArray().Single(d => d.GetProperty("protocolId").GetGuid() == pid);
         Assert.True(chance.GetProperty("hasPhoto").GetBoolean());
     }
@@ -326,16 +326,16 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         var (client, taskId) = await SeedGasthermeTask();
         var pid = Guid.NewGuid();
-        await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol", new { clientProtocolId = pid });
+        await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol", new { clientProtocolId = pid });
         var future = DateOnly.FromDateTime(DateTime.UtcNow.AddYears(1)).ToString("yyyy-MM-dd");
 
         // Zukunftsdatum ⇒ 422 (completedOn fließt in die Folge-Fälligkeit).
-        var futureResp = await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
+        var futureResp = await client.PostAsJsonAsync($"/api/v1/protocols/{pid}/complete",
             new { signerName = "Herr Petersen", customerAbsent = false, completedOn = future });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, futureResp.StatusCode);
 
         // Feld fehlt ⇒ default(0001-01-01) ⇒ 422 (nicht still auf Uraltdatum setzen).
-        var missingResp = await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
+        var missingResp = await client.PostAsJsonAsync($"/api/v1/protocols/{pid}/complete",
             new { signerName = "Herr Petersen", customerAbsent = false });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, missingResp.StatusCode);
     }

@@ -22,7 +22,7 @@ public sealed class DefectFeedCsvEndpointsTests(PostgresFixture fx) : ApiTestBas
         var defectId = await SeedDefect(orgId, "Gastherme Keller", "Bäckerei Petersen",
             DefectSeverity.High, repairRecommended: true, DefectStatus.Open);
 
-        var list = await client.GetFromJsonAsync<JsonElement>("/api/defects");
+        var list = await client.GetFromJsonAsync<JsonElement>("/api/v1/defects");
         Assert.Equal(1, list.GetArrayLength());
         var d = list[0];
         Assert.Equal(defectId, d.GetProperty("id").GetGuid());
@@ -31,19 +31,19 @@ public sealed class DefectFeedCsvEndpointsTests(PostgresFixture fx) : ApiTestBas
         Assert.Equal("high", d.GetProperty("severity").GetString());
 
         // open → quoted erlaubt ⇒ 200
-        var ok = await client.PostAsJsonAsync($"/api/defects/{defectId}/status", new { target = "quoted" });
+        var ok = await client.PostAsJsonAsync($"/api/v1/defects/{defectId}/status", new { target = "quoted" });
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
         Assert.Equal("quoted",
             (await ok.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
 
         // quoted → open erlaubt, aber open → done verboten ⇒ 409
-        await client.PostAsJsonAsync($"/api/defects/{defectId}/status", new { target = "open" });
-        var conflict = await client.PostAsJsonAsync($"/api/defects/{defectId}/status", new { target = "done" });
+        await client.PostAsJsonAsync($"/api/v1/defects/{defectId}/status", new { target = "open" });
+        var conflict = await client.PostAsJsonAsync($"/api/v1/defects/{defectId}/status", new { target = "done" });
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
 
         // unbekannter Mangel ⇒ 404
         Assert.Equal(HttpStatusCode.NotFound,
-            (await client.PostAsJsonAsync($"/api/defects/{Guid.NewGuid()}/status", new { target = "quoted" })).StatusCode);
+            (await client.PostAsJsonAsync($"/api/v1/defects/{Guid.NewGuid()}/status", new { target = "quoted" })).StatusCode);
     }
 
     // ---- §8 Feed ----
@@ -52,7 +52,7 @@ public sealed class DefectFeedCsvEndpointsTests(PostgresFixture fx) : ApiTestBas
     {
         var client = await RegisterClientAsync();
 
-        var me = await client.GetFromJsonAsync<JsonElement>("/api/me/feed-url");
+        var me = await client.GetFromJsonAsync<JsonElement>("/api/v1/me/feed-url");
         var url = me.GetProperty("url").GetString()!;
         Assert.Contains("/feed/", url);
         var token = url[(url.IndexOf("/feed/", StringComparison.Ordinal) + 6)..].Replace(".ics", "");
@@ -65,7 +65,7 @@ public sealed class DefectFeedCsvEndpointsTests(PostgresFixture fx) : ApiTestBas
         Assert.Contains("BEGIN:VCALENDAR", await feed.Content.ReadAsStringAsync());
 
         // Rotieren macht die alte URL ungültig
-        var rotated = await client.PostAsync("/api/me/feed-url/rotate", null);
+        var rotated = await client.PostAsync("/api/v1/me/feed-url/rotate", null);
         var newUrl = (await rotated.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("url").GetString()!;
         Assert.NotEqual(url, newUrl);
         Assert.Equal(HttpStatusCode.NotFound, (await anon.GetAsync($"/feed/{token}.ics")).StatusCode);
@@ -79,10 +79,10 @@ public sealed class DefectFeedCsvEndpointsTests(PostgresFixture fx) : ApiTestBas
     public async Task Csv_Export_mit_BOM_und_Header()
     {
         var client = await RegisterClientAsync();
-        await client.PostAsJsonAsync("/api/customers",
+        await client.PostAsJsonAsync("/api/v1/customers",
             new { displayName = "Zeta GmbH", city = "Hamburg", postalCode = "20095", emailConsent = false });
 
-        var resp = await client.GetAsync("/api/customers/export.csv");
+        var resp = await client.GetAsync("/api/v1/customers/export.csv");
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         Assert.Equal("text/csv", resp.Content.Headers.ContentType!.MediaType);
         var bytes = await resp.Content.ReadAsByteArrayAsync();
@@ -118,7 +118,7 @@ public sealed class DefectFeedCsvEndpointsTests(PostgresFixture fx) : ApiTestBas
         var fileContent = new ByteArrayContent(Encoding.UTF8.GetBytes(csv));
         fileContent.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
         form.Add(fileContent, "file", "kunden.csv");
-        var resp = await client.PostAsync("/api/customers/import", form);
+        var resp = await client.PostAsync("/api/v1/customers/import", form);
         resp.EnsureSuccessStatusCode();
         return await resp.Content.ReadFromJsonAsync<JsonElement>();
     }

@@ -72,7 +72,7 @@ public sealed class PdfEndpointTests(PostgresFixture fx) : ApiTestBase(fx)
         var (client, orgId) = await RegisterAsync();
         var protocolId = await SeedProtocol(orgId, ProtocolStatus.Completed);
 
-        var resp = await client.GetAsync($"/api/protocols/{protocolId}/pdf");
+        var resp = await client.GetAsync($"/api/v1/protocols/{protocolId}/pdf");
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         Assert.Equal("application/pdf", resp.Content.Headers.ContentType!.MediaType);
         var bytes = await resp.Content.ReadAsByteArrayAsync();
@@ -80,7 +80,7 @@ public sealed class PdfEndpointTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.True(bytes.Length > 1000);
 
         // Zweiter Abruf ⇒ aus dem Cache (protocol_pdf hat genau einen Eintrag)
-        var again = await client.GetAsync($"/api/protocols/{protocolId}/pdf");
+        var again = await client.GetAsync($"/api/v1/protocols/{protocolId}/pdf");
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
         Assert.Equal(1L, await Fx.RawScalar(
             "SELECT count(*) FROM protocol_pdf WHERE protocol_id = @p", ("p", protocolId)));
@@ -92,7 +92,7 @@ public sealed class PdfEndpointTests(PostgresFixture fx) : ApiTestBase(fx)
         var (client, orgId) = await RegisterAsync();
         var draftId = await SeedProtocol(orgId, ProtocolStatus.Draft);
 
-        var resp = await client.GetAsync($"/api/protocols/{draftId}/pdf");
+        var resp = await client.GetAsync($"/api/v1/protocols/{draftId}/pdf");
         Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
     }
 
@@ -100,7 +100,7 @@ public sealed class PdfEndpointTests(PostgresFixture fx) : ApiTestBase(fx)
     public async Task Unbekanntes_Protokoll_liefert_404()
     {
         var client = await RegisterClientAsync();
-        var resp = await client.GetAsync($"/api/protocols/{Guid.NewGuid()}/pdf");
+        var resp = await client.GetAsync($"/api/v1/protocols/{Guid.NewGuid()}/pdf");
         Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
     }
 }

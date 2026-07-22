@@ -65,7 +65,7 @@ public sealed class TaskEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         var (client, orgId) = await RegisterAsync();
         var seed = await SeedChain(orgId, (TaskStatus.Due, 7));
 
-        var techs = await client.GetFromJsonAsync<JsonElement>("/api/technicians");
+        var techs = await client.GetFromJsonAsync<JsonElement>("/api/v1/technicians");
         Assert.Equal(1, techs.GetArrayLength());   // der Register-Admin ist KEIN Techniker
         Assert.Equal(seed.TechnicianId, techs[0].GetProperty("id").GetGuid());
         Assert.Equal("K. Meyer", techs[0].GetProperty("name").GetString());
@@ -77,7 +77,7 @@ public sealed class TaskEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         var (client, orgId) = await RegisterAsync();
         await SeedChain(orgId, (TaskStatus.Due, 7), (TaskStatus.Scheduled, 8), (TaskStatus.Completed, 7));
 
-        var all = await client.GetFromJsonAsync<JsonElement>("/api/tasks");
+        var all = await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks");
         Assert.Equal(3, all.GetArrayLength());
         var first = all[0];
         Assert.Equal("Gastherme Keller", first.GetProperty("assetLabel").GetString());
@@ -85,18 +85,18 @@ public sealed class TaskEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal("21073", first.GetProperty("postalCode").GetString());
 
         // status-Filter (Drahtwert)
-        var due = await client.GetFromJsonAsync<JsonElement>("/api/tasks?status=due");
+        var due = await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks?status=due");
         Assert.Equal(1, due.GetArrayLength());
         Assert.Equal("due", due[0].GetProperty("status").GetString());
 
         // month-Filter
-        var july = await client.GetFromJsonAsync<JsonElement>("/api/tasks?month=2027-07");
+        var july = await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks?month=2027-07");
         Assert.Equal(2, july.GetArrayLength());
 
         // postalCode-Präfix
-        var plz = await client.GetFromJsonAsync<JsonElement>("/api/tasks?postalCode=21");
+        var plz = await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks?postalCode=21");
         Assert.Equal(3, plz.GetArrayLength());
-        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/tasks?postalCode=99")).GetArrayLength());
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks?postalCode=99")).GetArrayLength());
     }
 
     [Fact]
@@ -107,17 +107,17 @@ public sealed class TaskEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         var taskId = seed.TaskIds[0];
 
         // due → scheduled erlaubt ⇒ 200 mit aktualisiertem Status
-        var ok = await client.PostAsJsonAsync($"/api/tasks/{taskId}/status", new { target = "scheduled" });
+        var ok = await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/status", new { target = "scheduled" });
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
         Assert.Equal("scheduled",
             (await ok.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
 
         // scheduled → completed verboten ⇒ 409
-        var conflict = await client.PostAsJsonAsync($"/api/tasks/{taskId}/status", new { target = "completed" });
+        var conflict = await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/status", new { target = "completed" });
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
 
         // unbekannte Aufgabe ⇒ 404
-        var missing = await client.PostAsJsonAsync($"/api/tasks/{Guid.NewGuid()}/status", new { target = "scheduled" });
+        var missing = await client.PostAsJsonAsync($"/api/v1/tasks/{Guid.NewGuid()}/status", new { target = "scheduled" });
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 
@@ -128,7 +128,7 @@ public sealed class TaskEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         var seed = await SeedChain(orgId, (TaskStatus.Due, 7), (TaskStatus.Completed, 7));
         var (dueId, completedId) = (seed.TaskIds[0], seed.TaskIds[1]);
 
-        var resp = await client.PostAsJsonAsync("/api/tasks/bulk-assign",
+        var resp = await client.PostAsJsonAsync("/api/v1/tasks/bulk-assign",
             new { taskIds = new[] { dueId, completedId }, technicianId = seed.TechnicianId });
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         var outcomes = await resp.Content.ReadFromJsonAsync<JsonElement>();
@@ -140,7 +140,7 @@ public sealed class TaskEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal("Status „Erledigt“ erlaubt keine Zuweisung.", compOut.GetProperty("error").GetString());
 
         // Der due-Task wurde scheduled + Techniker gesetzt
-        var tasks = await client.GetFromJsonAsync<JsonElement>("/api/tasks?status=scheduled");
+        var tasks = await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks?status=scheduled");
         Assert.Equal(1, tasks.GetArrayLength());
         Assert.Equal(seed.TechnicianId, tasks[0].GetProperty("technicianId").GetGuid());
     }
@@ -153,12 +153,12 @@ public sealed class TaskEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
 
         // leere Auswahl ⇒ 422
         Assert.Equal(HttpStatusCode.UnprocessableEntity,
-            (await client.PostAsJsonAsync("/api/tasks/bulk-assign",
+            (await client.PostAsJsonAsync("/api/v1/tasks/bulk-assign",
                 new { taskIds = Array.Empty<Guid>(), technicianId = seed.TechnicianId })).StatusCode);
 
         // unbekannter Techniker ⇒ 422
         Assert.Equal(HttpStatusCode.UnprocessableEntity,
-            (await client.PostAsJsonAsync("/api/tasks/bulk-assign",
+            (await client.PostAsJsonAsync("/api/v1/tasks/bulk-assign",
                 new { taskIds = seed.TaskIds, technicianId = Guid.NewGuid() })).StatusCode);
     }
 
@@ -169,6 +169,6 @@ public sealed class TaskEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         await SeedChain(orgA, (TaskStatus.Due, 7));
 
         var clientB = await RegisterClientAsync();
-        Assert.Equal(0, (await clientB.GetFromJsonAsync<JsonElement>("/api/tasks")).GetArrayLength());
+        Assert.Equal(0, (await clientB.GetFromJsonAsync<JsonElement>("/api/v1/tasks")).GetArrayLength());
     }
 }

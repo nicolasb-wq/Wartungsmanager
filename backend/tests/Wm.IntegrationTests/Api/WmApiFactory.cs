@@ -81,7 +81,7 @@ public abstract class ApiTestBase(PostgresFixture fx) : IAsyncLifetime
     {
         var client = Factory.CreateClient();
         email ??= $"api-{Guid.NewGuid():N}@test.de";
-        var resp = await client.PostAsJsonAsync("/api/auth/register",
+        var resp = await client.PostAsJsonAsync("/api/v1/auth/register",
             new { orgName = "API-Testbetrieb", email, password = "passwort-123456" });
         resp.EnsureSuccessStatusCode();
         var token = (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;

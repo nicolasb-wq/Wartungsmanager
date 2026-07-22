@@ -165,25 +165,9 @@ var app = builder.Build();
 app.UseForwardedHeaders();   // ZUERST: korrigiert Scheme/Host/RemoteIp aus den Proxy-Headern
 app.UseExceptionHandler();   // übersetzt Domänen-Exceptions in RFC-7807
 
-// Stufe-1: Alias + Gate laufen VOR dem Routing (explizit), damit das Endpoint-
-// Matching den umgeschriebenen Pfad sieht (sonst greift der Alias nicht).
-
-// Stufe-1: Übergangs-Alias — die API lebt jetzt unter /api/v1. Alt-Aufrufe auf /api/*
-// werden intern nach /api/v1/* umgeschrieben, damit bestehende Clients/Tests weiter
-// laufen. ENTFERNEN, sobald kein Client mehr das unversionierte /api nutzt.
-// Ausgenommen: /api/v1 selbst und das UNVERSIONIERTE /api/version.
-app.Use(async (ctx, next) =>
-{
-    var path = ctx.Request.Path.Value;
-    if (path is not null
-        && path.StartsWith("/api/", StringComparison.Ordinal)
-        && !path.StartsWith("/api/v1/", StringComparison.Ordinal)
-        && !path.StartsWith("/api/version", StringComparison.Ordinal))
-    {
-        ctx.Request.Path = "/api/v1" + path["/api".Length..];
-    }
-    await next();
-});
+// Stufe-1: Das Min-Client-Gate läuft VOR dem Routing (explizit), damit es den Pfad
+// vor dem Endpoint-Matching sieht. (Der frühere /api-Übergangs-Alias ist entfernt —
+// alle Clients nutzen /api/v1; unversioniertes /api/* ⇒ 404.)
 
 // Stufe-1: Min-Client-Gate. Eine App, die ihre Version via X-Client-Version meldet
 // und unter dem Floor liegt, bekommt 426 (Update erforderlich). Kein Header (Web) ⇒
