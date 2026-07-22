@@ -3,6 +3,20 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **WAL-Archiving / Point-in-Time-Recovery** (2026-07-22, Härtung,
+  `docs/DISASTER-RECOVERY.md`): Zweite Sicherungsebene neben dem täglichen Dump.
+  `postgres`-Dienst mit `archive_mode=on` + `archive_command` ins neue
+  `wal_archive`-Volume; `backup.sh basebackup` (sonntags im loop) zieht physische
+  `pg_basebackup`-Anker + `pg_archivecleanup` rotiert alte WAL; `pg-init-
+  replication.sh` erlaubt dem backup-Dienst die Replikationsverbindung (intern,
+  passwortgeschützt); `offsite-sync.sh` spiegelt das PITR-Set nach `$REMOTE/pitr`.
+  Damit RPO nahe 0 statt bis ~24 h. **Bewiesen (real):** `deploy/pitr-drill.sh` baut
+  eine eigene Wegwerf-Instanz, archiviert WAL, macht ein Basis-Backup, und
+  rekonstruiert per `recovery_target_time` **exakt eine gewählte Zielzeit** — die
+  NACH dem Ziel geschriebene Zeile fehlt korrekt, die davor sind da (Drill grün).
+  **Ehrlich:** Die Compose-Verdrahtung selbst ist config-, nicht containergeprüft
+  (kein Docker in dieser Umgebung) — auf dem Zielserver einmal end-to-end
+  verifizieren (Schritt in DISASTER-RECOVERY.md „Grenzen/offen").
 - ✅ **Rate-Limit-Partitionsschlüssel gekettet** (2026-07-22, Härtung, ADR-0007 §7):
   Der Auth-Limiter partitioniert nicht mehr nur pro IP, sondern GEKETTET (beide müssen
   zustimmen): **großzügig pro Client-IP** (30/min — fängt Fluten/Credential-Stuffing aus

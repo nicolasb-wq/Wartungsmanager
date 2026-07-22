@@ -15,8 +15,27 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
       POSTGRES_DB: wartungsmanager
+    # PITR — fortlaufende WAL-Archivierung ins /wal_archive-Volume. Der Wrapper
+    # stellt VOR dem Start sicher, dass das (evtl. frische) Volume dem postgres-
+    # Nutzer gehört — sonst schlüge archive_command mit „permission denied" fehl —,
+    # danach übernimmt der Original-Entrypoint (Setup, initdb.d, drop auf postgres).
+    # archive_command kopiert jedes vollgeschriebene WAL-Segment genau einmal
+    # (test ! -f verhindert das Überschreiben schon archivierter Segmente).
+    entrypoint:
+      - bash
+      - -c
+      - |
+        mkdir -p /wal_archive && chown postgres:postgres /wal_archive
+        exec docker-entrypoint.sh postgres \
+          -c wal_level=replica \
+          -c archive_mode=on \
+          -c "archive_command=test ! -f /wal_archive/%f && cp %p /wal_archive/%f"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - wal_archive:/wal_archive
+      # Replikations-Regel für pg_basebackup (nur beim ERSTEN Init wirksam;
+      # bei Nachrüstung Zeile manuell in pg_hba.conf ergänzen — siehe Skript).
+      - ./pg-init-replication.sh:/docker-entrypoint-initdb.d/pg-init-replication.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d wartungsmanager"]
       interval: 5s
@@ -97,7 +116,10 @@ services:
       - caddy_data:/data      # Zertifikate — MUSS persistent sein (ACME-Rate-Limits)
       - caddy_config:/config
 
-  # D3 — nächtliches pg_dump ins Backup-Volume (Rotation im Skript).
+  # D3 — nächtliches pg_dump ins Backup-Volume (Rotation im Skript). Zusätzlich
+  # (PITR) sonntags ein physisches Basis-Backup (pg_basebackup) ins /wal_archive-
+  # Volume + WAL-Rotation (pg_archivecleanup). Läuft als root (kein gosu-Drop, da
+  # kein „postgres"-Entrypoint) und darf daher ins postgres-eigene Archiv schreiben.
   backup:
     image: postgres:16
     restart: unless-stopped
@@ -110,10 +132,12 @@ services:
       PGPASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
       PGDATABASE: wartungsmanager
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      WAL_ARCHIVE: /wal_archive
     volumes:
       - ./backup.sh:/usr/local/bin/backup.sh:ro
       - ./restore.sh:/usr/local/bin/restore.sh:ro   # Gegenstück (Disaster-Recovery)
       - backups:/backups
+      - wal_archive:/wal_archive                    # WAL-Archiv + Basis-Backups (PITR)
     entrypoint: ["bash", "/usr/local/bin/backup.sh", "loop"]
 
   # D3 — Off-Site-Spiegel der Backups (OPTIONAL, Profil "offsite"). Ein Server-
@@ -131,9 +155,11 @@ services:
       RCLONE_REMOTE: ${RCLONE_REMOTE:-}
       OFFSITE_MODE: ${OFFSITE_MODE:-sync}
       BACKUP_DIR: /backups
+      WAL_ARCHIVE: /wal_archive          # PITR-Set (Basis-Backups + WAL) mitspiegeln
       RCLONE_CONFIG: /config/rclone/rclone.conf
     volumes:
       - backups:/backups:ro
+      - wal_archive:/wal_archive:ro
       - ./offsite-sync.sh:/usr/local/bin/offsite-sync.sh:ro
       - ${RCLONE_CONFIG_DIR:-./rclone}:/config/rclone:ro
     # Täglich spiegeln. offsite-sync.sh ist POSIX-sh (läuft im rclone-Alpine-Image).
@@ -144,3 +170,4 @@ volumes:
   caddy_data:
   caddy_config:
   backups:
+  wal_archive:   # PITR: fortlaufend archivierte WAL-Segmente + physische Basis-Backups

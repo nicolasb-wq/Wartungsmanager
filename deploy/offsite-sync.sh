@@ -44,4 +44,15 @@ rclone "$MODE" "$BACKUP_DIR" "$REMOTE" \
   --include 'wartungsmanager-*.sql.gz' \
   --transfers 4 --checksum -v $DRYRUN $CONFIG
 
+# PITR-Set (Basis-Backups + archivierte WAL) mitspiegeln, falls vorhanden. Ziel
+# ist ein EIGENER Unterpfad ($REMOTE/pitr), damit der 'sync'-Modus des Dump-
+# Spiegels oben (anderer Pfad) diese Dateien nicht als „überzählig" löscht.
+if [ -n "${WAL_ARCHIVE:-}" ] && [ -d "${WAL_ARCHIVE:-/nonexistent}" ]; then
+  echo ">> rclone $MODE $WAL_ARCHIVE -> $REMOTE/pitr (WAL + Basis-Backups)"
+  # shellcheck disable=SC2086
+  rclone "$MODE" "$WAL_ARCHIVE" "$REMOTE/pitr" \
+    --transfers 4 --checksum -v $DRYRUN $CONFIG
+  echo "✅ Off-Site-Spiegel PITR aktuell: $WAL_ARCHIVE -> $REMOTE/pitr ($MODE)"
+fi
+
 echo "✅ Off-Site-Spiegel aktuell: $BACKUP_DIR -> $REMOTE ($MODE)"
