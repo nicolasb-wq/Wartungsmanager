@@ -3,6 +3,20 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Mehrere Fotos je Mangel** (2026-07-22, erweitert ADR-0022 1→N, Migration 025):
+  - **Backend:** FK umgedreht — `protocol_photo.protocol_item_id` (viele Fotos je
+    Prüfpunkt), Einzel-FKs entfernt; NEUER Foto-Freeze-Trigger; Endpoints
+    `POST/GET …/photos` + `GET/DELETE …/photos/{photoId}`; `DefectDto.PhotoIds[]`; PDF
+    lädt N Fotos je Mangel. **Bewiesen:** 153 Integration (Foto-Tests auf N), 197
+    Unit, SQL-Suiten.
+  - **Frontend online:** `uploadPhoto→photoId`, `listPhotos`, `getPhoto(…,photoId)`,
+    `deletePhoto` in http + mock; MangelDialog erfasst mehrere Fotos LIVE (Thumbnails,
+    einzeln löschbar). **Bewiesen:** 113 Vitest, Browser-E2E `photo-e2e` (2 Fotos).
+  - **Frontend offline:** Blobs je STABILER lokaler Foto-Id (Reconciliation ändert nur
+    die itemId, kein Blob-Umzug); Outbox-Kinds `photo` (mit photoId) + `photo-delete`;
+    `listPhotos` mischt Server + ausstehende lokale. **Bewiesen:** Browser-E2E
+    `offline-photo-e2e` (Funkloch-Foto durabel → Reconnect → Server hat es),
+    `offline-start-e2e` (Reconciliation) grün.
 - ✅ **Web-Offline-Reload** (2026-07-22, ADR-0024, Nutzerwahl „Access-Token
   persistieren"; kehrt die RAM-only-Härtung aus ADR-0018 fürs Web um) — zwei Teile:
   - **(a) App-Shell offline** (unkritisch): Post-Build-Schritt

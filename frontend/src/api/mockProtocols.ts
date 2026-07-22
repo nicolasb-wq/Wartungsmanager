@@ -52,8 +52,11 @@ export function createMockProtocols(
   const protocols = new Map<string, Protocol>()
   const byClientId = new Map<string, string>()   // Idempotenz-Schlüssel → Protokoll-Id
   const defects: DefectRow[] = []
-  const photos = new Map<string, Blob>()          // ADR-0022: Mangelfoto binär je (Protokoll,Punkt)
+  // 025 (1→N): mehrere Mangelfotos je (Protokoll,Punkt), in Aufnahmereihenfolge.
+  const photos = new Map<string, { id: string; blob: Blob }[]>()
   const photoKey = (protocolId: string, itemId: string) => `${protocolId}:${itemId}`
+  const photoIdsOf = (protocolId: string, itemId: string) =>
+    (photos.get(photoKey(protocolId, itemId)) ?? []).map((p) => p.id)
 
   const requireDraft = (p: Protocol) => {
     if (p.status === 'completed') throw new Error(FROZEN_ERROR)
@@ -108,14 +111,11 @@ export function createMockProtocols(
       Object.assign(item, rest)   // result/measuredValue/note idempotent setzen
       if ('defect' in patch) {
         if (defect) {
-          // Foto reist separat (Upload) — die Sicht trägt nur hasPhoto bei.
-          item.defect = {
-            ...defect,
-            hasPhoto: photos.has(photoKey(protocolId, itemId)) || (item.defect?.hasPhoto ?? false),
-          }
+          // Fotos reisen separat (Upload) — die Sicht trägt nur die Foto-Ids bei.
+          item.defect = { ...defect, photoIds: photoIdsOf(protocolId, itemId) }
         } else {
           item.defect = null
-          photos.delete(photoKey(protocolId, itemId))   // Mangel weg ⇒ Foto weg
+          // Mangel weg: Fotos bleiben am Prüfpunkt (Parität zum Backend, 025).
         }
       }
       return structuredClone(item)
@@ -125,13 +125,31 @@ export function createMockProtocols(
       const p = protocols.get(protocolId)
       if (!p) throw new Error('Protokoll nicht gefunden.')
       requireDraft(p)
-      photos.set(photoKey(protocolId, itemId), photo)
+      const id = crypto.randomUUID()
+      const list = photos.get(photoKey(protocolId, itemId)) ?? []
+      list.push({ id, blob: photo })
+      photos.set(photoKey(protocolId, itemId), list)
       const item = p.items.find((i) => i.id === itemId)
-      if (item?.defect) item.defect.hasPhoto = true
+      if (item?.defect) item.defect.photoIds = list.map((x) => x.id)
+      return id
     },
 
-    async getPhoto(protocolId, itemId) {
-      return photos.get(photoKey(protocolId, itemId)) ?? null
+    async listPhotos(protocolId, itemId) {
+      return photoIdsOf(protocolId, itemId)
+    },
+
+    async getPhoto(protocolId, itemId, photoId) {
+      return (photos.get(photoKey(protocolId, itemId)) ?? []).find((x) => x.id === photoId)?.blob ?? null
+    },
+
+    async deletePhoto(protocolId, itemId, photoId) {
+      const p = protocols.get(protocolId)
+      if (!p) throw new Error('Protokoll nicht gefunden.')
+      requireDraft(p)
+      const list = (photos.get(photoKey(protocolId, itemId)) ?? []).filter((x) => x.id !== photoId)
+      photos.set(photoKey(protocolId, itemId), list)
+      const item = p.items.find((i) => i.id === itemId)
+      if (item?.defect) item.defect.photoIds = list.map((x) => x.id)
     },
 
     async complete(protocolId, abschluss) {
@@ -154,7 +172,7 @@ export function createMockProtocols(
             customerName: info?.customerName ?? 'Kunde',
             description: item.defect.description, severity: item.defect.severity,
             repairRecommended: item.defect.repairRecommended, status: 'open',
-            hasPhoto: item.defect.hasPhoto,
+            hasPhoto: photoIdsOf(p.id, item.id).length > 0,
           })
         }
       }

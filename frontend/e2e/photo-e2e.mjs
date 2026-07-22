@@ -52,22 +52,27 @@ try {
   await page.evaluate((id) => { window.history.pushState({}, '', `/protokoll/${id}`); window.dispatchEvent(new PopStateEvent('popstate')) }, proto.id)
   await page.waitForSelector('text=Wartungsprotokoll', { timeout: 15000 })
 
-  // Ersten Punkt auf „Mangel" → Dialog, Beschreibung + Foto wählen
+  // Ersten Punkt auf „Mangel" → Dialog, Beschreibung + ZWEI Fotos wählen (025).
+  // Fotos werden LIVE hochgeladen (nicht erst bei „Mangel speichern").
   await page.getByRole('button', { name: '! Mangel' }).first().click()
   await page.getByPlaceholder('Was wurde festgestellt? *').fill('Riss im Wärmetauscher')
-  await page.locator('input[type=file]').setInputFiles({ name: 'mangel.jpg', mimeType: 'image/jpeg', buffer: JPG })
-  await page.waitForSelector('img[alt=Mangelfoto]', { timeout: 8000 })   // compressPhoto fertig (Blob-Vorschau)
-  check(true, 'Foto gewählt + komprimiert (Blob-Vorschau)')
+  await page.locator('input[type=file]').setInputFiles({ name: 'm1.jpg', mimeType: 'image/jpeg', buffer: JPG })
+  await page.waitForSelector('img[alt=Mangelfoto]', { timeout: 8000 })
+  await page.locator('input[type=file]').setInputFiles({ name: 'm2.jpg', mimeType: 'image/jpeg', buffer: JPG })
+  await page.waitForFunction(() => document.querySelectorAll('img[alt=Mangelfoto]').length >= 2, null, { timeout: 8000 })
+  check(true, 'Zwei Fotos gewählt + komprimiert (Live-Upload, Thumbnails)')
   await page.getByRole('button', { name: 'Mangel speichern' }).click()
-  await page.waitForTimeout(1500)   // Patch + Upload
+  await page.waitForTimeout(1000)
 
-  // Server: Foto-Bytes vorhanden + hasPhoto am Mangel
-  const img = await R.get(`${API}/protocols/${proto.id}/items/${itemId}/photo`, { headers: auth() })
-  check(img.status() === 200, `Server liefert das Foto binär (HTTP ${img.status()})`)
+  // Server: zwei Foto-Ids am Prüfpunkt, Bytes abrufbar, defect.photoIds trägt beide.
+  const list = await (await R.get(`${API}/protocols/${proto.id}/items/${itemId}/photos`, { headers: auth() })).json()
+  check(list.photoIds.length === 2, `Server hält 2 Fotos (${list.photoIds.length})`)
+  const img = await R.get(`${API}/protocols/${proto.id}/items/${itemId}/photos/${list.photoIds[0]}`, { headers: auth() })
   const bytes = await img.body()
-  check(bytes.length > 0 && (img.headers()['content-type'] || '').startsWith('image/'), `Foto ist echtes Bild (${bytes.length} Bytes, ${img.headers()['content-type']})`)
+  check(img.status() === 200 && bytes.length > 0 && (img.headers()['content-type'] || '').startsWith('image/'),
+    `Foto ist echtes Bild (${bytes.length} Bytes, ${img.headers()['content-type']})`)
   const server = await (await R.get(`${API}/protocols/${proto.id}`, { headers: auth() })).json()
-  check(server.items.find((i) => i.id === itemId)?.defect?.hasPhoto === true, 'hasPhoto am Mangel gesetzt')
+  check(server.items.find((i) => i.id === itemId)?.defect?.photoIds?.length === 2, 'defect.photoIds trägt beide')
 } catch (e) {
   console.error('FEHLER:', e.message); ok = false
 } finally {

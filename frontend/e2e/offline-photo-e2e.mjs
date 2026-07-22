@@ -75,12 +75,13 @@ try {
   check(kinds.includes('photo'), `Outbox hält den Foto-Upload (${kinds.join('+')})`)
   check((await photoBlobCount(page)) >= 1, 'Foto-Blob durabel in IndexedDB (überlebt App-Schließen)')
 
-  // ONLINE zurück → Auto-Sync → Server hat das Foto
+  // ONLINE zurück → Auto-Sync → Server hat das Foto (025: über die /photos-Liste)
   await ctx.setOffline(false)
   await page.waitForTimeout(4000)
-  const img = await R.get(`${API}/protocols/${proto.id}/items/${itemId}/photo`, { headers: auth() })
-  check(img.status() === 200, `Server hat das offline erfasste Foto (HTTP ${img.status()})`)
-  check((await img.body()).length > 0, `Foto ist echtes Bild (${(await img.body()).length} Bytes)`)
+  const list = await (await R.get(`${API}/protocols/${proto.id}/items/${itemId}/photos`, { headers: auth() })).json()
+  check(list.photoIds.length >= 1, `Server hat das offline erfasste Foto (${list.photoIds.length})`)
+  const img = await R.get(`${API}/protocols/${proto.id}/items/${itemId}/photos/${list.photoIds[0]}`, { headers: auth() })
+  check(img.status() === 200 && (await img.body()).length > 0, `Foto ist echtes Bild (${(await img.body()).length} Bytes)`)
 } catch (e) {
   console.error('FEHLER:', e.message); ok = false
 } finally {

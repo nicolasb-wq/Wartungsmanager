@@ -23,9 +23,12 @@ export type OutboxEntry =
   // Offline-Start: ein lokal gemintetes Protokoll (Client-Id), das der Server beim
   // Sync unter derselben Id adoptiert. Muss VOR den zugehörigen Patches syncen.
   | { kind: 'start'; protocolId: string; taskId: string; ts: number }
-  // Offline-Mangelfoto (ADR-0022): der Blob liegt separat im 'photos'-Store unter
-  // `${protocolId}:${itemId}`; dieser Eintrag markiert den ausstehenden Upload.
-  | { kind: 'photo'; protocolId: string; itemId: string; ts: number }
+  // Offline-Mangelfoto (025, 1→N): der Blob liegt separat im 'photos'-Store unter
+  // `${protocolId}:${photoId}` (LOKALE, stabile Foto-Id); dieser Eintrag markiert den
+  // ausstehenden Upload. itemId nur für den Upload-Endpoint (wird ggf. reconciled).
+  | { kind: 'photo'; protocolId: string; itemId: string; photoId: string; ts: number }
+  // Löschen eines bereits am SERVER liegenden Fotos, offline angestoßen.
+  | { kind: 'photo-delete'; protocolId: string; itemId: string; photoId: string; ts: number }
 
 /** Fehlt die Checkliste im Cache (nie online geöffnet), kann offline kein Gerüst
  *  gebaut werden — der Aufrufer zeigt dann einen klaren Hinweis. */
@@ -47,14 +50,16 @@ export function outboxKey(e: { kind: string; protocolId: string; itemId?: string
   // patch je (Protokoll, Punkt): erneutes Bearbeiten VOR dem Sync überschreibt
   // denselben Schlüssel ⇒ nur der letzte Wert reist (lokales Last-Write-Wins).
   if (e.kind === 'patch') return `patch:${e.protocolId}:${e.itemId}`
-  if (e.kind === 'photo') return `photo:${e.protocolId}:${e.itemId}`
+  if (e.kind === 'photo') return `photo:${e.protocolId}:${e.photoId}`
+  if (e.kind === 'photo-delete') return `photodel:${e.protocolId}:${e.photoId}`
   if (e.kind === 'start') return `start:${e.protocolId}`
   return `complete:${e.protocolId}`
 }
 
-/** Ablage-Schlüssel des Foto-Blobs im 'photos'-Store. */
-function photoBlobKey(protocolId: string, itemId: string): string {
-  return `${protocolId}:${itemId}`
+/** Ablage-Schlüssel des Foto-Blobs im 'photos'-Store — je LOKALER, stabiler Foto-Id
+ *  (025). Stabil ⇒ bei der Item-Reconciliation muss der Blob NICHT umziehen. */
+function photoBlobKey(protocolId: string, photoId: string): string {
+  return `${protocolId}:${photoId}`
 }
 
 export function applyPatch(p: Protocol, itemId: string, patch: ItemPatch): Protocol {
@@ -64,10 +69,10 @@ export function applyPatch(p: Protocol, itemId: string, patch: ItemPatch): Proto
       if (it.id !== itemId) return it
       const { defect, ...rest } = patch
       const next: ProtocolItem = { ...it, ...rest }
-      // Mangel-Entwurf trägt kein Foto (das reist separat) — hasPhoto vom bisherigen
+      // Mangel-Entwurf trägt keine Fotos (die reisen separat) — photoIds vom bisherigen
       // Stand übernehmen, sonst würde die Foto-Sicht lokal verschwinden.
       if ('defect' in patch)
-        next.defect = defect ? { ...defect, hasPhoto: it.defect?.hasPhoto ?? false } : null
+        next.defect = defect ? { ...defect, photoIds: it.defect?.photoIds ?? [] } : null
       return next
     }),
   }
@@ -102,10 +107,14 @@ export interface OfflineProtocols {
    *  und queued den Start — der Server adoptiert es beim Sync unter derselben Id. */
   startOrResume(taskId: string, checklist: ChecklistItemTemplate[]): Promise<Protocol>
   patchItem(protocolId: string, itemId: string, patch: ItemPatch): Promise<ProtocolItem>
-  /** ADR-0022: Mangelfoto binär hochladen (online) — Offline-Queue folgt (Layer 3). */
-  uploadPhoto(protocolId: string, itemId: string, photo: Blob): Promise<void>
-  /** Mangelfoto laden (online); null ⇒ keins. */
-  getPhoto(protocolId: string, itemId: string): Promise<Blob | null>
+  /** 025: EIN weiteres Mangelfoto hochladen (offline gequeued). Gibt die (lokale) Foto-Id zurück. */
+  uploadPhoto(protocolId: string, itemId: string, photo: Blob): Promise<string>
+  /** Foto-Ids eines Prüfpunkts (Server + offline ausstehende lokale). */
+  listPhotos(protocolId: string, itemId: string): Promise<string[]>
+  /** EIN Mangelfoto laden (lokal ausstehend oder Server); null ⇒ keins. */
+  getPhoto(protocolId: string, itemId: string, photoId: string): Promise<Blob | null>
+  /** EIN Mangelfoto löschen (lokal ausstehend sofort; Server-Foto offline gequeued). */
+  deletePhoto(protocolId: string, itemId: string, photoId: string): Promise<void>
   complete(protocolId: string, abschluss: CompleteInput): Promise<Protocol>
   downloadPdf(protocolId: string): Promise<Blob>
   hasPendingComplete(protocolId: string): Promise<boolean>
@@ -137,21 +146,15 @@ export function createOfflineProtocols(base: ProtocolsApi, store: KvStore = crea
     const posByLocalItem = new Map(localP.items.map((it) => [it.id, it.position]))
     const serverItemByPos = new Map(real.items.map((it) => [it.position, it.id]))
     const itemEntries = (await outboxAll()).filter(
-      (e): e is Extract<OutboxEntry, { kind: 'patch' } | { kind: 'photo' }> =>
-        (e.kind === 'patch' || e.kind === 'photo') && e.protocolId === protocolId,
+      (e): e is Extract<OutboxEntry, { kind: 'patch' } | { kind: 'photo' } | { kind: 'photo-delete' }> =>
+        (e.kind === 'patch' || e.kind === 'photo' || e.kind === 'photo-delete') && e.protocolId === protocolId,
     )
     for (const e of itemEntries) {
       const pos = posByLocalItem.get(e.itemId)
       const serverItemId = pos === undefined ? undefined : serverItemByPos.get(pos)
       if (!serverItemId || serverItemId === e.itemId) continue
-      // Foto-Blob liegt unter der LOKALEN Item-Id — auf die Server-Id umziehen.
-      if (e.kind === 'photo') {
-        const blob = await store.get<Blob>('photos', photoBlobKey(protocolId, e.itemId))
-        if (blob) {
-          await store.set('photos', photoBlobKey(protocolId, serverItemId), blob)
-          await store.delete('photos', photoBlobKey(protocolId, e.itemId))
-        }
-      }
+      // Foto-Blobs liegen unter der stabilen LOKALEN Foto-Id ⇒ KEIN Blob-Umzug nötig;
+      // nur die itemId des Outbox-Eintrags auf die Server-Item-Id umschlüsseln.
       await store.delete('outbox', outboxKey(e))
       const moved: OutboxEntry = { ...e, itemId: serverItemId }
       await store.set('outbox', outboxKey(moved), moved)
@@ -184,9 +187,11 @@ export function createOfflineProtocols(base: ProtocolsApi, store: KvStore = crea
         if (e.kind === 'patch') {
           await base.patchItem(e.protocolId, e.itemId, e.patch)
         } else if (e.kind === 'photo') {
-          const blob = await store.get<Blob>('photos', photoBlobKey(e.protocolId, e.itemId))
+          const blob = await store.get<Blob>('photos', photoBlobKey(e.protocolId, e.photoId))
           if (blob) await base.uploadPhoto(e.protocolId, e.itemId, blob)
-          await store.delete('photos', photoBlobKey(e.protocolId, e.itemId))
+          await store.delete('photos', photoBlobKey(e.protocolId, e.photoId))
+        } else if (e.kind === 'photo-delete') {
+          await base.deletePhoto(e.protocolId, e.itemId, e.photoId)
         } else if (e.kind === 'complete') {
           const done = await base.complete(e.protocolId, e.abschluss)
           await store.set('protocols', done.id, done)   // echten Abschluss (Hash/Freeze) übernehmen
@@ -195,7 +200,7 @@ export function createOfflineProtocols(base: ProtocolsApi, store: KvStore = crea
       } catch (err) {
         if (isNetworkError(err)) { set({ online: false }); await refreshPending(); return }
         // Nicht-Netz (409 eingefroren / 404 weg): nie erfolgreich ⇒ raus, aber melden.
-        if (e.kind === 'photo') await store.delete('photos', photoBlobKey(e.protocolId, e.itemId))
+        if (e.kind === 'photo') await store.delete('photos', photoBlobKey(e.protocolId, e.photoId))
         await store.delete('outbox', outboxKey(e))
         set({ error: conflictMessage(err) })
       }
@@ -224,19 +229,59 @@ export function createOfflineProtocols(base: ProtocolsApi, store: KvStore = crea
     // aufgenommenes Mangelfoto und lädt beim Reconnect hoch (mit Positions-
     // Reconciliation, falls das Protokoll offline gestartet wurde).
     async uploadPhoto(protocolId, itemId, photo) {
-      await store.set('photos', photoBlobKey(protocolId, itemId), photo)
-      const entry: OutboxEntry = { kind: 'photo', protocolId, itemId, ts: Date.now() }
+      // 025: jede Aufnahme bekommt eine stabile LOKALE Foto-Id; Blob + Outbox-Eintrag,
+      // Upload beim Sync. Reconnect lädt hoch (mit Item-Reconciliation bei Offline-Start).
+      const photoId = crypto.randomUUID()
+      await store.set('photos', photoBlobKey(protocolId, photoId), photo)
+      const entry: OutboxEntry = { kind: 'photo', protocolId, itemId, photoId, ts: Date.now() }
       await store.set('outbox', outboxKey(entry), entry)
       await refreshPending()
       void flush()
+      return photoId
     },
 
-    async getPhoto(protocolId, itemId) {
-      // Noch nicht hochgeladen ⇒ lokaler Blob; sonst vom Server (offline ⇒ null).
-      const local = await store.get<Blob>('photos', photoBlobKey(protocolId, itemId))
+    async listPhotos(protocolId, itemId) {
+      // Server-Ids (offline ⇒ []) + noch ausstehende lokale Fotos DIESES Prüfpunkts.
+      let server: string[] = []
+      try { server = await base.listPhotos(protocolId, itemId) }
+      catch (err) { if (!isNetworkError(err)) throw err }
+      const pending = (await outboxAll())
+        .filter((e): e is Extract<OutboxEntry, { kind: 'photo' }> =>
+          e.kind === 'photo' && e.protocolId === protocolId && e.itemId === itemId)
+        .sort((a, b) => a.ts - b.ts).map((e) => e.photoId)
+      const deleting = new Set((await outboxAll())
+        .filter((e) => e.kind === 'photo-delete' && e.protocolId === protocolId)
+        .map((e) => (e as Extract<OutboxEntry, { kind: 'photo-delete' }>).photoId))
+      return [...server.filter((id) => !deleting.has(id)), ...pending]
+    },
+
+    async getPhoto(protocolId, itemId, photoId) {
+      // Lokal ausstehend ⇒ lokaler Blob; sonst vom Server (offline ⇒ null).
+      const local = await store.get<Blob>('photos', photoBlobKey(protocolId, photoId))
       if (local) return local
-      try { return await base.getPhoto(protocolId, itemId) }
+      try { return await base.getPhoto(protocolId, itemId, photoId) }
       catch (err) { if (isNetworkError(err)) return null; throw err }
+    },
+
+    async deletePhoto(protocolId, itemId, photoId) {
+      // Noch nicht hochgeladen (lokaler Blob + 'photo'-Eintrag) ⇒ beides lokal weg,
+      // nie hochladen. Sonst Server-Foto: online direkt, offline als 'photo-delete' queuen.
+      const localBlob = await store.get<Blob>('photos', photoBlobKey(protocolId, photoId))
+      if (localBlob) {
+        await store.delete('photos', photoBlobKey(protocolId, photoId))
+        await store.delete('outbox', outboxKey({ kind: 'photo', protocolId, itemId, photoId, ts: 0 }))
+        await refreshPending()
+        return
+      }
+      try {
+        await base.deletePhoto(protocolId, itemId, photoId)
+      } catch (err) {
+        if (!isNetworkError(err)) throw err
+        const entry: OutboxEntry = { kind: 'photo-delete', protocolId, itemId, photoId, ts: Date.now() }
+        await store.set('outbox', outboxKey(entry), entry)
+        await refreshPending()
+        void flush()
+      }
     },
 
     async hasPendingComplete(id) {
@@ -307,7 +352,7 @@ export function createOfflineProtocols(base: ProtocolsApi, store: KvStore = crea
       return item ?? ({
         id: itemId, position: 0, label: '', itemType: 'check', unit: null,
         result: patch.result ?? null, measuredValue: patch.measuredValue ?? null, note: patch.note ?? null,
-        defect: patch.defect ? { ...patch.defect, hasPhoto: false } : null,
+        defect: patch.defect ? { ...patch.defect, photoIds: [] } : null,
       } satisfies ProtocolItem)
     },
 

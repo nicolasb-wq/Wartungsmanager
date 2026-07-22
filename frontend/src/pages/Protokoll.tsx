@@ -4,7 +4,7 @@
 // Outbox in V1.1 (gleiche kleine Writes). Reload-Sicherheit: die Protokoll-Id
 // steht in der URL, get() lädt den Serverstand.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { offlineProtocols, useProtocolSync } from '../api/offline'
 import type { SyncStatus } from '../lib/offlineProtocol'
@@ -95,14 +95,10 @@ export default function Protokoll() {
           item={mangelItem}
           protocolId={protocolId}
           onClose={() => setMangelItem(null)}
-          onSave={(draft, photo) => {
+          onSave={(draft) => {
+            // 025: Fotos werden im Dialog LIVE hoch-/weggeladen (mehrere je Mangel);
+            // hier bleibt nur der Mangel-Text zu speichern.
             patch.mutate({ itemId: mangelItem.id, patch: { result: 'defect', defect: draft } })
-            // ADR-0022: Foto reist SEPARAT (binär) — nach dem Upload die Sicht
-            // auffrischen (hasPhoto). Fehler blockt das Speichern des Mangels nicht.
-            if (photo)
-              void offlineProtocols.uploadPhoto(protocolId, mangelItem.id, photo)
-                .then(() => qc.invalidateQueries({ queryKey: ['protocol', protocolId] }))
-                .catch(() => {})
             setMangelItem(null)
           }}
         />
@@ -242,27 +238,53 @@ function MangelDialog(props: {
   item: ProtocolItem
   protocolId: string
   onClose: () => void
-  onSave: (draft: DefectDraft, photo: Blob | null) => void
+  onSave: (draft: DefectDraft) => void
 }) {
+  const qc = useQueryClient()
   const [description, setDescription] = useState(props.item.defect?.description ?? '')
   const [severity, setSeverity] = useState<DefectSeverity>(props.item.defect?.severity ?? 'medium')
   const [repair, setRepair] = useState(props.item.defect?.repairRecommended ?? false)
-  // ADR-0022: neu erfasstes Foto als Blob; Vorschau als Object-URL. Alt-Data-URLs
-  // (Bestandsfotos) werden weiter direkt angezeigt.
-  const [photoBlob, setPhotoBlob] = useState<Blob | null>(null)
-  const [photoUrl, setPhotoUrl] = useState<string | null>(null)
+  // 025 (1→N): mehrere Fotos je Prüfpunkt. Jedes wird SOFORT hoch-/weggeladen (der
+  // Prüfpunkt existiert bereits als Entwurf) — offline landet es in der Outbox.
+  const [photos, setPhotos] = useState<{ id: string; url: string }[]>([])
   const [photoBusy, setPhotoBusy] = useState(false)
+  const urlsRef = useRef<{ id: string; url: string }[]>([])
+  urlsRef.current = photos
 
-  // Bestehendes Binärfoto (hasPhoto) einmalig laden und als Object-URL zeigen.
+  // Bestehende Fotos (Server + offline ausstehende) laden und als Object-URLs zeigen.
   useEffect(() => {
-    if (photoBlob || !props.item.defect?.hasPhoto) return
-    let url: string | null = null
     let cancelled = false
-    void offlineProtocols.getPhoto(props.protocolId, props.item.id).then((b) => {
-      if (b && !cancelled) { url = URL.createObjectURL(b); setPhotoUrl(url) }
+    void offlineProtocols.listPhotos(props.protocolId, props.item.id).then(async (ids) => {
+      for (const id of ids) {
+        const b = await offlineProtocols.getPhoto(props.protocolId, props.item.id, id)
+        if (b && !cancelled) setPhotos((ps) => ps.some((p) => p.id === id)
+          ? ps : [...ps, { id, url: URL.createObjectURL(b) }])
+      }
     })
-    return () => { cancelled = true; if (url) URL.revokeObjectURL(url) }
-  }, [props.protocolId, props.item.id, props.item.defect?.hasPhoto, photoBlob])
+    // Alle Object-URLs beim Schließen freigeben (aus der Ref, nicht dem stale State).
+    return () => { cancelled = true; urlsRef.current.forEach((p) => URL.revokeObjectURL(p.url)) }
+  }, [props.protocolId, props.item.id])
+
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['protocol', props.protocolId] })
+
+  const addPhoto = async (file: File) => {
+    setPhotoBusy(true)
+    try {
+      const blob = await compressPhoto(file)
+      const id = await offlineProtocols.uploadPhoto(props.protocolId, props.item.id, blob)
+      setPhotos((ps) => [...ps, { id, url: URL.createObjectURL(blob) }])
+      invalidate()
+    } finally { setPhotoBusy(false) }
+  }
+  const removePhoto = async (id: string) => {
+    await offlineProtocols.deletePhoto(props.protocolId, props.item.id, id)
+    setPhotos((ps) => {
+      const gone = ps.find((p) => p.id === id)
+      if (gone) URL.revokeObjectURL(gone.url)
+      return ps.filter((p) => p.id !== id)
+    })
+    invalidate()
+  }
 
   return (
     <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/40 sm:items-center"
@@ -288,27 +310,33 @@ function MangelDialog(props: {
           Reparatur empfehlen (erscheint in Verkaufschancen)
         </label>
         <label className="mt-1 block text-sm text-(--color-ink-muted)">
-          Foto (wird auf max. 1600 px komprimiert)
+          Fotos hinzufügen (je auf max. 1600 px komprimiert)
           <input type="file" accept="image/*" capture="environment" className="mt-1 block text-sm"
             onChange={async (e) => {
               const file = e.target.files?.[0]
-              if (!file) return
-              setPhotoBusy(true)
-              try {
-                const blob = await compressPhoto(file)
-                setPhotoBlob(blob)
-                setPhotoUrl((prev) => { if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev); return URL.createObjectURL(blob) })
-              } finally { setPhotoBusy(false) }
+              if (file) await addPhoto(file)
+              e.target.value = ''   // gleiches Bild erneut wählbar / nächstes Foto
             }} />
         </label>
-        {photoUrl && <img src={photoUrl} alt="Mangelfoto" className="mt-2 max-h-32 rounded border border-(--color-line)" />}
+        {photos.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {photos.map((p) => (
+              <div key={p.id} className="relative">
+                <img src={p.url} alt="Mangelfoto" className="h-20 w-20 rounded border border-(--color-line) object-cover" />
+                <button aria-label="Foto entfernen" onClick={() => removePhoto(p.id)}
+                  className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-(--color-overdue) text-xs font-bold text-white">
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="mt-4 flex gap-2">
           <button onClick={props.onClose}
             className="min-h-11 flex-1 rounded border border-(--color-line) text-sm">Abbrechen</button>
           <button
             disabled={description.trim() === '' || photoBusy}
-            onClick={() => props.onSave(
-              { description: description.trim(), severity, repairRecommended: repair }, photoBlob)}
+            onClick={() => props.onSave({ description: description.trim(), severity, repairRecommended: repair })}
             className="min-h-11 flex-1 rounded bg-(--color-overdue) text-sm font-semibold text-white disabled:opacity-40">
             Mangel speichern
           </button>

@@ -274,12 +274,17 @@ export function createHttpProtocols(): ProtocolsApi {
         { method: 'PATCH', body: patch }),
     uploadPhoto: async (protocolId, itemId, photo) => {
       const form = new FormData()
-      form.append('file', photo, 'mangel.jpg')   // ADR-0022: Mangelfoto binär (multipart)
-      await apiPostForm<{ photoId: string }>(`/protocols/${protocolId}/items/${itemId}/photo`, form)
+      form.append('file', photo, 'mangel.jpg')   // 025: EIN weiteres Mangelfoto (multipart)
+      const r = await apiPostForm<{ photoId: string }>(`/protocols/${protocolId}/items/${itemId}/photos`, form)
+      return r.photoId
     },
-    getPhoto: (protocolId, itemId) =>
-      apiFetchBlob(`/protocols/${protocolId}/items/${itemId}/photo`)
+    listPhotos: (protocolId, itemId) =>
+      apiFetch<{ photoIds: string[] }>(`/protocols/${protocolId}/items/${itemId}/photos`).then((r) => r.photoIds),
+    getPhoto: (protocolId, itemId, photoId) =>
+      apiFetchBlob(`/protocols/${protocolId}/items/${itemId}/photos/${photoId}`)
         .catch((e) => { if (e instanceof ApiError && (e.status === 404 || e.status === 0)) return null; throw e }),
+    deletePhoto: (protocolId, itemId, photoId) =>
+      apiFetch<void>(`/protocols/${protocolId}/items/${itemId}/photos/${photoId}`, { method: 'DELETE' }),
     complete: (protocolId, abschluss) =>
       // Vertrag §6: Body ist {signerName?, customerAbsent, completedOn}. Das
       // Unterschriftsbild reist separat (Upload), der completedOn-Wert kommt vom

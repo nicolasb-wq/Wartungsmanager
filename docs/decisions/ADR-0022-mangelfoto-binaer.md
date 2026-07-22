@@ -65,3 +65,14 @@ Spalten, wenn kein Client sie mehr schreibt.
   100 Vitest, Build.
 - **DSGVO:** unverändert zu ADR-0012/0009 — personenbezogene Bildinhalte über
   denselben Mandanten-/RLS-/Backup-Schutz; Verschlüsselung-at-rest bei Bedarf später.
+
+## Erweiterung 1→N (2026-07-22, Migration 025)
+Statt EINES Fotos je Mangel nun MEHRERE. FK-Richtung umgedreht: jede `protocol_photo`
+trägt ihren Prüfpunkt (`protocol_item_id`); die Einzel-FKs (`protocol_item.defect_photo_id`,
+`defect.photo_id`) entfielen. Der Defect teilt sich den Prüfpunkt — keine `defect_id`-Spalte
+nötig. NEUER Freeze-Trigger auf `protocol_photo` (nach dem Flip ist Foto-Add ein reiner
+INSERT, den der Item-Freeze nicht sähe). Endpoints: `POST/GET …/photos`, `GET/DELETE
+…/photos/{photoId}`; `DefectDto.HasPhoto` → `PhotoIds[]`. Offline: Blobs je STABILER,
+lokaler Foto-Id (Reconciliation ändert nur die itemId des Outbox-Eintrags, kein Blob-Umzug);
+Kinds `photo` (mit photoId) + `photo-delete`. Bewiesen: 153 Integration, 197 Unit, SQL-
+Suiten, 113 Vitest, Browser-E2E `photo-e2e`/`offline-photo-e2e` (je 2 Fotos, offline durabel).

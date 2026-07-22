@@ -45,8 +45,10 @@ class FakeBase {
   findDraftByTask = async () => null
   photoUploads: { itemId: string; size: number }[] = []
   uploadPhoto = async (_id: string, itemId: string, photo: Blob) =>
-    this.net(() => { this.photoUploads.push({ itemId, size: photo.size }) })
+    this.net(() => { this.photoUploads.push({ itemId, size: photo.size }); return `srv-${this.photoUploads.length}` })
+  listPhotos = async () => this.net(() => [] as string[])
   getPhoto = async () => this.net(() => null)
+  deletePhoto = async () => this.net(() => undefined)
   listDefects = async () => []
   setDefectStatus = async () => ({} as never)
   downloadPdf = async () => new Blob()
@@ -133,10 +135,11 @@ describe('offlineProtocol — Dekorator', () => {
     await off.get('p1')
     base.offline = true
     const blob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' })
-    await off.uploadPhoto('p1', 'a', blob)
+    const photoId = await off.uploadPhoto('p1', 'a', blob)
     expect(off.getStatus().pending).toBe(1)
-    expect(base.photoUploads).toHaveLength(0)          // offline ⇒ nichts hoch
-    expect(await off.getPhoto('p1', 'a')).toBe(blob)   // offline ⇒ lokaler Blob
+    expect(base.photoUploads).toHaveLength(0)                    // offline ⇒ nichts hoch
+    expect(await off.getPhoto('p1', 'a', photoId)).toBe(blob)    // offline ⇒ lokaler Blob
+    expect(await off.listPhotos('p1', 'a')).toContain(photoId)   // ausstehendes Foto sichtbar
 
     base.offline = false
     await off.flush()
@@ -178,8 +181,10 @@ class StartServer {
   })
   photoUploads: { itemId: string; size: number }[] = []
   uploadPhoto = async (_id: string, itemId: string, photo: Blob) =>
-    this.net(() => { this.photoUploads.push({ itemId, size: photo.size }) })
+    this.net(() => { this.photoUploads.push({ itemId, size: photo.size }); return `srv-${this.photoUploads.length}` })
+  listPhotos = async () => this.net(() => [] as string[])
   getPhoto = async () => this.net(() => null)
+  deletePhoto = async () => this.net(() => undefined)
   findDraftByTask = async () => this.net(() => null)
   getChecklist = async () => []
   complete = async () => { throw new Error('n/a') }

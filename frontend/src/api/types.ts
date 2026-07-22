@@ -334,13 +334,14 @@ export interface ProtocolItem {
   defect: DefectView | null
 }
 
-/** Mangel-Sicht (lesend). `hasPhoto` = ADR-0022: ein Binärfoto liegt vor und wird
- *  über `getPhoto` geladen (das Bild selbst ist nicht Teil der Sicht). */
+/** Mangel-Sicht (lesend). `photoIds` = 025 (ADR-0022, 1→N): Ids der Binärfotos
+ *  (Aufnahmereihenfolge), je über `getPhoto(…, photoId)` geladen (die Bilder selbst
+ *  sind nicht Teil der Sicht). */
 export interface DefectView {
   description: string
   severity: DefectSeverity
   repairRecommended: boolean
-  hasPhoto: boolean
+  photoIds: string[]
 }
 
 /** Mangel-Entwurf (schreibend): das Foto reist NICHT im Patch, sondern separat
@@ -404,10 +405,15 @@ export interface ProtocolsApi {
   /** Klein & idempotent — Autosave nach jedem Punkt (AP 7.2 Schritt 4).
    *  Nach Abschluss: Fehler "eingefroren" (spiegelt DB-Trigger aus 008/009). */
   patchItem(protocolId: string, itemId: string, patch: ItemPatchInput): Promise<ProtocolItem>
-  /** ADR-0022: Mangelfoto BINÄR hochladen (separat vom Patch). */
-  uploadPhoto(protocolId: string, itemId: string, photo: Blob): Promise<void>
-  /** Mangelfoto laden (Object-URL in der UI); null ⇒ keins vorhanden. */
-  getPhoto(protocolId: string, itemId: string): Promise<Blob | null>
+  /** 025 (ADR-0022, 1→N): EIN weiteres Mangelfoto BINÄR hochladen (separat vom
+   *  Patch). Gibt die Foto-Id zurück (offline: eine lokale, bis zum Sync). */
+  uploadPhoto(protocolId: string, itemId: string, photo: Blob): Promise<string>
+  /** Foto-Ids eines Prüfpunkts (Aufnahmereihenfolge; inkl. offline ausstehender). */
+  listPhotos(protocolId: string, itemId: string): Promise<string[]>
+  /** EIN Mangelfoto laden (Object-URL in der UI); null ⇒ nicht (mehr) vorhanden. */
+  getPhoto(protocolId: string, itemId: string, photoId: string): Promise<Blob | null>
+  /** EIN Mangelfoto löschen (Entwurf; nach Abschluss 409). */
+  deletePhoto(protocolId: string, itemId: string, photoId: string): Promise<void>
   /** LESEND idempotent (Designentscheidung aus NEXT.md): erster Aufruf friert ein
    *  und setzt Hash; jeder weitere liefert unverändert denselben Zustand. */
   complete(protocolId: string, abschluss: {

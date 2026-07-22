@@ -47,23 +47,27 @@ describe('Protokoll-Verträge (AP 7.2/7.3) — spiegeln Backend + DB-Trigger', (
     expect(done.signatureDataUrl).toBeNull()
   })
 
-  it('Mangelfoto binär (ADR-0022): Upload → getPhoto liefert Blob, hasPhoto true, Mangel weg ⇒ Foto weg', async () => {
+  it('Mangelfotos (025, 1→N): mehrere hochladen, auflisten, ausliefern, löschen', async () => {
     const a = api()
     const p = await a.start('t', crypto.randomUUID())
     const itemId = p.items[2].id
     await a.patchItem(p.id, itemId, {
       result: 'defect', defect: { description: 'Riss', severity: 'high', repairRecommended: true },
     })
-    const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' })
-    await a.uploadPhoto(p.id, itemId, blob)
+    const blob1 = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' })
+    const blob2 = new Blob([new Uint8Array([4, 5])], { type: 'image/jpeg' })
+    const id1 = await a.uploadPhoto(p.id, itemId, blob1)
+    const id2 = await a.uploadPhoto(p.id, itemId, blob2)
 
-    expect(await a.getPhoto(p.id, itemId)).toBe(blob)
+    expect(await a.listPhotos(p.id, itemId)).toEqual([id1, id2])
+    expect(await a.getPhoto(p.id, itemId, id2)).toBe(blob2)
     const got = await a.get(p.id)
-    expect(got!.items.find((i) => i.id === itemId)!.defect!.hasPhoto).toBe(true)
+    expect(got!.items.find((i) => i.id === itemId)!.defect!.photoIds).toEqual([id1, id2])
 
-    // Mangel entfernen ⇒ Foto-Ref weg.
-    await a.patchItem(p.id, itemId, { result: 'ok', defect: null })
-    expect(await a.getPhoto(p.id, itemId)).toBeNull()
+    // Ein Foto löschen ⇒ Liste nur noch eins.
+    await a.deletePhoto(p.id, itemId, id1)
+    expect(await a.listPhotos(p.id, itemId)).toEqual([id2])
+    expect(await a.getPhoto(p.id, itemId, id1)).toBeNull()
   })
 
   it('Mangel am Prüfpunkt erzeugt beim Abschluss eine offene Verkaufschance (AP 7.4)', async () => {
