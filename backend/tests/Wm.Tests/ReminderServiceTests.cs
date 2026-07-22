@@ -56,9 +56,10 @@ file sealed class FakeSendData : ISendDataPort
 
 file sealed class CountingEmailSender : IEmailSender
 {
-    public int Count; public int TestModeCount;
-    public Task SendAsync(string to, string template, bool testModeBanner, CancellationToken ct = default)
-    { Count++; if (testModeBanner) TestModeCount++; return Task.CompletedTask; }
+    public int Count; public int TestModeCount; public readonly List<Guid?> TaskIds = [];
+    public Task SendAsync(string to, string template, bool testModeBanner,
+        Guid? relatedTaskId, CancellationToken ct = default)
+    { Count++; if (testModeBanner) TestModeCount++; TaskIds.Add(relatedTaskId); return Task.CompletedTask; }
 }
 
 // ---- Tests ----------------------------------------------------------------
@@ -75,7 +76,7 @@ public static class ReminderServiceTests
         => new(Guid.NewGuid(), Today.AddDays(dueInDays), customerId, "kunde@mail.de", true);
 
     private static QueuedNotification Q(Guid customerId, string email = "kunde@mail.de")
-        => new(Guid.NewGuid(), TemplateCustomerReminder, customerId, email);
+        => new(Guid.NewGuid(), TemplateCustomerReminder, customerId, email, Guid.NewGuid());
 
     public static IEnumerable<(string, Action)> All => new (string, Action)[]
     {
@@ -170,7 +171,7 @@ public static class ReminderServiceTests
         ("Senden: externe Erinnerung ohne Kundenbezug wird blockiert (kein Consent prüfbar)", () =>
         {
             var data = new FakeSendData { Settings = Settings(),
-                Queued = { new QueuedNotification(Guid.NewGuid(), TemplateCustomerReminder, null, "x@y.de") } };
+                Queued = { new QueuedNotification(Guid.NewGuid(), TemplateCustomerReminder, null, "x@y.de", Guid.NewGuid()) } };
             var report = new ReminderSendService(data, new CountingEmailSender()).SendAsync().GetAwaiter().GetResult();
             Assert.Equal(1, report.Blocked);
         }),

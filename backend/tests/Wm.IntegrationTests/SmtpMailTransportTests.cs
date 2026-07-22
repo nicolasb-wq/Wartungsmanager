@@ -43,17 +43,21 @@ public sealed class SmtpMailTransportTests
         {
             Host = "127.0.0.1", Port = sink.Port, UseTls = false, FromEmail = "wartung@fachbetrieb.de",
         };
-        var sender = new EmailSender(new SmtpMailTransport(options));
+        var secret = System.Text.Encoding.UTF8.GetBytes("smtp-test-secret-mit-mehr-als-32-zeichen");
+        var sender = new EmailSender(new SmtpMailTransport(options), secret, "https://wartung.example.de");
 
         // Die ECHTE Planer-Vorlage (customer_reminder), NICHT ein freier Literal —
         // sperrt den Drift, der die Kunden-Erinnerung in den generischen Fallback
         // fallen ließ. testModeBanner=true ⇒ [TESTMODUS] im Betreff.
+        var taskId = Guid.NewGuid();
         await sender.SendAsync("betrieb@fachbetrieb.de",
-            Wm.Domain.Messaging.ReminderPlanner.TemplateCustomerReminder, testModeBanner: true);
+            Wm.Domain.Messaging.ReminderPlanner.TemplateCustomerReminder, testModeBanner: true, taskId);
 
         var mail = await sink.Received.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Contains("betrieb@fachbetrieb.de", mail.RcptTo);
         Assert.Contains("Subject: [TESTMODUS] Erinnerung: Ihre Wartung steht an", mail.Data);
+        // ADR-0049 (②b): der login-lose Verschiebe-Link (SPA-Pfad /termin/{token}) steht im Body.
+        Assert.Contains("https://wartung.example.de/termin/", mail.Data);
     }
 }
 

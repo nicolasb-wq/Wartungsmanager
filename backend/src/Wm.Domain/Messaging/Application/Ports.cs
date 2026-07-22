@@ -46,12 +46,18 @@ public interface ISendDataPort
 }
 
 public sealed record QueuedNotification(
-    Guid Id, string Template, Guid? CustomerId, string RecipientEmail);
+    Guid Id, string Template, Guid? CustomerId, string RecipientEmail, Guid? RelatedTaskId);
 
 /// <summary>Tatsächlicher Mailversand (SMTP/API). In Tests ein Fake, der nur zählt.</summary>
 public interface IEmailSender
 {
-    Task SendAsync(string toEmail, string template, bool testModeBanner, CancellationToken ct = default);
+    /// <summary>
+    /// ADR-0049 (②b): <paramref name="relatedTaskId"/> ist die Aufgabe hinter einer
+    /// Kunden-Erinnerung — der Sender baut daraus den login-losen Verschiebe-Link.
+    /// null bei Mails ohne Aufgabenbezug (dann kein Link).
+    /// </summary>
+    Task SendAsync(string toEmail, string template, bool testModeBanner,
+        Guid? relatedTaskId, CancellationToken ct = default);
 }
 
 /// <summary>

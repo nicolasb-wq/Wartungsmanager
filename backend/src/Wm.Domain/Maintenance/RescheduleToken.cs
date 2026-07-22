@@ -33,3 +33,16 @@ public static class RescheduleToken
         => Convert.ToHexString(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(payload)))
                   .ToLowerInvariant();
 }
+
+/// <summary>
+/// ADR-0049 (Etappe ②b) — baut den öffentlichen Verschiebe-Link für die Erinnerungs-Mail.
+/// Die SPA-Seite liegt unter „{baseUrl}/termin/{token}" (der API-Endpunkt heißt
+/// /reschedule; die Trennung ist bewusst, siehe Caddyfile). Rein/testbar; die
+/// öffentliche Basis-URL kommt aus der Konfiguration (App:PublicBaseUrl), da die Mail
+/// aus einem Hintergrund-Job ohne HTTP-Request stammt.
+/// </summary>
+public static class RescheduleLink
+{
+    public static string For(string publicBaseUrl, Guid taskId, byte[] secret)
+        => $"{publicBaseUrl.TrimEnd('/')}/termin/{RescheduleToken.Create(taskId, secret)}";
+}

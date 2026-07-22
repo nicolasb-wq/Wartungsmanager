@@ -3,6 +3,17 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Verschiebe-Link in der Erinnerungs-Mail (Etappe ②b)** (2026-07-22, ADR-0049): die
+   Staffel-Erinnerung (ADR-0048) trägt jetzt den personalisierten login-losen Verschiebe-Link
+   je Aufgabe. `RescheduleLink.For(base, taskId, secret)` baut `{base}/termin/{token}` (rein/
+   testbar); die öffentliche Basis-URL kommt aus `App:PublicBaseUrl` (die Mail entsteht im Job
+   OHNE HTTP-Request; Prod-Default `https://${WM_DOMAIN}`, Dev-Fallback Vite-Dev). **Leer ⇒
+   kein Link** (fail-safe, nie ein localhost-/kaputter Link beim Kunden). `QueuedNotification`
+   trägt die `RelatedTaskId`; der `EmailSender` hängt den Link NUR an `customer_reminder*`-
+   Vorlagen (generische Mails + Mails ohne Aufgabe bleiben linkfrei). Token = derselbe wie im
+   Portal (ein Secret, ein Verfahren). **Bewiesen:** 1 Unit (`RescheduleLink`) → 210 Unit;
+   3 Integration (`EmailSenderLinkTests`) + `SmtpMailTransportTests` (Link im echten SMTP-Body)
+   → 186 Integration; Build grün.
 - ✅ **Login-loses Termin-Verschieben (Portal, Etappe ②a)** (2026-07-22, ADR-0049): der Kunde
    nennt OHNE Anmeldung über einen signierten Link (`/termin/:token`) einen Wunschtermin —
    der Wunsch ist ein REQUEST, das Büro bestätigt ihn (Badge „📅 Kundenwunsch" in der
@@ -17,8 +28,9 @@
    **Bewiesen:** 7 Unit (Token/Fenster) → 209 Unit; 4+3 Integration (Endpoint + Adapter-
    Direkttest) → 183 Integration; 4 Frontend-Vitest (HTTP-Client-Ursprung/422 + Mock-Parität)
    → 160 Vitest; E2E `reschedule-portal-e2e` (login-los, wählen+absenden+Bestätigung); tsc+Build grün.
-   - **Nächste Etappen (offen):** ②b Mail-Link-Personalisierung je Aufgabe, ③ PLZ-Nähe-
-     Vorschläge, ④ Techniker-Übersicht+Nachrichten, ⑤ Foto→Teil, ⑥ Sprache→Text.
+   - **Nächste Etappen (offen):** ③ PLZ-Nähe-Vorschläge (Vorschläge nur an Tagen, an denen
+     ein Techniker eh in der Nähe ist), ④ Techniker-Übersicht+Nachrichten, ⑤ Foto→Teil,
+     ⑥ Sprache→Text.
 - ✅ **Staffel-Erinnerungen (einstellbar, Standard 7/2/1)** (2026-07-22, ADR-0048, Etappe ①
    der großen Kunden-Vision): statt EINER Erinnerungsmail jetzt mehrere Stufen je Betrieb
    frei wählbar (Migration 028, `reminder_lead_days_list int[]`). Der Planer feuert je Stufe

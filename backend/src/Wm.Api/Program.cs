@@ -125,7 +125,13 @@ builder.Services.AddScoped(sp => new Wm.Domain.Maintenance.Application.CustomerR
 // --- B8: Mail (SMTP/Mailpit oder Logging-Fallback) + Reminder-/Digest-Services ---
 var mailOptions = builder.Configuration.GetSection("Mail").Get<Wm.Infrastructure.Mail.MailOptions>()
     ?? new Wm.Infrastructure.Mail.MailOptions();
-builder.Services.AddWmMail(mailOptions);
+// ADR-0049 (②b): öffentliche Basis-URL der App für den login-losen Verschiebe-Link in
+// Erinnerungs-Mails (die aus dem Job OHNE HTTP-Request stammen). Prod per ENV
+// (App__PublicBaseUrl, z. B. https://wartung.example.de); Dev-Fallback = Vite-Dev.
+// Leer ⇒ die Mail enthält schlicht keinen Link (fail-safe, kein kaputter Link).
+var publicBaseUrl = builder.Configuration["App:PublicBaseUrl"]
+    ?? (builder.Environment.IsDevelopment() ? "http://localhost:5173" : "");
+builder.Services.AddWmMail(mailOptions, feedSecret, publicBaseUrl);
 
 // --- B7: Job-Orchestratoren (immer registriert/testbar) + Hangfire (gated) ---
 var migratorConnection = builder.Configuration.GetConnectionString("Migrator") ?? connectionString;

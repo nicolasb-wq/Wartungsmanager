@@ -71,5 +71,18 @@ public static class RescheduleTests
             Assert.False(RescheduleWindow.IsReschedulable(TaskStatus.Completed));
             Assert.False(RescheduleWindow.IsReschedulable(TaskStatus.Cancelled));
         }),
+
+        ("Link (②b): {base}/termin/{token}, Token validiert, Basis-Slash egal", () =>
+        {
+            var task = Guid.NewGuid();
+            var link = RescheduleLink.For("https://wartung.example.de", task, Secret);
+            Assert.True(link.StartsWith("https://wartung.example.de/termin/"));
+            var token = link["https://wartung.example.de/termin/".Length..];
+            Assert.True(RescheduleToken.TryValidate(token, Secret, out var got) && got == task);
+            // Trailing Slash der Basis darf keinen Doppel-Slash erzeugen.
+            var link2 = RescheduleLink.For("https://wartung.example.de/", task, Secret);
+            Assert.False(link2.Contains("//termin"));
+            Assert.Equal(link, link2);
+        }),
     };
 }

@@ -122,7 +122,7 @@ public sealed class SendDataEfAdapter(WmDbContext ctx, ITenantContext tenant, IC
                 .Where(n => n.IsExternal && n.Status == NotificationStatus.Queued)
                 .OrderBy(n => n.CreatedAt)   // FIFO — älteste zuerst ans Tageslimit
                 .Select(n => new QueuedNotification(
-                    n.Id, n.Template, n.RecipientCustomerId, n.RecipientEmail))
+                    n.Id, n.Template, n.RecipientCustomerId, n.RecipientEmail, n.RelatedTaskId))
                 .ToListAsync(ct), ct);
 
     public Task<int> CountSentTodayAsync(CancellationToken ct = default)

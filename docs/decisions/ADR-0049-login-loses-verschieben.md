@@ -1,4 +1,4 @@
-# ADR-0049: Login-loses Termin-Verschieben durch den Kunden (Etappe ②a)
+# ADR-0049: Login-loses Termin-Verschieben durch den Kunden (Etappe ②a + ②b)
 
 Status: akzeptiert (2026-07-22). Bezug: Migration 029,
 `Domain/Maintenance/RescheduleToken.cs`, `Domain/Maintenance/Application/CustomerRescheduleService.cs`
@@ -62,14 +62,29 @@ Pfad (kein Doppelbuchungs-/Konflikt-Risiko an der Kernplanung).
 - **Token trägt die Last, Fehler schweigen.** Ungültig ⇒ 404 ohne Detail; nur fachliche
   Datumsfehler nennen einen Grund. Kein Signal, aus dem sich fremde Aufgaben ableiten ließen.
 
+## Etappe ②b — der Link in der Erinnerungs-Mail
+Die Staffel-Erinnerung (ADR-0048) trägt jetzt den personalisierten Verschiebe-Link.
+- `RescheduleLink.For(baseUrl, taskId, secret)` (Domain, rein/testbar) baut
+  `{baseUrl}/termin/{token}` — SPA-Pfad, passend zur ②a-Route.
+- Die Mail entsteht in einem **Hintergrund-Job ohne HTTP-Request**, daher kommt die
+  öffentliche Basis-URL aus der Konfiguration: `App:PublicBaseUrl` (Prod per ENV
+  `App__PublicBaseUrl`, Default `https://${WM_DOMAIN}`; Dev-Fallback Vite-Dev). **Leer ⇒
+  kein Link** (fail-safe: nie ein kaputter/localhost-Link in einer echten Kundenmail).
+- `QueuedNotification` trägt die `RelatedTaskId`; der `EmailSender` (Infra, mit Secret +
+  Basis-URL verdrahtet) hängt den Link NUR an Erinnerungs-Vorlagen (`customer_reminder*`)
+  an — generische Mails und Mails ohne Aufgabenbezug bleiben linkfrei.
+- Der Token ist derselbe wie im Portal (gleiches Feed-Secret) — der öffentliche Endpunkt
+  prüft dieselbe Signatur; kein zweiter Schlüssel, kein zweites Verfahren.
+
 ## Konsequenzen
 - Ein Verschiebe-Link ist so stark wie das Feed-Secret. Secret-Rotation (Feed-Rotate-Muster)
   entwertet **alle** offenen Verschiebe-Links — akzeptiert, da die Links kurzlebig (bis zum
   Termin) sind.
 - Der Wunsch ist noch **ohne Nähe-Logik** (schlichte Werktags-Vorschläge). Etappe ③ ersetzt
   die Vorschläge durch PLZ-Nähe zu bereits geplanten Technikereinsätzen.
-- Der eigentliche **Mail-Link** (Personalisierung je Aufgabe in der Erinnerungsmail) ist
-  Etappe ②b und folgt separat; hier steht das Portal + der Contract.
+- Ohne gesetzte `App:PublicBaseUrl` (und außerhalb Dev) enthält die Erinnerung **keinen**
+  Link — bewusst, damit nie ein `localhost`-Link beim Kunden landet. Im Prod-Compose ist
+  der Default `https://${WM_DOMAIN}` gesetzt.
 
 ## Test-Nachweis
 - Unit (`RescheduleTests`, 7): Token Round-Trip / falsches Secret / Manipulation (inkl.
@@ -83,3 +98,7 @@ Pfad (kein Doppelbuchungs-/Konflikt-Risiko an der Kernplanung).
   gemerkter Wunsch, Fenster-Abweisung).
 - E2E (`reschedule-portal-e2e`): öffentliche Seite ohne Anmeldung, Vorschlag wählen +
   absenden + Bestätigung, keine App-Shell, kein State-Durchsickern in eine frische Sitzung.
+- ②b: 1 Unit (`RescheduleLink` — Format, Token gültig, Basis-Slash egal); 3 Integration
+  (`EmailSenderLinkTests`: Erinnerung mit Aufgabe trägt gültigen Link; ohne Aufgabe/ohne
+  Basis-URL keiner; generische Mail keiner) + `SmtpMailTransportTests` prüft den Link im
+  echten SMTP-Body.

@@ -106,7 +106,12 @@ public static class DependencyInjection
     /// statt gesendet (Dev/Test-Sicherheit). Registriert auch die zwei Services,
     /// die auf die Sender warten (ReminderSend + WeeklyDigest, in B4 zurückgestellt).
     /// </summary>
-    public static IServiceCollection AddWmMail(this IServiceCollection services, MailOptions options)
+    /// <param name="rescheduleSecret">HMAC-Geheimnis für den login-losen Verschiebe-Link
+    /// in Erinnerungs-Mails (ADR-0049 ②b) — dasselbe wie Feed/Portal. Leer ⇒ kein Link.</param>
+    /// <param name="publicBaseUrl">Öffentliche Basis-URL der App (App:PublicBaseUrl), aus der
+    /// der Link „{base}/termin/{token}" gebaut wird. Leer ⇒ kein Link (z. B. Tests).</param>
+    public static IServiceCollection AddWmMail(this IServiceCollection services, MailOptions options,
+        byte[]? rescheduleSecret = null, string? publicBaseUrl = null)
     {
         services.AddSingleton(options);
         if (string.IsNullOrEmpty(options.Host))
@@ -114,7 +119,9 @@ public static class DependencyInjection
         else
             services.AddScoped<IMailTransport, SmtpMailTransport>();
 
-        services.AddScoped<IEmailSender, EmailSender>();
+        services.AddScoped<IEmailSender>(sp => new EmailSender(
+            sp.GetRequiredService<IMailTransport>(),
+            rescheduleSecret ?? [], publicBaseUrl ?? ""));
         services.AddScoped<IInternalMailSender, InternalMailSender>();
         services.AddScoped<ReminderSendService>();
         services.AddScoped<WeeklyDigestService>();

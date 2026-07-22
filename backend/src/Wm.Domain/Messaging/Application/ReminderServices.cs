@@ -66,12 +66,12 @@ public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
             switch (verdict.Verdict)
             {
                 case SendGate.Verdict.Send:
-                    await email.SendAsync(verdict.RecipientEmail, q.Template, false, ct);
+                    await email.SendAsync(verdict.RecipientEmail, q.Template, false, q.RelatedTaskId, ct);
                     await data.MarkSentAsync(q.Id, verdict.RecipientEmail, ct);
                     sentToday++; sent++;
                     break;
                 case SendGate.Verdict.RedirectTestMode:
-                    await email.SendAsync(verdict.RecipientEmail, q.Template, true, ct);
+                    await email.SendAsync(verdict.RecipientEmail, q.Template, true, q.RelatedTaskId, ct);
                     await data.MarkSentAsync(q.Id, verdict.RecipientEmail, ct);
                     sentToday++; redirected++;   // zählt gegen das Limit: Schutz auch im Testmodus
                     break;

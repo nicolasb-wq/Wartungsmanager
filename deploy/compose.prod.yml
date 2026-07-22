@@ -83,6 +83,10 @@ services:
       ConnectionStrings__Migrator: "Host=postgres;Database=wartungsmanager;Username=wm_migrator;Password=${WM_MIGRATOR_PASSWORD}"
       Auth__JwtSecret: ${WM_JWT_SECRET}
       Feed__Secret: ${WM_FEED_SECRET}
+      # ADR-0049 (②b): öffentliche Basis-URL für den login-losen Verschiebe-Link in
+      # Erinnerungs-Mails (die aus dem Job ohne HTTP-Request stammen). Default = https
+      # auf die konfigurierte Domain; leer ⇒ die Mail enthält schlicht keinen Link.
+      App__PublicBaseUrl: ${WM_PUBLIC_BASE_URL:-https://${WM_DOMAIN}}
       Jobs__Enabled: "true"
       # Mail: ohne Host wird nur geloggt (B8-Fallback). Für echten Versand setzen.
       # Keys müssen exakt zu MailOptions passen (FromEmail, UseTls) — sonst still ignoriert.
