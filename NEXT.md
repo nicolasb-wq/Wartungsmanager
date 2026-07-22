@@ -3,6 +3,15 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Kalender-Abo per Ein-Klick-Button** (2026-07-22, ADR-0047): statt roher Feed-URL +
+  „Kopieren" jetzt drei Buttons **Google / Outlook / Apple**, die direkt in den Abo-Dialog
+  des jeweiligen Kalenders führen (Apple via `webcal://`, Google via `render?cid`, Outlook
+  via OWA-`addsubscription`). Reine, testbare Linkbildung `calendarSubscribeLinks`; die rohe
+  Adresse + „Kopieren" bleibt als ausklappbarer Rückfall (anderer Kalender / Outlook
+  geschäftlich). **Grenze (ehrlich):** Google/Outlook holen den Feed serverseitig → die
+  Feed-URL muss öffentlich erreichbar sein (Prod-Domain; `localhost` in der Demo nicht).
+  **Bewiesen:** 5 Vitest (`calendarSubscribeLinks`), 148 Vitest gesamt, tsc+Build grün,
+  axe-Pass grün (Einstellungen mit den neuen Buttons gescannt).
 - ✅ **iOS-Hülle vorbereitet** (2026-07-22, ADR-0046, Schwester zu ADR-0017 Android):
   `@capacitor/ios@8.4.2` installiert, `ios`-Block in `capacitor.config.ts`
   (`contentInset:'never'` → Insets trägt das CSS, ADR-0045), iOS-Skripte (`cap:sync`,

@@ -5,6 +5,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { auditApi, customersApi, feedApi, jobsApi, orgSettingsApi, usersApi } from '../api'
+import { calendarSubscribeLinks } from '../lib/calendarLinks'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
 import type { DigestPreview, OrgSettings, ReminderRun, UserRole } from '../api/types'
@@ -460,29 +461,63 @@ function KalenderAbo() {
       {isPending && <p role="status" className="mt-3 text-sm text-(--color-ink-muted)">Lädt …</p>}
       {isError && <p className="mt-3 text-sm text-(--color-overdue)">Feed-URL konnte nicht geladen werden.</p>}
 
-      {url && (
-        <>
-          <div className="mt-3 flex gap-2">
-            <input
-              readOnly value={url} aria-label="Kalender-Abo-URL"
-              onFocus={(e) => e.target.select()}
-              className="w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 font-mono text-xs" />
-            <button onClick={kopieren}
-              className="shrink-0 rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink)">
-              {kopiert ? 'Kopiert ✓' : 'Kopieren'}
+      {url && (() => {
+        const links = calendarSubscribeLinks(url)
+        const knopf = 'flex-1 rounded border border-(--color-line) bg-(--color-surface) '
+          + 'px-3 py-2.5 text-sm font-medium text-center hover:border-(--color-accent)'
+        return (
+          <>
+            {/* Ein Klick ⇒ direkt in den Abo-Dialog des jeweiligen Kalenders. Google/Outlook
+                öffnen im neuen Tab (App bleibt offen); Apple übergibt ans Betriebssystem. */}
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+              <a href={links.google} target="_blank" rel="noopener noreferrer" className={knopf}>
+                <span aria-hidden="true">📅 </span>Google Kalender
+              </a>
+              <a href={links.outlook} target="_blank" rel="noopener noreferrer" className={knopf}>
+                <span aria-hidden="true">📅 </span>Outlook Kalender
+              </a>
+              <a href={links.apple} className={knopf}>
+                <span aria-hidden="true">📅 </span>Apple Kalender
+              </a>
+            </div>
+            <p className="mt-2 text-xs text-(--color-ink-muted)">
+              Ein Klick öffnet deinen Kalender; dort das Abo bestätigen — die Termine
+              aktualisieren sich danach automatisch.
+            </p>
+
+            {/* Rückfall: rohe Adresse für andere Kalender / Outlook geschäftlich. */}
+            <details className="mt-3">
+              <summary className="cursor-pointer text-sm text-(--color-ink-muted)">
+                Anderer Kalender? Adresse manuell hinzufügen
+              </summary>
+              <div className="mt-2 flex gap-2">
+                <input
+                  readOnly value={url} aria-label="Kalender-Abo-URL"
+                  onFocus={(e) => e.target.select()}
+                  className="w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 font-mono text-xs" />
+                <button onClick={kopieren}
+                  className="shrink-0 rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink)">
+                  {kopiert ? 'Kopiert ✓' : 'Kopieren'}
+                </button>
+              </div>
+              <p className="mt-1 text-xs text-(--color-ink-muted)">
+                Im Kalender „Aus dem Web / per URL abonnieren" wählen und die Adresse einfügen
+                (z. B. Outlook mit Microsoft-365-Geschäftskonto).
+              </p>
+            </details>
+
+            <button
+              disabled={rotate.isPending}
+              onClick={() => {
+                if (window.confirm('Neue Abo-Adresse erzeugen? Bestehende Abos brechen ab und müssen neu eingerichtet werden.'))
+                  rotate.mutate()
+              }}
+              className="mt-3 block text-sm text-(--color-overdue) hover:underline disabled:opacity-40">
+              Neue Adresse erzeugen (alte ungültig machen)
             </button>
-          </div>
-          <button
-            disabled={rotate.isPending}
-            onClick={() => {
-              if (window.confirm('Neue Abo-Adresse erzeugen? Bestehende Abos brechen ab und müssen neu eingerichtet werden.'))
-                rotate.mutate()
-            }}
-            className="mt-3 text-sm text-(--color-overdue) hover:underline disabled:opacity-40">
-            Neue Adresse erzeugen (alte ungültig machen)
-          </button>
-        </>
-      )}
+          </>
+        )
+      })()}
     </div>
   )
 }
