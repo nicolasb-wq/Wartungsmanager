@@ -37,7 +37,7 @@ export default function App() {
   // Auth-Gate: solange die Sitzung geprüft wird, ein schlichter Ladezustand;
   // ohne Sitzung die Anmeldeseite; erst mit Sitzung die geschützte Shell.
   if (status === 'loading')
-    return <div className="flex min-h-dvh items-center justify-center text-(--color-ink-muted)">Lädt …</div>
+    return <div role="status" className="flex min-h-dvh items-center justify-center text-(--color-ink-muted)">Lädt …</div>
   if (status === 'anonymous')
     return <Anmelden />
 

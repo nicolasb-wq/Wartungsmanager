@@ -46,7 +46,7 @@ function Aktivitaetsprotokoll() {
         Benutzer, abgeschlossene Protokolle, Verkaufschancen.
       </p>
 
-      {isPending && <p className="mt-3 text-sm text-(--color-ink-muted)">Lädt …</p>}
+      {isPending && <p role="status" className="mt-3 text-sm text-(--color-ink-muted)">Lädt …</p>}
       {isError && <p className="mt-3 text-sm text-(--color-overdue)">Protokoll konnte nicht geladen werden.</p>}
       {data?.items.length === 0 && (
         <p className="mt-3 text-sm text-(--color-ink-muted)">Noch keine Einträge.</p>
@@ -104,7 +104,7 @@ function VersandEinstellungen() {
     return (
       <div className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
         <h2 className="font-semibold">Versand</h2>
-        <p className="mt-2 text-sm text-(--color-ink-muted)">Lädt …</p>
+        <p role="status" className="mt-2 text-sm text-(--color-ink-muted)">Lädt …</p>
       </div>
     )
   }
@@ -160,7 +160,7 @@ function VersandEinstellungen() {
           {save.isPending ? 'Speichert …' : 'Speichern'}
         </button>
         {save.isSuccess && !save.isPending && (
-          <span className="text-sm text-(--color-ok)">Gespeichert ✓</span>
+          <span role="status" className="text-sm text-(--color-ok)">Gespeichert ✓</span>
         )}
         {save.isError && (
           <span role="alert" className="text-sm text-(--color-overdue)">
@@ -365,7 +365,7 @@ function KalenderAbo() {
         „Neue Adresse" erzeugen; die alte wird sofort ungültig.
       </p>
 
-      {isPending && <p className="mt-3 text-sm text-(--color-ink-muted)">Lädt …</p>}
+      {isPending && <p role="status" className="mt-3 text-sm text-(--color-ink-muted)">Lädt …</p>}
       {isError && <p className="mt-3 text-sm text-(--color-overdue)">Feed-URL konnte nicht geladen werden.</p>}
 
       {url && (

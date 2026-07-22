@@ -3,6 +3,17 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Screenreader-/Tastatur-Durchgang Kernflows** (2026-07-22, ADR-0034, ergänzt den
+  axe-Pass um das, was axe NICHT prüft):
+  - **Umschalt-Buttons ansagbar:** Ergebnis (✓ OK/! Mangel/n. a.) + Schweregrad tragen
+    jetzt `aria-pressed` + `role="group"`-Label — die Auswahl war zuvor nur farblich.
+    Laufzeit belegt: `aria-pressed` springt beim Klick false→true.
+  - **Live-Regions:** „Lädt …" (App-Boot, Protokoll, Kunden, Kundenakte, Einstellungen)
+    und „Gespeichert ✓" sind jetzt `role="status"`; Mangel-Textarea bekam ein
+    `aria-label`. (Protokoll-SyncBanner + Formularfehler nutzten bereits role=alert/status.)
+  - **Grenze:** code-/DOM-basiert, kein menschlicher Hörtest (NVDA/VoiceOver bleibt
+    wünschenswert). **Bewiesen:** 124 Vitest, tsc + Build grün, axe-Pass weiter grün
+    (11 Ansichten × hell+dunkel), Laufzeit-Check der aria-pressed-Toggles.
 - ✅ **Umterminieren offline-fähig** (2026-07-22, ADR-0033, hebt ADR-0026-Grenze auf):
   eine terminierte Aufgabe lässt sich im Funkloch umterminieren.
   - **Aufgaben-Liste offline-lesbar:** jetzt über `cachedTaskList` + `networkMode:

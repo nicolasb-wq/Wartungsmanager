@@ -48,7 +48,7 @@ export default function Protokoll() {
     networkMode: 'always',
   })
 
-  if (protokoll === undefined) return <p className="text-(--color-ink-muted)">Lädt …</p>
+  if (protokoll === undefined) return <p role="status" className="text-(--color-ink-muted)">Lädt …</p>
   if (protokoll === null) return <p className="text-(--color-overdue)">Protokoll nicht gefunden.</p>
   if (protokoll.status === 'completed') return <Abgeschlossen protokoll={protokoll} />
   if (pendingComplete) return <AbschlussWartet sync={sync} />
@@ -214,13 +214,18 @@ function PruefpunktKarte(props: {
               )}
             </div>
           )}
-          <div className="mt-2 flex gap-2">
+          {/* Ergebnis = Auswahl aus 3 Zuständen. aria-pressed macht die (visuell per
+              Farbe gezeigte) Auswahl auch für Screenreader hörbar. */}
+          <div className="mt-2 flex gap-2" role="group" aria-label={`Ergebnis für ${item.label}`}>
             <button disabled={props.busy || okGesperrt} onClick={() => props.onResult('ok')}
+              aria-pressed={item.result === 'ok'}
               title={okGesperrt ? 'Erst einen gültigen Messwert eintragen' : undefined}
               className={btn(item.result === 'ok', 'bg-(--color-ok)')}>✓ OK</button>
             <button disabled={props.busy} onClick={() => props.onResult('defect')}
+              aria-pressed={item.result === 'defect'}
               className={btn(item.result === 'defect', 'bg-(--color-overdue)')}>! Mangel</button>
             <button disabled={props.busy} onClick={() => props.onResult('na')}
+              aria-pressed={item.result === 'na'}
               className={btn(item.result === 'na', 'bg-(--color-ink-muted)')}>n. a.</button>
           </div>
           {item.defect && (
@@ -296,11 +301,12 @@ function MangelDialog(props: {
         onClick={(e) => e.stopPropagation()}>
         <h2 id="mangel-dialog-title" className="font-semibold">Mangel: {props.item.label}</h2>
         <textarea autoFocus value={description} onChange={(e) => setDescription(e.target.value)}
+          aria-label="Mangelbeschreibung"
           placeholder="Was wurde festgestellt? *" rows={3}
           className="mt-2 w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm" />
-        <div className="mt-2 flex gap-2">
+        <div className="mt-2 flex gap-2" role="group" aria-label="Schweregrad">
           {(['low', 'medium', 'high'] as const).map((s) => (
-            <button key={s} onClick={() => setSeverity(s)}
+            <button key={s} onClick={() => setSeverity(s)} aria-pressed={severity === s}
               className={`min-h-10 flex-1 rounded border text-sm ${severity === s
                 ? 'border-(--color-accent) font-semibold text-(--color-accent)'
                 : 'border-(--color-line) text-(--color-ink-muted)'}`}>

@@ -60,7 +60,7 @@ export default function KundenDetail() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['customers'] }); navigate('/kunden') },
   })
 
-  if (isPending) return <p className="text-(--color-ink-muted)">Lädt …</p>
+  if (isPending) return <p role="status" className="text-(--color-ink-muted)">Lädt …</p>
   if (!kunde) return (
     <section>
       <p className="text-(--color-overdue)">Kunde nicht gefunden.</p>

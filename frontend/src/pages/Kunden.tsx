@@ -137,7 +137,7 @@ export default function Kunden() {
           </thead>
           <tbody>
             {isPending && (
-              <tr><td className="p-3 text-(--color-ink-muted)" colSpan={4}>Lädt …</td></tr>
+              <tr><td role="status" className="p-3 text-(--color-ink-muted)" colSpan={4}>Lädt …</td></tr>
             )}
             {data?.items.length === 0 && (
               <tr><td className="p-3 text-(--color-ink-muted)" colSpan={4}>
