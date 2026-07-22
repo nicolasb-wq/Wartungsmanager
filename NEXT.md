@@ -3,6 +3,18 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Rate-Limit-Partitionsschlüssel gekettet** (2026-07-22, Härtung, ADR-0007 §7):
+  Der Auth-Limiter partitioniert nicht mehr nur pro IP, sondern GEKETTET (beide müssen
+  zustimmen): **großzügig pro Client-IP** (30/min — fängt Fluten/Credential-Stuffing aus
+  einer Quelle, sperrt aber CGNAT-/NAT-Nachbarn nicht gegenseitig aus) **UND eng pro Konto
+  (E-Mail, 8/min)** — macht Passwortraten gegen EIN Konto unpraktikabel, unabhängig von
+  der Quell-IP. Umsetzung: `GlobalLimiter` + `PartitionedRateLimiter.CreateChained` (eine
+  benannte Endpoint-Policy kann nur EINEN Schlüssel); eine Peek-Middleware liest die
+  E-Mail VOR dem Limiter aus dem gepufferten Body (nur login/register) und spult ihn fürs
+  Model-Binding zurück; fehlt sie, greift allein das IP-Limit (fail-open). **Bewiesen:**
+  **150 Integration** (+2 `RateLimitTests`: Konto-Limit sperrt EIN Konto nach 8; IP-Limit
+  fängt 31 verschiedene Konten aus einer Quelle), **197 Unit**, 5 SQL-Suiten grün — die
+  bestehenden Auth-Flows (Register/Login re-lesen den Body nach dem Peek) bleiben grün.
 - ✅ **Mangelfoto BINÄR statt Data-URL** (2026-07-22, ADR-0022, Nutzerwahl „Ansatz B",
   kehrt ADR-0012 um) — in 3 bewiesenen Schichten:
   - **L1 Backend:** `protocol_photo` (bytea, RLS wie protocol_pdf) + Upload/Serve-

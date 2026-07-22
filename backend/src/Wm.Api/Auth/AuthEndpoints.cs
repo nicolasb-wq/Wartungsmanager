@@ -17,7 +17,7 @@ public sealed record RefreshTokenBody(string? RefreshToken);
 /// <summary>
 /// B5 — Vertrag §1 + Entscheidung 2 (Refresh als HttpOnly-Secure-SameSite=Strict-
 /// Cookie, Access-Token im Body). Fehler als RFC-7807 problem+json, deutsche
-/// Detailtexte. Rate-Limit „auth" gegen Brute-Force (Program.cs).
+/// Detailtexte. Rate-Limit gegen Brute-Force: gekettet pro IP + pro Konto (Program.cs).
 ///
 /// Stufe-2.2 (Multi-Plattform, ADR-0018): ADDITIVER App-Transport. Native Clients
 /// (WebView unter https://localhost, kein Cookie-Rückweg zum API-Host) senden den
@@ -38,7 +38,10 @@ public static class AuthEndpoints
 
     public static void MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/auth").RequireRateLimiting("auth");
+        // Rate-Limit: über den GlobalLimiter (Program.cs) nach Pfad — gekettet pro IP
+        // (großzügig) UND pro Konto/E-Mail (eng). KEINE benannte Endpoint-Policy mehr,
+        // weil eine solche nur EINEN Partitionsschlüssel kennt und nicht ketten kann.
+        var group = app.MapGroup("/api/v1/auth");
 
         group.MapPost("/register", async (
             RegisterRequest req, AuthService auth, HttpContext http, IHostEnvironment env,

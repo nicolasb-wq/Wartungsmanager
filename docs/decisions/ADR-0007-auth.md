@@ -39,7 +39,17 @@ VOR jeder Authentifizierung, also ohne Tenant-Kontext.
    SameSite=Strict, Path=/api/auth, Secure außerhalb Development. Access-Token
    im Response-Body.
 7. **Einheitliche 401** für unbekannt/inaktiv/falsches Passwort — keine
-   User-Enumeration. Rate-Limit 10/min pro IP auf der /auth-Gruppe.
+   User-Enumeration. Rate-Limit auf der /auth-Gruppe, bewusst GEKETTET
+   (Härtung 2026-07-22, beide Limiter müssen zustimmen): **großzügig pro
+   Client-IP** (30/min — bremst Fluten/Credential-Stuffing aus einer Quelle,
+   sperrt aber CGNAT-/NAT-Nachbarn nicht gegenseitig aus) **UND eng pro Konto
+   (E-Mail, 8/min)** — macht Online-Passwortraten gegen EIN Konto unpraktikabel,
+   unabhängig von der Quell-IP (keine Umgehung durch IP-Wechsel). Umgesetzt als
+   `GlobalLimiter` + `PartitionedRateLimiter.CreateChained`, weil eine benannte
+   Endpoint-Policy nur EINEN Partitionsschlüssel kennt. Die E-Mail wird von einer
+   Peek-Middleware VOR dem Limiter aus dem gepufferten Body gelesen (nur
+   login/register); fehlt sie (refresh/logout, kaputter Body), greift allein das
+   IP-Limit. Setzt korrekte Client-IPs aus `UseForwardedHeaders` voraus.
 
 ## Konsequenzen
 - Registrierung legt Organization + Admin-User + ersten Refresh-Token in EINER

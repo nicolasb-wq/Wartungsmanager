@@ -28,8 +28,8 @@ using Wm.Infrastructure.Auth;
 var builder = WebApplication.CreateBuilder(args);
 
 // --- Reverse-Proxy (Caddy): X-Forwarded-* auswerten. OHNE das wäre HINTER dem
-// Proxy (a) die Rate-Limit-Partition für ALLE Clients die eine Proxy-IP (ein
-// gemeinsamer 10/min-Eimer statt pro Angreifer) und (b) die ICS-Feed-URL würde
+// Proxy (a) die Per-IP-Rate-Limit-Partition für ALLE Clients die eine Proxy-IP (ein
+// gemeinsamer Eimer statt pro Quelle) und (b) die ICS-Feed-URL würde
 // mit dem internen "http://api:8080" statt "https://<domain>" gebaut. Die API
 // hat im Compose KEINEN Host-Port (nur Caddy erreicht sie), daher ist genau
 // diesem einen Proxy zu vertrauen — sonst würden nur localhost-Proxys zählen. ---
@@ -136,17 +136,47 @@ if (jobsEnabled)
 }
 
 // --- Rate-Limit gegen Brute-Force auf /auth (Vertrag §1: Pflicht) ---
+// Partitionsschlüssel bewusst GEKETTET (beide Limiter müssen zustimmen), nicht nur
+// pro IP:
+//   1) Pro Client-IP, GROSSZÜGIG — bremst Fluten/Credential-Stuffing aus EINER
+//      Quelle (viele Konten, wenige Versuche je Konto), sperrt aber mehrere legitime
+//      Nutzer hinter geteilter IP (CGNAT/Firmen-NAT) nicht sofort gegenseitig aus.
+//   2) Pro Konto (E-Mail), ENG — macht Online-Passwortraten gegen EIN Konto
+//      unpraktikabel, UNABHÄNGIG von der Quell-IP (ein Angreifer kann die Kontosperre
+//      nicht durch IP-Wechsel umgehen). Die E-Mail liefert die Peek-Middleware unten
+//      (nur login/register tragen eine); fehlt sie, greift allein (1).
+// Umgesetzt als GlobalLimiter, weil eine EINZELNE benannte Policy nur EINEN
+// Partitionsschlüssel kennt — Ketten geht nur über PartitionedRateLimiter.CreateChained.
+// Für Nicht-Auth-Pfade liefern beide NoLimiter (freier Durchlass, vernachlässigbar).
+const string AuthEmailKey = "auth-email";   // HttpContext.Items-Schlüssel: von der Peek-Middleware gesetzt
+static bool IsAuthPath(HttpContext c) =>
+    (c.Request.Path.Value ?? "").StartsWith("/api/v1/auth", StringComparison.Ordinal);
+static string ClientIp(HttpContext c) =>
+    c.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
 builder.Services.AddRateLimiter(limiter =>
 {
     limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    limiter.AddPolicy("auth", http => RateLimitPartition.GetFixedWindowLimiter(
-        partitionKey: http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = 10,
-            Window = TimeSpan.FromMinutes(1),
-            QueueLimit = 0,
-        }));
+    limiter.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+        // (1) großzügig pro Quell-IP
+        PartitionedRateLimiter.Create<HttpContext, string>(c =>
+            IsAuthPath(c)
+                ? RateLimitPartition.GetFixedWindowLimiter("ip:" + ClientIp(c),
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
+                    })
+                : RateLimitPartition.GetNoLimiter("open")),
+        // (2) eng pro Konto — nur wenn die Peek-Middleware eine E-Mail hinterlegt hat
+        PartitionedRateLimiter.Create<HttpContext, string>(c =>
+            IsAuthPath(c) && c.Items.TryGetValue(AuthEmailKey, out var e)
+                            && e is string email && email.Length > 0
+                ? RateLimitPartition.GetFixedWindowLimiter("email:" + email,
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 8, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
+                    })
+                : RateLimitPartition.GetNoLimiter("open")));
 });
 
 // Stufe-2 (CORS für die native App): Der Capacitor-WebView lädt Assets von
@@ -200,6 +230,38 @@ app.Use(async (ctx, next) =>
 
 app.UseRouting();   // explizit NACH dem Alias/Gate — Routing matcht den umgeschriebenen Pfad
 app.UseCors("app");   // NACH Routing, VOR Auth — Preflight/ACAO für die App-Herkünfte
+
+// Peek der Login-/Register-E-Mail VOR dem Rate-Limiter (der Limiter selbst kann den
+// Body nicht async lesen). Body wird gepuffert (EnableBuffering) und danach
+// zurückgespult, damit das Model-Binding im Endpoint ihn unverändert erneut liest.
+// Nur POST auf genau diese beiden Pfade; ein kaputter/leerer Body ⇒ keine E-Mail ⇒
+// es greift allein das Per-IP-Limit (fail-open, kein 500).
+app.Use(async (ctx, next) =>
+{
+    var path = ctx.Request.Path.Value ?? "";
+    if (HttpMethods.IsPost(ctx.Request.Method)
+        && (path.Equals("/api/v1/auth/login", StringComparison.Ordinal)
+            || path.Equals("/api/v1/auth/register", StringComparison.Ordinal)))
+    {
+        ctx.Request.EnableBuffering();
+        try
+        {
+            using var doc = await System.Text.Json.JsonDocument.ParseAsync(
+                ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("email", out var em)
+                && em.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                var email = em.GetString()?.Trim().ToLowerInvariant();
+                if (!string.IsNullOrEmpty(email)) ctx.Items[AuthEmailKey] = email;
+            }
+        }
+        catch (System.Text.Json.JsonException) { /* kein/kaputtes JSON ⇒ nur IP-Limit */ }
+        ctx.Request.Body.Position = 0;   // zurückspulen fürs Endpoint-Model-Binding
+    }
+    await next();
+});
+
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<TenantClaimMiddleware>();   // org-Claim → RLS-Kontext, NACH der Token-Validierung
