@@ -289,12 +289,11 @@ export interface ProtocolItem {
 }
 
 /** Mangel-Sicht (lesend). `hasPhoto` = ADR-0022: ein Binärfoto liegt vor und wird
- *  über `getPhoto` geladen; `photoDataUrl` ist der Alt-Weg (nur noch für Bestandsfotos). */
+ *  über `getPhoto` geladen (das Bild selbst ist nicht Teil der Sicht). */
 export interface DefectView {
   description: string
   severity: DefectSeverity
   repairRecommended: boolean
-  photoDataUrl: string | null
   hasPhoto: boolean
 }
 

@@ -58,8 +58,7 @@ public sealed class ProtocolPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
                 .Where(i => i.ProtocolId == protocolId).OrderBy(i => i.Position).ToListAsync(ct);
             var defects = await ctx.Defects.AsNoTracking()
                 .Where(d => d.ProtocolId == protocolId).ToListAsync(ct);
-            // ADR-0022: Binärfotos der Mängel laden (photo_id → bytes). Bevorzugt vor
-            // dem Alt-Weg (PhotoDataUrl); ein Defect hat höchstens eines von beiden.
+            // ADR-0022: Binärfotos der Mängel laden (photo_id → bytes) für den Renderer.
             var photoIds = defects.Where(d => d.PhotoId is not null).Select(d => d.PhotoId!.Value).ToList();
             var photos = photoIds.Count == 0
                 ? new Dictionary<Guid, ProtocolPhoto>()
@@ -103,14 +102,12 @@ public sealed class ProtocolPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
         return parts.Length == 0 ? null : string.Join(", ", parts);
     }
 
-    /// <summary>ADR-0022: Bild eines Mangels für den Renderer — BINÄR bevorzugt
-    /// (photo_id → bytes), sonst der Alt-Weg (Data-URL). Kein Bild ⇒ null.</summary>
+    /// <summary>ADR-0022: Bild eines Mangels für den Renderer — binär (photo_id →
+    /// bytes). Kein Foto ⇒ null.</summary>
     private static ProtocolHtmlDocument.ImageRef? PhotoOf(Defect d, IReadOnlyDictionary<Guid, ProtocolPhoto> photos)
-    {
-        if (d.PhotoId is { } pid && photos.TryGetValue(pid, out var p))
-            return new ProtocolHtmlDocument.ImageRef(p.ContentType, p.Bytes);
-        return ParseDataUri(d.PhotoDataUrl);
-    }
+        => d.PhotoId is { } pid && photos.TryGetValue(pid, out var p)
+            ? new ProtocolHtmlDocument.ImageRef(p.ContentType, p.Bytes)
+            : null;
 
     /// <summary>Zerlegt eine Data-URL („data:image/png;base64,…") in den ImageRef,
     /// den der Renderer erwartet. Fremdformate/Unparsbares ⇒ null (PDF ohne Bild

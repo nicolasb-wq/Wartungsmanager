@@ -290,39 +290,35 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
-    public async Task Mangelfoto_wird_persistiert_im_DTO_zurueckgegeben_und_materialisiert()
+    public async Task Mangelfoto_binaer_wird_materialisiert_und_meldet_hasPhoto_in_Verkaufschancen()
     {
+        // ADR-0022: Foto BINÄR (Upload). Nach Abschluss trägt der materialisierte
+        // defect-Datensatz die photo_id, und die Verkaufschancen-Liste meldet
+        // hasPhoto=true — OHNE das Bild selbst in die Liste zu ziehen.
         var (client, taskId) = await SeedGasthermeTask();
         var pid = Guid.NewGuid();
         var start = await (await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol",
             new { clientProtocolId = pid })).Content.ReadFromJsonAsync<JsonElement>();
         var itemId = start.GetProperty("items")[0].GetProperty("id").GetGuid();
-        const string photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
 
         await client.PatchAsync($"/api/protocols/{pid}/items/{itemId}", JsonContent.Create(new
         {
             result = "defect",
-            defect = new { description = "Dichtung porös", severity = "medium",
-                repairRecommended = true, photoDataUrl = photo },
+            defect = new { description = "Dichtung porös", severity = "medium", repairRecommended = true },
         }));
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PostAsync($"/api/protocols/{pid}/items/{itemId}/photo",
+                PhotoForm(new byte[] { 5, 6, 7, 8 }))).StatusCode);
 
-        // (K1-Fix) Das Foto reist im DefectDto zurück — vorher war es hart null.
-        var reload = await client.GetFromJsonAsync<JsonElement>($"/api/protocols/{pid}");
-        var defect = reload.GetProperty("items")[0].GetProperty("defect");
-        Assert.Equal(photo, defect.GetProperty("photoDataUrl").GetString());
-
-        // Nach Abschluss ist das Foto am materialisierten defect-Datensatz (den das PDF liest).
+        // Nach Abschluss trägt der materialisierte defect die photo_id (den das PDF liest).
         await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
             new { signerName = "Herr Petersen", customerAbsent = false, completedOn = Today });
-        Assert.Equal(photo, await Fx.RawScalar(
-            "SELECT photo_data_url FROM defect WHERE protocol_id = @p", ("p", pid)));
+        Assert.NotNull(await Fx.RawScalar(
+            "SELECT photo_id FROM defect WHERE protocol_id = @p", ("p", pid)));
 
-        // Verkaufschancen-Liste meldet hasPhoto=true (ADR-0012), OHNE die Data-URL
-        // in die Liste zu ziehen (Foto selbst nur im Protokoll/PDF).
         var chancen = await client.GetFromJsonAsync<JsonElement>("/api/defects");
         var chance = chancen.EnumerateArray().Single(d => d.GetProperty("protocolId").GetGuid() == pid);
         Assert.True(chance.GetProperty("hasPhoto").GetBoolean());
-        Assert.False(chance.TryGetProperty("photoDataUrl", out _));   // kein Voll-Foto in der Liste
     }
 
     [Fact]

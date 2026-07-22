@@ -64,12 +64,10 @@ export function applyPatch(p: Protocol, itemId: string, patch: ItemPatch): Proto
       if (it.id !== itemId) return it
       const { defect, ...rest } = patch
       const next: ProtocolItem = { ...it, ...rest }
-      // Mangel-Entwurf trägt kein Foto (das reist separat) — hasPhoto/Alt-Data-URL
-      // vom bisherigen Stand übernehmen, sonst würde die Foto-Sicht lokal verschwinden.
+      // Mangel-Entwurf trägt kein Foto (das reist separat) — hasPhoto vom bisherigen
+      // Stand übernehmen, sonst würde die Foto-Sicht lokal verschwinden.
       if ('defect' in patch)
-        next.defect = defect
-          ? { ...defect, photoDataUrl: it.defect?.photoDataUrl ?? null, hasPhoto: it.defect?.hasPhoto ?? false }
-          : null
+        next.defect = defect ? { ...defect, hasPhoto: it.defect?.hasPhoto ?? false } : null
       return next
     }),
   }
@@ -309,7 +307,7 @@ export function createOfflineProtocols(base: ProtocolsApi, store: KvStore = crea
       return item ?? ({
         id: itemId, position: 0, label: '', itemType: 'check', unit: null,
         result: patch.result ?? null, measuredValue: patch.measuredValue ?? null, note: patch.note ?? null,
-        defect: patch.defect ? { ...patch.defect, photoDataUrl: null, hasPhoto: false } : null,
+        defect: patch.defect ? { ...patch.defect, hasPhoto: false } : null,
       } satisfies ProtocolItem)
     },
 

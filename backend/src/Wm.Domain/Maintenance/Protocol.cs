@@ -48,8 +48,7 @@ public class ProtocolItem : ITenantEntity
     public string? DefectDescription { get; set; }
     public DefectSeverity? DefectSeverity { get; set; }
     public bool DefectRepairRecommended { get; set; }
-    public string? DefectPhotoDataUrl { get; set; }   // Foto-Data-URL (021, Alt-Weg), Entwurf
-    public Guid? DefectPhotoId { get; set; }           // Foto BINÄR (022, ADR-0022), Entwurf
+    public Guid? DefectPhotoId { get; set; }           // Mangelfoto BINÄR (022, ADR-0022), Entwurf
 
     /// <summary>Brücke zur Hash-Kanonisierung (AP 7.3) — eine Wahrheit, kein Mapping-Drift.</summary>
     public ProtocolHash.ProtocolItemContent ToContent() => new(
@@ -93,8 +92,7 @@ public class Defect : ITenantEntity
     public required string Description { get; set; }
     public DefectSeverity Severity { get; set; } = DefectSeverity.Medium;
     public bool RepairRecommended { get; set; }
-    public string? PhotoDataUrl { get; set; }   // aus dem Entwurf materialisiert (021, Alt-Weg)
-    public Guid? PhotoId { get; set; }           // Foto BINÄR, materialisiert (022, ADR-0022)
+    public Guid? PhotoId { get; set; }           // Mangelfoto BINÄR, materialisiert (022, ADR-0022)
     public DefectStatus Status { get; set; } = DefectStatus.Open;
     public DateTimeOffset CreatedAt { get; set; }
 }

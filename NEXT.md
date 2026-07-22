@@ -14,8 +14,10 @@
   - **L3 Offline:** IndexedDB-Store `photos` + Outbox-Art `photo`; Upload beim Sync,
     Positions-Reconciliation schlüsselt auch Fotos auf echte Server-Item-Ids um.
     Bewiesen: **100 Vitest** (+2), Browser-E2E `offline-photo-e2e.mjs` (Funkloch-Foto
-    durabel → Reconnect → Server hat es). ADDITIV: der data_url-Alt-Weg bleibt
-    funktionsfähig; Cleanup der data_url-Spalten offen (klein).
+    durabel → Reconnect → Server hat es).
+  - **Cleanup erledigt (Migration 023):** data_url-Foto-Spalten (021) + alle
+    `PhotoDataUrl`-Felder entfernt — Mangelfoto ist jetzt ausschließlich binär
+    (Unterschrift bleibt data-URL). Alt-Integrationstest auf binär umgestellt.
 - ✅ **Offline-Härtung: Kunden/Objekte offline einsehbar** (2026-07-22): generischer,
   je-Schlüssel memoisierter `cachedRead(key, fetcher)` (Read-Through über den
   `reads`-Store). KundenDetail (Kunde, Objekte, Räume, Anlagen, Kategorien) + die

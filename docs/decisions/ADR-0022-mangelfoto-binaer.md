@@ -56,7 +56,12 @@ Spalten, wenn kein Client sie mehr schreibt.
   100 Vitest (+2: Offline-Queue + Reconnect-Upload; Offline-Start lädt das Foto auf
   `srv-20`), Browser-E2E `offline-photo-e2e.mjs` (Funkloch-Foto durabel → Reconnect
   → Server hat es).
-- **Cleanup (offen, klein):** die data_url-Spalten (021) + `PhotoDataUrl`-DTO-Felder
-  entfernen, sobald keine Alt-Fotos mehr zu berücksichtigen sind.
+- **Cleanup — erledigt (Migration 023):** die data_url-Foto-Spalten (021,
+  `protocol_item.defect_photo_data_url` + `defect.photo_data_url`) und alle
+  `PhotoDataUrl`-Felder (Entity/DTO/Patch/Complete/PDF/DefectQuery/Frontend) sind
+  entfernt; der Mangelfoto-Weg ist jetzt AUSSCHLIESSLICH binär. Die **Unterschrift**
+  bleibt data-URL (unberührt). Vor dem Piloten, keine Alt-Foto-Daten betroffen.
+  Bewiesen: 197 Unit, 148 Integration (Alt-Test auf binär umgestellt), SQL-Suiten,
+  100 Vitest, Build.
 - **DSGVO:** unverändert zu ADR-0012/0009 — personenbezogene Bildinhalte über
   denselben Mandanten-/RLS-/Backup-Schutz; Verschlüsselung-at-rest bei Bedarf später.

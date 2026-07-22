@@ -250,7 +250,7 @@ function MangelDialog(props: {
   // ADR-0022: neu erfasstes Foto als Blob; Vorschau als Object-URL. Alt-Data-URLs
   // (Bestandsfotos) werden weiter direkt angezeigt.
   const [photoBlob, setPhotoBlob] = useState<Blob | null>(null)
-  const [photoUrl, setPhotoUrl] = useState<string | null>(props.item.defect?.photoDataUrl ?? null)
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null)
   const [photoBusy, setPhotoBusy] = useState(false)
 
   // Bestehendes Binärfoto (hasPhoto) einmalig laden und als Object-URL zeigen.

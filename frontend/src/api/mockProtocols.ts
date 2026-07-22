@@ -108,10 +108,9 @@ export function createMockProtocols(
       Object.assign(item, rest)   // result/measuredValue/note idempotent setzen
       if ('defect' in patch) {
         if (defect) {
-          // Foto reist separat (Upload) — die Sicht trägt hasPhoto/Alt-Data-URL bei.
+          // Foto reist separat (Upload) — die Sicht trägt nur hasPhoto bei.
           item.defect = {
             ...defect,
-            photoDataUrl: item.defect?.photoDataUrl ?? null,
             hasPhoto: photos.has(photoKey(protocolId, itemId)) || (item.defect?.hasPhoto ?? false),
           }
         } else {
@@ -155,7 +154,7 @@ export function createMockProtocols(
             customerName: info?.customerName ?? 'Kunde',
             description: item.defect.description, severity: item.defect.severity,
             repairRecommended: item.defect.repairRecommended, status: 'open',
-            hasPhoto: item.defect.hasPhoto || item.defect.photoDataUrl != null,
+            hasPhoto: item.defect.hasPhoto,
           })
         }
       }

@@ -80,7 +80,7 @@ public sealed class ProtocolEfAdapter(WmDbContext ctx) : IProtocolPort
             var drafts = await ctx.ProtocolItems.AsNoTracking()
                 .Where(i => i.ProtocolId == protocolId && i.DefectDescription != null)
                 .Select(i => new { i.Id, i.DefectDescription, i.DefectSeverity,
-                    i.DefectRepairRecommended, i.DefectPhotoDataUrl, i.DefectPhotoId })
+                    i.DefectRepairRecommended, i.DefectPhotoId })
                 .ToListAsync(ct);
             foreach (var d in drafts)
                 ctx.Defects.Add(new Defect
@@ -88,7 +88,7 @@ public sealed class ProtocolEfAdapter(WmDbContext ctx) : IProtocolPort
                     Id = Guid.NewGuid(), ProtocolId = protocolId, ProtocolItemId = d.Id,
                     Description = d.DefectDescription!, Severity = d.DefectSeverity ?? DefectSeverity.Medium,
                     RepairRecommended = d.DefectRepairRecommended,
-                    PhotoDataUrl = d.DefectPhotoDataUrl, PhotoId = d.DefectPhotoId,   // ADR-0022: Foto-Ref materialisieren
+                    PhotoId = d.DefectPhotoId,   // ADR-0022: Binärfoto-Ref materialisieren
                     Status = DefectStatus.Open,
                 });
             if (drafts.Count > 0)
