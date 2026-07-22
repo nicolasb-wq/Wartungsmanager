@@ -4,7 +4,7 @@
 // Benutzerverwaltung) kommen hier dazu.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { auditApi, feedApi, jobsApi, orgSettingsApi, usersApi } from '../api'
+import { auditApi, customersApi, feedApi, jobsApi, orgSettingsApi, usersApi } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
 import type { OrgSettings, ReminderRun, UserRole } from '../api/types'
@@ -25,8 +25,66 @@ export default function Einstellungen() {
       <KalenderAbo />
       {isAdmin && <VersandEinstellungen />}
       {isAdmin && <Benutzerverwaltung />}
+      {isAdmin && <Datenaufbewahrung />}
       {isAdmin && <Aktivitaetsprotokoll />}
     </section>
+  )
+}
+
+// ADR-0035: Datenaufbewahrung — Bericht über soft-gelöschte Kunden jenseits der
+// Aufbewahrungsfrist; die Anonymisierung stößt der Admin je Kandidat bewusst an
+// (unwiderruflich). Kein automatischer Massen-Löschlauf.
+function Datenaufbewahrung() {
+  const qc = useQueryClient()
+  const { data, isPending } = useQuery({ queryKey: ['retention'], queryFn: customersApi.retentionCandidates })
+  const anonymize = useMutation({
+    mutationFn: (id: string) => customersApi.anonymize(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['retention'] }),
+  })
+
+  return (
+    <div className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
+      <h2 className="font-semibold">Datenaufbewahrung</h2>
+      <p className="mt-1 text-sm text-(--color-ink-muted)">
+        Gelöschte Kunden, deren Löschung länger als{' '}
+        <strong>{data?.retentionYears ?? 10} Jahre</strong> zurückliegt, sollten anonymisiert
+        werden (Datenminimierung). Die Anonymisierung ist <strong>unwiderruflich</strong> — bitte
+        je Kunde bewusst bestätigen.
+      </p>
+
+      {isPending && <p role="status" className="mt-3 text-sm text-(--color-ink-muted)">Lädt …</p>}
+      {data && data.customers.length === 0 && (
+        <p className="mt-3 text-sm text-(--color-ink-muted)">Keine Kunden zur Anonymisierung fällig.</p>
+      )}
+      {anonymize.isError && (
+        <p role="alert" className="mt-2 text-sm text-(--color-overdue)">Anonymisierung fehlgeschlagen.</p>
+      )}
+
+      <ul className="mt-3 divide-y divide-(--color-line)">
+        {data?.customers.map((c) => (
+          <li key={c.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+            <span>
+              <span className="font-medium">{c.displayName}</span>
+              {c.deletedAt && (
+                <span className="block text-xs text-(--color-ink-muted)">
+                  gelöscht am {new Date(c.deletedAt).toLocaleDateString('de-DE')}
+                </span>
+              )}
+            </span>
+            <button
+              disabled={anonymize.isPending}
+              onClick={() => {
+                if (confirm(`„${c.displayName}" jetzt DSGVO-anonymisieren?\n\n`
+                  + 'Alle personenbezogenen Daten werden unwiderruflich entfernt.'))
+                  anonymize.mutate(c.id)
+              }}
+              className="rounded border border-(--color-overdue) px-2 py-1 text-xs font-medium text-(--color-overdue) hover:bg-(--color-overdue) hover:text-white disabled:opacity-40">
+              Anonymisieren
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

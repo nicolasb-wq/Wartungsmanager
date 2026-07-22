@@ -1,7 +1,7 @@
 // In-Memory-Implementierung der CustomersApi — exakt dieselbe Schnittstelle wie
 // später das echte Backend, damit der Austausch (api/index.ts) ein Einzeiler ist.
 // Suche/Pagination/Soft-Delete hier implementiert = per Vitest testbar.
-import type { Customer, CustomerInput, CustomersApi, ImportResult, Paged } from './types'
+import type { Customer, CustomerInput, CustomersApi, ImportResult, Paged, RetentionInfo } from './types'
 
 export function createMockStore(seed: Customer[] = defaultSeed()): CustomersApi & {
   _all(): Customer[]
@@ -72,6 +72,14 @@ export function createMockStore(seed: Customer[] = defaultSeed()): CustomersApi 
         notifications: [],
       }
       return new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' })
+    },
+    async retentionCandidates(): Promise<RetentionInfo> {
+      // Demo: soft-gelöschte, noch nicht anonymisierte Kunden. Der Fristen-Vergleich
+      // (deleted_at älter als N Jahre) sitzt im Backend; der Mock kennt keine Zeitstempel.
+      const customers = data
+        .filter((c) => deleted.has(c.id) && c.displayName !== 'Gelöschter Kunde')
+        .map((c) => ({ id: c.id, displayName: c.displayName, deletedAt: null }))
+      return { retentionYears: 10, cutoff: new Date().toISOString(), customers }
     },
 
     async exportCsv() {

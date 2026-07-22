@@ -90,5 +90,25 @@ public static class CustomerEndpoints
             http.Response.Headers.ContentDisposition = $"attachment; filename=\"kunde-{id}-auskunft.json\"";
             return Results.Json(export);
         }).RequireAuthorization("admin");
+
+        // Datenaufbewahrung (ADR-0035): listet soft-gelöschte Kunden, deren Löschung
+        // länger als die Aufbewahrungsfrist zurückliegt (Default 10 Jahre, konfigurierbar
+        // via Retention:CustomerYears) und die noch PII tragen. Read-only Bericht;
+        // der Admin stößt die Anonymisierung je Kandidat über /{id}/anonymize an
+        // (Modus „Bericht + Bestätigung" — die Anonymisierung ist unwiderruflich).
+        group.MapGet("/retention-candidates", async (
+            CustomerRepository repo, IConfiguration cfg, CancellationToken ct) =>
+        {
+            var years = cfg.GetValue<int?>("Retention:CustomerYears") ?? 10;
+            var cutoff = DateTimeOffset.UtcNow.AddYears(-years);
+            var due = await repo.RetentionCandidatesAsync(cutoff, ct);
+            return Results.Ok(new RetentionInfoDto(years, cutoff,
+                due.Select(c => new RetentionCustomerDto(c.Id, c.DisplayName, c.DeletedAt)).ToList()));
+        }).RequireAuthorization("admin");
     }
 }
+
+/// <summary>Datenaufbewahrungs-Bericht (ADR-0035): Frist + Stichtag + fällige Kandidaten.</summary>
+public sealed record RetentionInfoDto(
+    int RetentionYears, DateTimeOffset Cutoff, IReadOnlyList<RetentionCustomerDto> Customers);
+public sealed record RetentionCustomerDto(Guid Id, string DisplayName, DateTimeOffset? DeletedAt);

@@ -3,6 +3,18 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Datenaufbewahrung / Retention** (2026-07-22, ADR-0035, Nutzerwahl „soft-gelöscht
+  nach 10 J., Bericht + Admin-Bestätigung"): Art. 5(1)(e) Speicherbegrenzung.
+  `GET /customers/retention-candidates` (admin, RLS) listet soft-gelöschte Kunden mit
+  `deleted_at` älter als die Frist (Default 10 J., `Retention:CustomerYears`), die noch
+  PII tragen (Sentinel `display_name ≠ 'Gelöschter Kunde'`); der Admin stößt die
+  Anonymisierung je Kandidat über den bestehenden `POST /{id}/anonymize` an (kein
+  stiller Massen-Löschlauf). Einstellungen-Sektion „Datenaufbewahrung" mit Liste +
+  Anonymisieren-Button je Zeile.
+  - **Grenzen (bewusst):** manuell angestoßen (kein Automatik-Job); „Ich bin kein
+    Anwalt" zur Frist/Erfüllung. **Bewiesen:** **166 Integration** (+3 `RetentionTests`:
+    nur lange-gelöscht-nicht-anonymisiert fällig, org-gescopet, admin-only 403), **125
+    Vitest** (+1), 197 Unit, tsc + Build grün.
 - ✅ **Screenreader-/Tastatur-Durchgang Kernflows** (2026-07-22, ADR-0034, ergänzt den
   axe-Pass um das, was axe NICHT prüft):
   - **Umschalt-Buttons ansagbar:** Ergebnis (✓ OK/! Mangel/n. a.) + Schweregrad tragen

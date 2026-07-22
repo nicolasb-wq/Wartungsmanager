@@ -170,6 +170,16 @@ public sealed class CustomerRepository(WmDbContext ctx)
             return new CustomerExport(DateTimeOffset.UtcNow, customer, exportProps, history, exportNotes);
         }, ct);
 
+    /// <summary>Datenaufbewahrung (ADR-0035): soft-gelöschte Kunden, deren Löschung
+    /// länger als die Aufbewahrungsfrist zurückliegt und die noch NICHT anonymisiert
+    /// sind (Sentinel: display_name ≠ 'Gelöschter Kunde'). Org-gescopet (RLS). Der
+    /// Admin bestätigt die Anonymisierung je Kandidat bewusst — kein stiller Lauf.</summary>
+    public Task<IReadOnlyList<Customer>> RetentionCandidatesAsync(
+        DateTimeOffset cutoff, CancellationToken ct = default)
+        => ctx.InTxAsync<IReadOnlyList<Customer>>(async () => await ctx.Customers.AsNoTracking()
+            .Where(c => c.DeletedAt != null && c.DeletedAt < cutoff && c.DisplayName != "Gelöschter Kunde")
+            .OrderBy(c => c.DeletedAt).ToListAsync(ct), ct);
+
     /// <summary>AP 3.1: Consent AN ⇒ Zeitstempel sicherstellen; Consent AUS ⇒ löschen.</summary>
     private static void ApplyConsentTimestamp(Customer c, bool previousConsent, DateTimeOffset? previousAt)
     {

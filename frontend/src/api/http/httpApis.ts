@@ -9,7 +9,7 @@ import type {
   BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, Customer, CustomerInput, CustomersApi,
   DefectRow, DefectStatus, FeedApi, ImportResult, MaintenancePlan, MaintenancePlanInput,
   JobsApi, MaintenanceTask, Me, MeApi, OrgSettings, OrgSettingsApi, Paged, Property, PropertyInput,
-  Protocol, ProtocolItem, ProtocolsApi, ReminderRun, Room, TasksApi, Technician,
+  Protocol, ProtocolItem, ProtocolsApi, ReminderRun, RetentionInfo, Room, TasksApi, Technician,
   UserInput, UserRole, UsersApi, UserRow,
 } from '../types'
 
@@ -188,6 +188,7 @@ export function createHttpCustomers(): CustomersApi {
     remove: (id) => apiFetch<void>(`/customers/${id}`, { method: 'DELETE' }),
     anonymize: (id) => apiFetch<void>(`/customers/${id}/anonymize`, { method: 'POST' }),
     exportData: (id) => apiFetchBlob(`/customers/${id}/export`),
+    retentionCandidates: () => apiFetch<RetentionInfo>('/customers/retention-candidates'),
     exportCsv: () => apiFetchBlob('/customers/export.csv'),
     importCsv: (file: File) => {
       const form = new FormData()

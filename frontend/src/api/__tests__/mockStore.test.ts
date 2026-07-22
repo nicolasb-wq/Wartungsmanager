@@ -74,6 +74,21 @@ describe('MockStore (Schnittstellen-Vertrag der späteren API)', () => {
     await expect(api.exportData(crypto.randomUUID())).rejects.toThrow()
   })
 
+  it('Retention: nur soft-gelöschte, nicht anonymisierte Kunden sind Kandidaten', async () => {
+    const geloescht = mk('Alt Gelöscht')
+    const aktiv = mk('Aktiv')
+    const api = createMockStore([geloescht, aktiv])
+    // vor der Löschung: keine Kandidaten
+    expect((await api.retentionCandidates()).customers).toHaveLength(0)
+    await api.remove(geloescht.id)
+    const info = await api.retentionCandidates()
+    expect(info.retentionYears).toBe(10)
+    expect(info.customers.map((c) => c.id)).toEqual([geloescht.id])
+    // nach dem Anonymisieren fällt der Kunde aus der Liste (Sentinel-Name)
+    await api.anonymize(geloescht.id)
+    expect((await api.retentionCandidates()).customers).toHaveLength(0)
+  })
+
   it('Update auf gelöschten Kunden schlägt fehl', async () => {
     const kunde = mk('Geist')
     const api = createMockStore([kunde])

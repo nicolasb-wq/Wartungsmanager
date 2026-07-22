@@ -29,6 +29,13 @@ export interface Customer {
   notes: string | null
 }
 
+/** Datenaufbewahrungs-Bericht (ADR-0035): Frist + Stichtag + fällige Kandidaten. */
+export interface RetentionInfo {
+  retentionYears: number
+  cutoff: string
+  customers: { id: string; displayName: string; deletedAt: string | null }[]
+}
+
 export type CustomerInput = Omit<Customer, 'id'>
 
 export interface Paged<T> {
@@ -57,6 +64,9 @@ export interface CustomersApi {
   /** DSGVO-Auskunft (Art. 15, ADR-0029): lädt den vollständigen personenbezogenen
    *  Datenbestand des Kunden als JSON-Blob (Download). Admin-only, auditiert. */
   exportData(id: string): Promise<Blob>
+  /** Datenaufbewahrung (ADR-0035): soft-gelöschte Kunden, deren Löschung länger als
+   *  die Frist zurückliegt (Bericht — Admin bestätigt die Anonymisierung). Admin-only. */
+  retentionCandidates(): Promise<RetentionInfo>
   /** §9 CSV-Export (Streaming, UTF-8-BOM, deutsches Excel) — Bearer nötig ⇒ Blob. */
   exportCsv(): Promise<Blob>
   /** §9 CSV-Import (multipart); Backend zählt importiert/übersprungen/Fehler. */
