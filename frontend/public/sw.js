@@ -12,14 +12,21 @@
  * einer eigenen, mandanten-/auth-bewussten IndexedDB-Schicht — ein naives
  * SW-Cachen authentifizierter, mandantengebundener Antworten wäre ein Leak-Risiko.
  */
-const VERSION = 'v1';
+// VERSION wird beim Build von scripts/inject-sw-precache.mjs durch einen Hash der
+// Precache-Liste ersetzt ⇒ jeder Deploy bekommt frische Caches (activate räumt alte).
+// Dev (unbebaut) behält den Platzhalter — der SW wird ohnehin nur in PROD registriert.
+const VERSION = '__WM_BUILD__';
 const SHELL_CACHE = `wm-shell-${VERSION}`;
 const ASSET_CACHE = `wm-assets-${VERSION}`;
 
-// Kern der App-Shell — reicht, um die SPA offline zu starten. index.html referenziert
-// die gehashten Assets, die dann beim ersten Online-Besuch in den Asset-Cache wandern.
+// PRECACHE: die content-gehashten Entry-Assets (index-XXXX.js/.css). inject-sw-
+// precache.mjs füllt die Liste beim Build aus dist/index.html — SO lädt die App-Shell
+// nach einem OFFLINE-Reload zuverlässig (nicht nur zufällig aus dem Runtime-Cache).
+const PRECACHE = [/* __WM_PRECACHE__ */];
+
+// Kern der App-Shell — reicht, um die SPA offline zu starten.
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg',
-  '/icon-192.png', '/icon-512.png'];
+  '/icon-192.png', '/icon-512.png', ...PRECACHE];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

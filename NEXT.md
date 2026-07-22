@@ -3,6 +3,23 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Web-Offline-Reload** (2026-07-22, ADR-0024, Nutzerwahl „Access-Token
+  persistieren"; kehrt die RAM-only-Härtung aus ADR-0018 fürs Web um) — zwei Teile:
+  - **(a) App-Shell offline** (unkritisch): Post-Build-Schritt
+    `scripts/inject-sw-precache.mjs` spielt die content-gehashten Entry-Assets aus
+    `dist/index.html` in den `PRECACHE` von `dist/sw.js` (Cache-Version = Hash der
+    Liste ⇒ Bust je Deploy), OHNE `vite-plugin-pwa`. **Bewiesen:** Build injiziert die
+    Assets (verifiziert in `dist/sw.js`, Platzhalter ersetzt).
+  - **(b) Sitzung übersteht den Reload** (Sicherheits-Reversal fürs Web): der Web-Weg
+    persistiert NUR den kurzlebigen Access-Token in IndexedDB (`webSessionStore`,
+    Store `session`); der Refresh-Token bleibt im HttpOnly-Cookie. `createCookieAuth().
+    restore()` bootet bei `ApiError(0)` aus der Ablage statt auszuloggen; Logout/401
+    leeren sie sofort; `loadMe()` über den Read-Cache (Rolle bleibt offline erhalten).
+    **Bewusste XSS-Abwägung** (dokumentiert in ADR-0024). **Bewiesen:** **113 Vitest**
+    (+5 Cookie-Transport/Offline-Boot per fetch-Stub), tsc + Build grün, **Browser-E2E
+    grün** gegen den PROD-Preview (`offline-reload-e2e.mjs`: Login → SW kontrolliert →
+    Token in IndexedDB → **voller Offline-Reload** → Shell lädt aus dem SW-Cache UND
+    Sitzung bleibt, kein Login-Screen).
 - ✅ **Offline-Schreiben von Anlagen-Stammdaten** (2026-07-22, ADR-0023, Nutzerwahl
   „Voll offline-fähig — CRUD + Merge"; kehrt ADR-0014 für Anlagen um) — in 3 bewiesenen
   Schichten:

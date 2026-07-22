@@ -103,3 +103,60 @@ describe('App-Auth-Transport (body)', () => {
     expect(await store.load()).toBeNull()
   })
 })
+
+describe('Web-Auth-Transport (cookie) + Offline-Reload (ADR-0024)', () => {
+  const COOKIE_SESSION = { token: 'web-access-1' }
+
+  it('login persistiert NUR den Access-Token (kein Refresh im Web-Store)', async () => {
+    const store = memoryRefreshTokenStore()
+    stubFetch(() => ({ status: 200, body: COOKIE_SESSION }))
+    const auth = createHttpAuth({ store })   // Default-Transport = cookie
+
+    const s = await auth.login('a@b.de', 'passwort-123456')
+
+    expect(s.token).toBe('web-access-1')
+    const stored = await store.load()
+    expect(stored?.access).toBe('web-access-1')
+    expect(stored?.refresh).toBe('')          // Refresh bleibt im HttpOnly-Cookie, NIE im Store
+  })
+
+  it('restore bootet OFFLINE aus dem persistierten Access-Token statt auszuloggen', async () => {
+    const store = memoryRefreshTokenStore()
+    await store.save({ access: 'web-access-1', refresh: '', expiresAt: '' })
+    const calls = stubFetch(() => 'network')   // /auth/refresh scheitert am Netz
+    const auth = createHttpAuth({ store })
+
+    const s = await auth.restore()
+
+    expect(s?.token).toBe('web-access-1')       // Sitzung überlebt den Offline-Reload
+    expect(calls).toHaveLength(1)               // hat es online versucht …
+    expect(await store.load()).not.toBeNull()   // … Ablage bleibt erhalten
+  })
+
+  it('restore OFFLINE ohne persistierte Sitzung ⇒ null (Anmeldeseite)', async () => {
+    const store = memoryRefreshTokenStore()
+    stubFetch(() => 'network')
+    const auth = createHttpAuth({ store })
+    expect(await auth.restore()).toBeNull()
+  })
+
+  it('restore mit 401 (Cookie tot) leert den Web-Store', async () => {
+    const store = memoryRefreshTokenStore()
+    await store.save({ access: 'web-access-1', refresh: '', expiresAt: '' })
+    stubFetch(() => ({ status: 401, body: { title: 'Nicht angemeldet' } }))
+    const auth = createHttpAuth({ store })
+
+    expect(await auth.restore()).toBeNull()
+    expect(await store.load()).toBeNull()       // kompromittierte/abgelaufene Sitzung entfernt
+  })
+
+  it('logout leert den Web-Store', async () => {
+    const store = memoryRefreshTokenStore()
+    await store.save({ access: 'web-access-1', refresh: '', expiresAt: '' })
+    stubFetch(() => ({ status: 204 }))
+    const auth = createHttpAuth({ store })
+
+    await auth.logout()
+    expect(await store.load()).toBeNull()
+  })
+})

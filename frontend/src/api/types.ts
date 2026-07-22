@@ -307,8 +307,8 @@ export function diffAssetToMerge(current: Asset, next: AssetInput, editedAt: str
   for (const k of keys) {
     if (current[k] !== next[k]) {
       changedFields.push(k)
-      ;(base as Record<string, unknown>)[k] = current[k]
-      ;(patch as Record<string, unknown>)[k] = next[k]
+      ;(base as unknown as Record<string, unknown>)[k] = current[k]
+      ;(patch as unknown as Record<string, unknown>)[k] = next[k]
     }
   }
   return { changedFields, base, patch, editedAt }

@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { authApi, meApi } from '../api'
+import { cachedRead } from '../api/offlineReads'
 import { setAuthToken, setUnauthorizedHandler } from '../api/http/client'
 import type { Me } from '../api/types'
 
@@ -41,8 +42,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Profil laden, sobald ein Token gesetzt ist (Rolle steuert die UI). Ein Fehler
   // hier sperrt nicht aus — die App läuft, nur die Admin-Bereiche bleiben verborgen.
+  // ADR-0024: über den Read-Cache, damit nach einem OFFLINE-Reload die Rolle
+  // (office/admin) aus dem letzten Online-Stand erhalten bleibt statt auf null zu fallen.
   const loadMe = useCallback(async () => {
-    try { setMe(await meApi.get()) } catch { setMe(null) }
+    try { setMe(await cachedRead('me', () => meApi.get())) } catch { setMe(null) }
   }, [])
 
   const stopTimer = useCallback(() => {

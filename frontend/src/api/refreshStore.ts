@@ -1,3 +1,5 @@
+import { createKvStore } from '../lib/idb'
+
 // Stufe-2.2 — Sitzungs-Ablage für den nativen App-Auth-Transport.
 //
 // Der Browser braucht das NICHT: dort lebt der Refresh-Token im HttpOnly-Cookie
@@ -31,6 +33,25 @@ export function memoryRefreshTokenStore(): RefreshTokenStore {
     load: () => Promise.resolve(current),
     save: (s) => { current = s; return Promise.resolve() },
     clear: () => { current = null; return Promise.resolve() },
+  }
+}
+
+/**
+ * Web-Ablage (ADR-0024, kehrt die RAM-only-Härtung aus ADR-0018 fürs Web um):
+ * persistiert NUR den kurzlebigen (15-min) Access-Token in IndexedDB, damit die
+ * Web-App nach einem OFFLINE-Reload direkt in die Sitzung bootet, statt auf den
+ * Login zu fallen. Der Refresh-Token bleibt im HttpOnly-Cookie (für JS unsichtbar)
+ * — hier wird er NIE abgelegt (refresh: ''). Bewusste Sicherheits-Abwägung: bei
+ * einer XSS-Lücke wäre der Access-Token lesbar; abgemildert durch die kurze
+ * Lebensdauer und den beim Logout/401 sofort geleerten Speicher.
+ */
+export function webSessionStore(): RefreshTokenStore {
+  const kv = createKvStore()
+  const KEY_WEB = 'wm.session.web'
+  return {
+    load: () => kv.get<StoredSession>('session', KEY_WEB).then((v) => v ?? null),
+    save: (s) => kv.set('session', KEY_WEB, s),
+    clear: () => kv.delete('session', KEY_WEB),
   }
 }
 

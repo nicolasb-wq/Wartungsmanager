@@ -11,4 +11,12 @@ export default defineConfig({
       '/api': 'http://localhost:5000',
     },
   },
+  // Gleicher Proxy für `vite preview` (PROD-Build lokal, inkl. Service Worker) —
+  // damit der Web-Offline-Reload-E2E gegen die echte API laufen kann.
+  preview: {
+    proxy: {
+      '/health': 'http://localhost:5000',
+      '/api': 'http://localhost:5000',
+    },
+  },
 })

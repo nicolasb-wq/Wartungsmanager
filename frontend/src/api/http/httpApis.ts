@@ -75,12 +75,31 @@ export interface AuthTransportOptions {
 export function createHttpAuth(opts: AuthTransportOptions = {}): AuthApi {
   return (opts.transport ?? 'cookie') === 'body'
     ? createBodyAuth(opts.store ?? memoryRefreshTokenStore())
-    : createCookieAuth()
+    : createCookieAuth(opts.store)
 }
 
-/** Browser-Weg: Access-Token im RAM, Refresh-Token im HttpOnly-Cookie (Path /api/v1/auth). */
-function createCookieAuth(): AuthApi {
-  const adopt = (s: AuthSession) => { setAuthToken(s.token); return s }
+/** Access-Token-Ablaufzeit aus dem JWT (nur informativ); kaputt ⇒ leer. */
+function jwtExp(token: string): string {
+  try {
+    const p = JSON.parse(atob(token.split('.')[1])) as { exp?: number }
+    return p.exp ? new Date(p.exp * 1000).toISOString() : ''
+  } catch { return '' }
+}
+
+/**
+ * Browser-Weg: Access-Token im RAM, Refresh-Token im HttpOnly-Cookie (Path /api/v1/auth).
+ * ADR-0024 (Web-Offline-Reload): Ist ein Web-`store` gesetzt, wird der Access-Token
+ * ZUSÄTZLICH persistiert (nur er — der Refresh bleibt im Cookie). Beim Boot OHNE Netz
+ * bootet `restore()` aus dieser Ablage, statt auszuloggen. Ohne store = altes
+ * RAM-only-Verhalten (z. B. Tests).
+ */
+function createCookieAuth(store?: RefreshTokenStore): AuthApi {
+  const adopt = async (s: AuthSession): Promise<AuthSession> => {
+    setAuthToken(s.token)
+    if (store) await store.save({ access: s.token, refresh: '', expiresAt: jwtExp(s.token) })
+    return s
+  }
+  const forget = async () => { setAuthToken(null); if (store) await store.clear() }
   return {
     register: (orgName, email, password) =>
       apiFetch<AuthSession>('/auth/register',
@@ -88,14 +107,25 @@ function createCookieAuth(): AuthApi {
     login: (email, password) =>
       apiFetch<AuthSession>('/auth/login',
         { method: 'POST', body: { email, password } }).then(adopt),
-    restore: () =>
-      // Stiller Wiedereinstieg: kein Cookie ⇒ 401 ⇒ ApiError ⇒ null (keine Sitzung).
-      apiFetch<AuthSession>('/auth/refresh', { method: 'POST' }).then(adopt)
-        .catch(() => { setAuthToken(null); return null }),
+    restore: async () => {
+      try {
+        return await adopt(await apiFetch<AuthSession>('/auth/refresh', { method: 'POST' }))
+      } catch (e) {
+        if (isNetworkError(e) && store) {
+          // Offline-Reload: aus der persistierten Ablage in die Shell booten. Der
+          // Access-Token ist evtl. abgelaufen — offline zählt er nur lokal; bei
+          // Reconnect erneuert der Timer/401-Pfad. So bleibt die App eingeloggt.
+          const s = await store.load()
+          if (s?.access) { setAuthToken(s.access); return { token: s.access } }
+        }
+        await forget()   // 401 (kein/abgelaufenes Cookie) ODER offline ohne Ablage
+        return null
+      }
+    },
     logout: () =>
       apiFetch<void>('/auth/logout', { method: 'POST' })
         .catch(() => undefined)   // Netzfehler beim Logout darf die UI nicht blockieren
-        .then(() => { setAuthToken(null) }),
+        .then(forget),
   }
 }
 

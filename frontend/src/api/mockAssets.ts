@@ -113,12 +113,12 @@ export function createMockAssets(seedProperties: Property[] = []): AssetsApi {
       const keys = ['label', 'roomId', 'categoryId', 'manufacturer', 'model', 'serialNumber', 'installedOn'] as const
       for (const k of keys) {
         if (!spec.changedFields.includes(k)) continue
-        const curV = (cur as Record<string, unknown>)[k]
-        if (curV !== (spec.base as Record<string, unknown>)[k]) {
+        const curV = (cur as unknown as Record<string, unknown>)[k]
+        if (curV !== (spec.base as unknown as Record<string, unknown>)[k]) {
           conflicts.push(k)
           if (serverNewer) continue   // Server gewinnt ⇒ Feld unverändert
         }
-        ;(next as Record<string, unknown>)[k] = (spec.patch as Record<string, unknown>)[k]
+        ;(next as unknown as Record<string, unknown>)[k] = (spec.patch as unknown as Record<string, unknown>)[k]
       }
       next.updatedAt = nextStamp()
       assets[idx] = next

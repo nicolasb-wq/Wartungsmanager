@@ -66,7 +66,7 @@ export function overlayPending(list: Asset[], entries: AssetOutboxEntry[], prope
 export function applyMergePatch(a: Asset, spec: AssetMergeSpec): Asset {
   const next = { ...a }
   for (const k of spec.changedFields)
-    (next as Record<string, unknown>)[k] = (spec.patch as Record<string, unknown>)[k]
+    (next as unknown as Record<string, unknown>)[k] = (spec.patch as unknown as Record<string, unknown>)[k]
   return next
 }
 

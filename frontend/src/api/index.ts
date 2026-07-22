@@ -18,7 +18,7 @@ import {
   createHttpJobs,
 } from './http/httpApis'
 import { isNativePlatform } from './platform'
-import { capacitorSecureStore } from './refreshStore'
+import { capacitorSecureStore, webSessionStore } from './refreshStore'
 import type {
   AssetsApi, AuditApi, AuthApi, CustomersApi, FeedApi, JobsApi, MeApi, OrgSettingsApi, ProtocolsApi,
   TasksApi, UsersApi,
@@ -43,7 +43,9 @@ if (useReal) {
   // liegt in Keychain/Keystore; im Browser bleibt es beim HttpOnly-Cookie.
   authApi = isNativePlatform()
     ? createHttpAuth({ transport: 'body', store: capacitorSecureStore() })
-    : createHttpAuth()
+    // ADR-0024: Web mit persistiertem Access-Token (IndexedDB) ⇒ Offline-Reload
+    // hält die Sitzung. Refresh bleibt im HttpOnly-Cookie.
+    : createHttpAuth({ store: webSessionStore() })
   customersApi = createHttpCustomers()
   tasksApi = createHttpTasks()
   assetsApi = createHttpAssets()
