@@ -59,6 +59,20 @@ export function createMockStore(seed: Customer[] = defaultSeed()): CustomersApi 
       }
       deleted.add(id)
     },
+    async exportData(id) {
+      // DSGVO-Auskunft (ADR-0029): Demo-Parität — Stammdaten des Kunden als JSON.
+      // Objekte/Historie/Versand kennt der Store nicht; das prüft der Real-Modus.
+      const c = data.find((x) => x.id === id)
+      if (!c) throw new Error('Kunde nicht gefunden.')
+      const doc = {
+        exportedAt: new Date().toISOString(),
+        customer: c,
+        properties: [],
+        maintenanceHistory: [],
+        notifications: [],
+      }
+      return new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' })
+    },
 
     async exportCsv() {
       // Demo-CSV (Name;PLZ;Ort;E-Mail), UTF-8-BOM + CRLF wie das Backend. Die

@@ -73,5 +73,22 @@ public static class CustomerEndpoints
                 "Kunde DSGVO-anonymisiert — personenbezogene Daten unwiderruflich entfernt.", ct);
             return Results.NoContent();
         }).RequireAuthorization("admin");
+
+        // DSGVO-Auskunft (Art. 15, ADR-0029): liefert den vollständigen personenbezogenen
+        // Datenbestand des Kunden als herunterladbares JSON. Wie die Anonymisierung
+        // ADMIN-gated und auditiert (die Auskunft selbst ist eine protokollpflichtige
+        // Verarbeitung). Read-only; RLS stellt sicher, dass nur die eigene Org sichtbar ist.
+        group.MapGet("/{id:guid}/export", async (
+            Guid id, CustomerRepository repo, AuditLogger audit, HttpContext http, CancellationToken ct) =>
+        {
+            var export = await repo.ExportAsync(id, ct);
+            if (export is null)
+                return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
+                    detail: "Kunde nicht gefunden.");
+            await audit.AppendAsync(http.ActorUserId(), "customer.exported", "customer", id.ToString(),
+                "DSGVO-Auskunft (Art. 15) erstellt — personenbezogener Datenbestand exportiert.", ct);
+            http.Response.Headers.ContentDisposition = $"attachment; filename=\"kunde-{id}-auskunft.json\"";
+            return Results.Json(export);
+        }).RequireAuthorization("admin");
     }
 }

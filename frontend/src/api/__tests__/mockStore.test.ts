@@ -58,6 +58,22 @@ describe('MockStore (Schnittstellen-Vertrag der späteren API)', () => {
     await expect(api.anonymize(crypto.randomUUID())).rejects.toThrow()
   })
 
+  it('DSGVO-Auskunft (Art. 15): JSON-Blob mit den Stammdaten des Kunden', async () => {
+    const kunde: Customer = { ...mk('Max Mustermann'), email: 'max@example.de' }
+    const api = createMockStore([kunde])
+    const blob = await api.exportData(kunde.id)
+    expect(blob.type).toBe('application/json')
+    const doc = JSON.parse(await blob.text())
+    expect(doc.customer.displayName).toBe('Max Mustermann')
+    expect(doc.customer.email).toBe('max@example.de')
+    expect(doc).toHaveProperty('exportedAt')
+  })
+
+  it('Auskunft eines unbekannten Kunden schlägt fehl', async () => {
+    const api = createMockStore([mk('X')])
+    await expect(api.exportData(crypto.randomUUID())).rejects.toThrow()
+  })
+
   it('Update auf gelöschten Kunden schlägt fehl', async () => {
     const kunde = mk('Geist')
     const api = createMockStore([kunde])

@@ -3,6 +3,17 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **DSGVO-Auskunft / Datenexport (Art. 15)** (2026-07-22, ADR-0029): read-only
+  Gegenstück zur Löschung. `GET /customers/{id}/export` (admin-gated, auditiert)
+  liefert den vollständigen PII-Datenbestand als herunterladbares JSON — Stammdaten,
+  Objekte+Anlagen, Wartungshistorie (Unterzeichner, Freitexte, Foto-Anzahl) und
+  Versandjournal. Assembly in EINER org-gescopeten Transaktion (RLS); fremde Org ⇒ 404.
+  - **Grenze (bewusst):** Unterschrift/Fotos als Metadaten (Flag/Anzahl), nicht als
+    Roh-Bytes im JSON — Binärartefakte auf gesondertes Verlangen. „Ich bin kein Anwalt"
+    zur Frage, ob das die „Kopie" i. S. v. Art. 15 Abs. 3 abschließend erfüllt.
+  - **Bewiesen:** **161 Integration** (+3 `GdprExportTests`: Inhalt Stammdaten/Objekt/
+    eingefrorene Historie, fremde Org 404, Techniker 403), **119 Vitest** (+2 Mock-
+    Parität), tsc + Build grün.
 - ✅ **Gesammelte E2E-Regressions-Suite** (2026-07-22, ADR-0028,
   `frontend/e2e/run-all-e2e.sh`): EIN Runner fährt ALLE 10 Browser-E2E in drei
   Server-Profilen gegen eine frische DB + API und meldet eine Übersicht.

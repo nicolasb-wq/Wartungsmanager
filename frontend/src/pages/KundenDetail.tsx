@@ -29,6 +29,21 @@ export default function KundenDetail() {
   const navigate = useNavigate()
   const { isOffice, isAdmin } = useAuth()   // Stammdatenpflege ist Büro/Dispo (ADR-0014); Techniker sieht die Akte nur lesend
   const [neuesObjekt, setNeuesObjekt] = useState(false)
+  const [auskunftBusy, setAuskunftBusy] = useState(false)
+  const [auskunftFehler, setAuskunftFehler] = useState(false)
+
+  // DSGVO-Auskunft (Art. 15, ADR-0029): lädt den PII-Datenbestand als JSON herunter.
+  async function auskunftLaden() {
+    setAuskunftBusy(true); setAuskunftFehler(false)
+    try {
+      const blob = await customersApi.exportData(id)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url; a.download = `kunde-${id}-auskunft.json`
+      document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch { setAuskunftFehler(true) } finally { setAuskunftBusy(false) }
+  }
 
   const createProperty = useMutation({
     mutationFn: (label: string) => assetsApi.createProperty({
@@ -95,7 +110,29 @@ export default function KundenDetail() {
       </div>
 
       {isAdmin && online && (
-        <div className="mt-10 rounded-lg border border-(--color-overdue)/40 bg-(--color-overdue)/5 p-4">
+        <div className="mt-10 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
+          <h2 className="text-sm font-semibold">DSGVO-Auskunft (Art. 15)</h2>
+          <p className="mt-1 text-sm text-(--color-ink-muted)">
+            Lädt den vollständigen personenbezogenen Datenbestand dieses Kunden als JSON
+            herunter — Stammdaten, Objekte, Wartungshistorie und Versandjournal. Der Vorgang
+            wird protokolliert.
+          </p>
+          <button
+            disabled={auskunftBusy}
+            onClick={auskunftLaden}
+            className="mt-3 rounded border border-(--color-line) px-3 py-1.5 text-sm font-medium disabled:opacity-40">
+            {auskunftBusy ? 'Erstelle Auskunft …' : 'Auskunft als JSON herunterladen'}
+          </button>
+          {auskunftFehler && (
+            <p role="alert" className="mt-2 text-sm text-(--color-overdue)">
+              Auskunft fehlgeschlagen. Bitte erneut versuchen.
+            </p>
+          )}
+        </div>
+      )}
+
+      {isAdmin && online && (
+        <div className="mt-4 rounded-lg border border-(--color-overdue)/40 bg-(--color-overdue)/5 p-4">
           <h2 className="text-sm font-semibold text-(--color-overdue)">DSGVO-Löschung</h2>
           <p className="mt-1 text-sm text-(--color-ink-muted)">
             Entfernt <strong>unwiderruflich</strong> alle personenbezogenen Daten dieses Kunden —

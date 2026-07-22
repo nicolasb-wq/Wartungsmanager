@@ -107,6 +107,69 @@ public sealed class CustomerRepository(WmDbContext ctx)
         => ctx.InTxAsync(async () => await ctx.Database
             .SqlQuery<bool>($"SELECT anonymize_customer({id}) AS \"Value\"").SingleAsync(ct), ct);
 
+    /// <summary>DSGVO-Auskunft (Art. 15, ADR-0029): stellt den vollständigen
+    /// personenbezogenen Datenbestand des Kunden zusammen (Read-only, org-gescopet ⇒
+    /// RLS). null ⇒ Kunde unbekannt/fremde Org (404). Deckt dieselbe Kette wie die
+    /// Anonymisierung ab; Fotos werden als Anzahl je Prüfpunkt beziffert (Binärdaten),
+    /// die Unterschrift nur als Vorhandensein-Flag (kein Roh-Datenurl im Auskunfts-JSON).</summary>
+    public Task<CustomerExport?> ExportAsync(Guid id, CancellationToken ct = default)
+        => ctx.InTxAsync<CustomerExport?>(async () =>
+        {
+            var c = await ctx.Customers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+            if (c is null) return null;
+
+            var props = await ctx.Properties.AsNoTracking()
+                .Where(p => p.CustomerId == id).OrderBy(p => p.CreatedAt).ToListAsync(ct);
+            var propIds = props.Select(p => p.Id).ToList();
+
+            var assets = await ctx.Assets.AsNoTracking()
+                .Where(a => propIds.Contains(a.PropertyId)).OrderBy(a => a.CreatedAt).ToListAsync(ct);
+
+            // Protokolle über die Kette Objekt→Anlage→Plan→Aufgabe→Protokoll (+ Anlagen-Label).
+            var protoRows = await (
+                from proto in ctx.Protocols.AsNoTracking()
+                join t in ctx.MaintenanceTasks.AsNoTracking() on proto.TaskId equals t.Id
+                join pl in ctx.MaintenancePlans.AsNoTracking() on t.PlanId equals pl.Id
+                join a in ctx.Assets.AsNoTracking() on pl.AssetId equals a.Id
+                where propIds.Contains(a.PropertyId)
+                orderby proto.StartedAt
+                select new { proto, assetLabel = a.Label }).ToListAsync(ct);
+            var protoIds = protoRows.Select(r => r.proto.Id).ToList();
+
+            var items = await ctx.ProtocolItems.AsNoTracking()
+                .Where(i => protoIds.Contains(i.ProtocolId))
+                .OrderBy(i => i.Position).ToListAsync(ct);
+
+            var notes = await ctx.Notifications.AsNoTracking()
+                .Where(n => n.RecipientCustomerId == id).OrderBy(n => n.CreatedAt).ToListAsync(ct);
+
+            var assetsByProperty = assets.ToLookup(a => a.PropertyId);
+            var itemsByProto = items.ToLookup(i => i.ProtocolId);
+
+            var exportProps = props.Select(p => new ExportProperty(
+                p.Id, p.Label, p.Street, p.PostalCode, p.City, p.AccessNotes, p.Lat, p.Lon, p.CreatedAt,
+                assetsByProperty[p.Id].Select(a => new ExportAsset(
+                    a.Id, a.Label, a.Manufacturer, a.Model, a.SerialNumber, a.InstalledOn, a.DeletedAt)).ToList()
+            )).ToList();
+
+            var history = protoRows.Select(r => new ExportProtocol(
+                r.proto.Id, r.proto.Status.ToString(), r.proto.StartedAt, r.proto.CompletedAt,
+                r.proto.SignerName, r.proto.SignatureDataUrl is not null, r.proto.CustomerAbsent, r.assetLabel,
+                itemsByProto[r.proto.Id].Select(i => new ExportProtocolItem(
+                    i.Position, i.Label, i.Result?.ToString(), i.MeasuredValue, i.Unit,
+                    i.Note, i.DefectDescription, i.DefectPhotoIds.Count)).ToList()
+            )).ToList();
+
+            var exportNotes = notes.Select(n => new ExportNotification(
+                n.Id, n.Template, n.RecipientEmail, n.IsExternal, n.Status.ToString(), n.CreatedAt, n.SentAt)).ToList();
+
+            var customer = new ExportCustomer(
+                c.Id, c.DisplayName, c.Email, c.Phone, c.Street, c.PostalCode, c.City, c.Notes,
+                c.EmailConsent, c.EmailConsentAt, c.CreatedAt, c.DeletedAt);
+
+            return new CustomerExport(DateTimeOffset.UtcNow, customer, exportProps, history, exportNotes);
+        }, ct);
+
     /// <summary>AP 3.1: Consent AN ⇒ Zeitstempel sicherstellen; Consent AUS ⇒ löschen.</summary>
     private static void ApplyConsentTimestamp(Customer c, bool previousConsent, DateTimeOffset? previousAt)
     {

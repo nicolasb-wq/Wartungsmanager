@@ -54,6 +54,9 @@ export interface CustomersApi {
   /** DSGVO-Anonymisierung (ADR-0025): entfernt ALLE PII unwiederbringlich (auch in
    *  eingefrorenen Protokollen). Admin-only, auditiert; nicht rückgängig zu machen. */
   anonymize(id: string): Promise<void>
+  /** DSGVO-Auskunft (Art. 15, ADR-0029): lädt den vollständigen personenbezogenen
+   *  Datenbestand des Kunden als JSON-Blob (Download). Admin-only, auditiert. */
+  exportData(id: string): Promise<Blob>
   /** §9 CSV-Export (Streaming, UTF-8-BOM, deutsches Excel) — Bearer nötig ⇒ Blob. */
   exportCsv(): Promise<Blob>
   /** §9 CSV-Import (multipart); Backend zählt importiert/übersprungen/Fehler. */

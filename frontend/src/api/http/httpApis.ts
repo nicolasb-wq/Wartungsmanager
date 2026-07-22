@@ -187,6 +187,7 @@ export function createHttpCustomers(): CustomersApi {
       apiFetch<Customer>(`/customers/${id}`, { method: 'PUT', body: input }),
     remove: (id) => apiFetch<void>(`/customers/${id}`, { method: 'DELETE' }),
     anonymize: (id) => apiFetch<void>(`/customers/${id}/anonymize`, { method: 'POST' }),
+    exportData: (id) => apiFetchBlob(`/customers/${id}/export`),
     exportCsv: () => apiFetchBlob('/customers/export.csv'),
     importCsv: (file: File) => {
       const form = new FormData()
