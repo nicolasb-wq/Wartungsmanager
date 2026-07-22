@@ -11,10 +11,10 @@
 // Abschluss ein (ADR-0009) und antwortet auf spätere Schreibversuche mit 409 —
 // das ist die Konflikt-Autorität; die Outbox verwirft solche Einträge und meldet.
 import { ApiError } from '../api/http/client'
-import type { ChecklistItemTemplate, Protocol, ProtocolItem, ProtocolsApi } from '../api/types'
+import type { ChecklistItemTemplate, ItemPatchInput, Protocol, ProtocolItem, ProtocolsApi } from '../api/types'
 import { createKvStore, type KvStore } from './idb'
 
-export type ItemPatch = Partial<Pick<ProtocolItem, 'result' | 'measuredValue' | 'note' | 'defect'>>
+export type ItemPatch = ItemPatchInput
 export type CompleteInput = { signerName: string | null; customerAbsent: boolean; signatureDataUrl: string | null }
 
 export type OutboxEntry =
@@ -49,7 +49,21 @@ export function outboxKey(e: { kind: string; protocolId: string; itemId?: string
 }
 
 export function applyPatch(p: Protocol, itemId: string, patch: ItemPatch): Protocol {
-  return { ...p, items: p.items.map((it) => (it.id === itemId ? { ...it, ...patch } : it)) }
+  return {
+    ...p,
+    items: p.items.map((it) => {
+      if (it.id !== itemId) return it
+      const { defect, ...rest } = patch
+      const next: ProtocolItem = { ...it, ...rest }
+      // Mangel-Entwurf trägt kein Foto (das reist separat) — hasPhoto/Alt-Data-URL
+      // vom bisherigen Stand übernehmen, sonst würde die Foto-Sicht lokal verschwinden.
+      if ('defect' in patch)
+        next.defect = defect
+          ? { ...defect, photoDataUrl: it.defect?.photoDataUrl ?? null, hasPhoto: it.defect?.hasPhoto ?? false }
+          : null
+      return next
+    }),
+  }
 }
 
 /** Ausstehende Outbox-Patches dieses Protokolls über den Server-/Lokalstand legen. */
@@ -81,6 +95,10 @@ export interface OfflineProtocols {
    *  und queued den Start — der Server adoptiert es beim Sync unter derselben Id. */
   startOrResume(taskId: string, checklist: ChecklistItemTemplate[]): Promise<Protocol>
   patchItem(protocolId: string, itemId: string, patch: ItemPatch): Promise<ProtocolItem>
+  /** ADR-0022: Mangelfoto binär hochladen (online) — Offline-Queue folgt (Layer 3). */
+  uploadPhoto(protocolId: string, itemId: string, photo: Blob): Promise<void>
+  /** Mangelfoto laden (online); null ⇒ keins. */
+  getPhoto(protocolId: string, itemId: string): Promise<Blob | null>
   complete(protocolId: string, abschluss: CompleteInput): Promise<Protocol>
   downloadPdf(protocolId: string): Promise<Blob>
   hasPendingComplete(protocolId: string): Promise<boolean>
@@ -179,6 +197,10 @@ export function createOfflineProtocols(base: ProtocolsApi, store: KvStore = crea
     getStatus: () => status,
     flush,
     downloadPdf: (id) => base.downloadPdf(id),
+    // Layer 2: online-Durchreiche. Layer 3 ersetzt dies durch eine Offline-Queue
+    // (Foto-Blob in IndexedDB, Upload beim Sync mit Positions-Reconciliation).
+    uploadPhoto: (protocolId, itemId, photo) => base.uploadPhoto(protocolId, itemId, photo),
+    getPhoto: (protocolId, itemId) => base.getPhoto(protocolId, itemId),
 
     async hasPendingComplete(id) {
       return (await pendingFor(id)).some((e) => e.kind === 'complete')
@@ -237,13 +259,19 @@ export function createOfflineProtocols(base: ProtocolsApi, store: KvStore = crea
 
     async patchItem(protocolId, itemId, patch) {
       const local = await store.get<Protocol>('protocols', protocolId)
-      if (local) await store.set('protocols', protocolId, applyPatch(local, itemId, patch))
+      const merged = local ? applyPatch(local, itemId, patch) : null
+      if (merged) await store.set('protocols', protocolId, merged)
       const entry: OutboxEntry = { kind: 'patch', protocolId, itemId, patch, ts: Date.now() }
       await store.set('outbox', outboxKey(entry), entry)
       await refreshPending()
       void flush()   // best-effort, nicht awaiten — UI bleibt flüssig
-      const current = local?.items.find((i) => i.id === itemId)
-      return { ...(current as ProtocolItem), ...patch }
+      // Optimistische Rückgabe aus dem gemergten Stand (trägt korrekt DefectView).
+      const item = merged?.items.find((i) => i.id === itemId)
+      return item ?? ({
+        id: itemId, position: 0, label: '', itemType: 'check', unit: null,
+        result: patch.result ?? null, measuredValue: patch.measuredValue ?? null, note: patch.note ?? null,
+        defect: patch.defect ? { ...patch.defect, photoDataUrl: null, hasPhoto: false } : null,
+      } satisfies ProtocolItem)
     },
 
     async complete(protocolId, abschluss) {

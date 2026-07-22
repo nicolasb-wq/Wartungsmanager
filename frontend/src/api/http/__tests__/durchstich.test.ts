@@ -149,7 +149,7 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
     const item = protocol.items[0]
     const patched = await protocols.patchItem(protocol.id, item.id, {
       result: 'defect',
-      defect: { description: 'Wärmetauscher verrußt', severity: 'high', repairRecommended: true, photoDataUrl: null },
+      defect: { description: 'Wärmetauscher verrußt', severity: 'high', repairRecommended: true },
     })
     expect(patched.result).toBe('defect')
 

@@ -47,12 +47,31 @@ describe('Protokoll-Verträge (AP 7.2/7.3) — spiegeln Backend + DB-Trigger', (
     expect(done.signatureDataUrl).toBeNull()
   })
 
+  it('Mangelfoto binär (ADR-0022): Upload → getPhoto liefert Blob, hasPhoto true, Mangel weg ⇒ Foto weg', async () => {
+    const a = api()
+    const p = await a.start('t', crypto.randomUUID())
+    const itemId = p.items[2].id
+    await a.patchItem(p.id, itemId, {
+      result: 'defect', defect: { description: 'Riss', severity: 'high', repairRecommended: true },
+    })
+    const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' })
+    await a.uploadPhoto(p.id, itemId, blob)
+
+    expect(await a.getPhoto(p.id, itemId)).toBe(blob)
+    const got = await a.get(p.id)
+    expect(got!.items.find((i) => i.id === itemId)!.defect!.hasPhoto).toBe(true)
+
+    // Mangel entfernen ⇒ Foto-Ref weg.
+    await a.patchItem(p.id, itemId, { result: 'ok', defect: null })
+    expect(await a.getPhoto(p.id, itemId)).toBeNull()
+  })
+
   it('Mangel am Prüfpunkt erzeugt beim Abschluss eine offene Verkaufschance (AP 7.4)', async () => {
     const a = api()
     const p = await a.start('t', crypto.randomUUID())
     await a.patchItem(p.id, p.items[6].id, {
       result: 'defect',
-      defect: { description: 'Vordruck zu niedrig', severity: 'high', repairRecommended: true, photoDataUrl: null },
+      defect: { description: 'Vordruck zu niedrig', severity: 'high', repairRecommended: true },
     })
     await a.complete(p.id, { signerName: null, customerAbsent: true, signatureDataUrl: null })
     const defects = await a.listDefects()
@@ -69,7 +88,7 @@ describe('Protokoll-Verträge (AP 7.2/7.3) — spiegeln Backend + DB-Trigger', (
       const p = await a.start(crypto.randomUUID(), crypto.randomUUID())
       await a.patchItem(p.id, p.items[6].id, {
         result: 'defect',
-        defect: { description: desc, severity: sev, repairRecommended: repair, photoDataUrl: null },
+        defect: { description: desc, severity: sev, repairRecommended: repair },
       })
       await a.complete(p.id, { signerName: null, customerAbsent: true, signatureDataUrl: null })
     }
@@ -88,7 +107,7 @@ describe('Protokoll-Verträge (AP 7.2/7.3) — spiegeln Backend + DB-Trigger', (
       const p = await a.start(crypto.randomUUID(), crypto.randomUUID())
       await a.patchItem(p.id, p.items[6].id, {
         result: 'defect',
-        defect: { description: desc, severity: sev, repairRecommended: false, photoDataUrl: null },
+        defect: { description: desc, severity: sev, repairRecommended: false },
       })
       await a.complete(p.id, { signerName: null, customerAbsent: true, signatureDataUrl: null })
       return (await a.listDefects()).find((d) => d.description === desc)!.id
@@ -165,7 +184,7 @@ describe('Review-Befund: Defect-Übergangsregeln (Parität zur Backend-DefectSta
     const p = await a.start('t', crypto.randomUUID())
     await a.patchItem(p.id, p.items[6].id, {
       result: 'defect',
-      defect: { description: 'Defekt', severity: 'high', repairRecommended: true, photoDataUrl: null },
+      defect: { description: 'Defekt', severity: 'high', repairRecommended: true },
     })
     await a.complete(p.id, { signerName: null, customerAbsent: true, signatureDataUrl: null })
     const [d] = await a.listDefects()

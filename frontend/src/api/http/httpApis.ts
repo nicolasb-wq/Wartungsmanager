@@ -238,6 +238,14 @@ export function createHttpProtocols(): ProtocolsApi {
     patchItem: (protocolId, itemId, patch) =>
       apiFetch<ProtocolItem>(`/protocols/${protocolId}/items/${itemId}`,
         { method: 'PATCH', body: patch }),
+    uploadPhoto: async (protocolId, itemId, photo) => {
+      const form = new FormData()
+      form.append('file', photo, 'mangel.jpg')   // ADR-0022: Mangelfoto binär (multipart)
+      await apiPostForm<{ photoId: string }>(`/protocols/${protocolId}/items/${itemId}/photo`, form)
+    },
+    getPhoto: (protocolId, itemId) =>
+      apiFetchBlob(`/protocols/${protocolId}/items/${itemId}/photo`)
+        .catch((e) => { if (e instanceof ApiError && (e.status === 404 || e.status === 0)) return null; throw e }),
     complete: (protocolId, abschluss) =>
       // Vertrag §6: Body ist {signerName?, customerAbsent, completedOn}. Das
       // Unterschriftsbild reist separat (Upload), der completedOn-Wert kommt vom

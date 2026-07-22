@@ -4,11 +4,11 @@
 // Outbox in V1.1 (gleiche kleine Writes). Reload-Sicherheit: die Protokoll-Id
 // steht in der URL, get() lädt den Serverstand.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { offlineProtocols, useProtocolSync } from '../api/offline'
 import type { SyncStatus } from '../lib/offlineProtocol'
-import type { DefectSeverity, ItemResult, Protocol, ProtocolItem } from '../api/types'
+import type { DefectDraft, DefectSeverity, ItemResult, Protocol, ProtocolItem } from '../api/types'
 import { compressPhoto, computeProgress, parseMeasurementInput } from '../lib/protokoll'
 import UnterschriftCanvas from '../components/UnterschriftCanvas'
 
@@ -93,9 +93,16 @@ export default function Protokoll() {
       {mangelItem && (
         <MangelDialog
           item={mangelItem}
+          protocolId={protocolId}
           onClose={() => setMangelItem(null)}
-          onSave={(defect) => {
-            patch.mutate({ itemId: mangelItem.id, patch: { result: 'defect', defect } })
+          onSave={(draft, photo) => {
+            patch.mutate({ itemId: mangelItem.id, patch: { result: 'defect', defect: draft } })
+            // ADR-0022: Foto reist SEPARAT (binär) — nach dem Upload die Sicht
+            // auffrischen (hasPhoto). Fehler blockt das Speichern des Mangels nicht.
+            if (photo)
+              void offlineProtocols.uploadPhoto(protocolId, mangelItem.id, photo)
+                .then(() => qc.invalidateQueries({ queryKey: ['protocol', protocolId] }))
+                .catch(() => {})
             setMangelItem(null)
           }}
         />
@@ -233,14 +240,29 @@ function PruefpunktKarte(props: {
 
 function MangelDialog(props: {
   item: ProtocolItem
+  protocolId: string
   onClose: () => void
-  onSave: (defect: NonNullable<ProtocolItem['defect']>) => void
+  onSave: (draft: DefectDraft, photo: Blob | null) => void
 }) {
   const [description, setDescription] = useState(props.item.defect?.description ?? '')
   const [severity, setSeverity] = useState<DefectSeverity>(props.item.defect?.severity ?? 'medium')
   const [repair, setRepair] = useState(props.item.defect?.repairRecommended ?? false)
-  const [photo, setPhoto] = useState<string | null>(props.item.defect?.photoDataUrl ?? null)
+  // ADR-0022: neu erfasstes Foto als Blob; Vorschau als Object-URL. Alt-Data-URLs
+  // (Bestandsfotos) werden weiter direkt angezeigt.
+  const [photoBlob, setPhotoBlob] = useState<Blob | null>(null)
+  const [photoUrl, setPhotoUrl] = useState<string | null>(props.item.defect?.photoDataUrl ?? null)
   const [photoBusy, setPhotoBusy] = useState(false)
+
+  // Bestehendes Binärfoto (hasPhoto) einmalig laden und als Object-URL zeigen.
+  useEffect(() => {
+    if (photoBlob || !props.item.defect?.hasPhoto) return
+    let url: string | null = null
+    let cancelled = false
+    void offlineProtocols.getPhoto(props.protocolId, props.item.id).then((b) => {
+      if (b && !cancelled) { url = URL.createObjectURL(b); setPhotoUrl(url) }
+    })
+    return () => { cancelled = true; if (url) URL.revokeObjectURL(url) }
+  }, [props.protocolId, props.item.id, props.item.defect?.hasPhoto, photoBlob])
 
   return (
     <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/40 sm:items-center"
@@ -272,18 +294,21 @@ function MangelDialog(props: {
               const file = e.target.files?.[0]
               if (!file) return
               setPhotoBusy(true)
-              try { setPhoto(await compressPhoto(file)) }
-              finally { setPhotoBusy(false) }
+              try {
+                const blob = await compressPhoto(file)
+                setPhotoBlob(blob)
+                setPhotoUrl((prev) => { if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev); return URL.createObjectURL(blob) })
+              } finally { setPhotoBusy(false) }
             }} />
         </label>
-        {photo && <img src={photo} alt="Mangelfoto" className="mt-2 max-h-32 rounded border border-(--color-line)" />}
+        {photoUrl && <img src={photoUrl} alt="Mangelfoto" className="mt-2 max-h-32 rounded border border-(--color-line)" />}
         <div className="mt-4 flex gap-2">
           <button onClick={props.onClose}
             className="min-h-11 flex-1 rounded border border-(--color-line) text-sm">Abbrechen</button>
           <button
             disabled={description.trim() === '' || photoBusy}
-            onClick={() => props.onSave({ description: description.trim(), severity,
-              repairRecommended: repair, photoDataUrl: photo })}
+            onClick={() => props.onSave(
+              { description: description.trim(), severity, repairRecommended: repair }, photoBlob)}
             className="min-h-11 flex-1 rounded bg-(--color-overdue) text-sm font-semibold text-white disabled:opacity-40">
             Mangel speichern
           </button>

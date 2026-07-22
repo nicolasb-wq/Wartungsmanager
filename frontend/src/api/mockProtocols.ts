@@ -52,6 +52,8 @@ export function createMockProtocols(
   const protocols = new Map<string, Protocol>()
   const byClientId = new Map<string, string>()   // Idempotenz-Schlüssel → Protokoll-Id
   const defects: DefectRow[] = []
+  const photos = new Map<string, Blob>()          // ADR-0022: Mangelfoto binär je (Protokoll,Punkt)
+  const photoKey = (protocolId: string, itemId: string) => `${protocolId}:${itemId}`
 
   const requireDraft = (p: Protocol) => {
     if (p.status === 'completed') throw new Error(FROZEN_ERROR)
@@ -102,8 +104,35 @@ export function createMockProtocols(
       requireDraft(p)
       const item = p.items.find((i) => i.id === itemId)
       if (!item) throw new Error('Prüfpunkt nicht gefunden.')
-      Object.assign(item, patch)   // idempotent: gleicher Patch ⇒ gleicher Zustand
+      const { defect, ...rest } = patch
+      Object.assign(item, rest)   // result/measuredValue/note idempotent setzen
+      if ('defect' in patch) {
+        if (defect) {
+          // Foto reist separat (Upload) — die Sicht trägt hasPhoto/Alt-Data-URL bei.
+          item.defect = {
+            ...defect,
+            photoDataUrl: item.defect?.photoDataUrl ?? null,
+            hasPhoto: photos.has(photoKey(protocolId, itemId)) || (item.defect?.hasPhoto ?? false),
+          }
+        } else {
+          item.defect = null
+          photos.delete(photoKey(protocolId, itemId))   // Mangel weg ⇒ Foto weg
+        }
+      }
       return structuredClone(item)
+    },
+
+    async uploadPhoto(protocolId, itemId, photo) {
+      const p = protocols.get(protocolId)
+      if (!p) throw new Error('Protokoll nicht gefunden.')
+      requireDraft(p)
+      photos.set(photoKey(protocolId, itemId), photo)
+      const item = p.items.find((i) => i.id === itemId)
+      if (item?.defect) item.defect.hasPhoto = true
+    },
+
+    async getPhoto(protocolId, itemId) {
+      return photos.get(photoKey(protocolId, itemId)) ?? null
     },
 
     async complete(protocolId, abschluss) {
@@ -126,7 +155,7 @@ export function createMockProtocols(
             customerName: info?.customerName ?? 'Kunde',
             description: item.defect.description, severity: item.defect.severity,
             repairRecommended: item.defect.repairRecommended, status: 'open',
-            hasPhoto: item.defect.photoDataUrl != null,
+            hasPhoto: item.defect.hasPhoto || item.defect.photoDataUrl != null,
           })
         }
       }

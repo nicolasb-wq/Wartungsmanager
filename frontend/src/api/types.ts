@@ -285,12 +285,33 @@ export interface ProtocolItem {
   /** Kanonische String-Form ("1.8") — Anzeige/Eingabe mit Komma macht die UI. */
   measuredValue: string | null
   note: string | null
-  defect: {
-    description: string
-    severity: DefectSeverity
-    repairRecommended: boolean
-    photoDataUrl: string | null
-  } | null
+  defect: DefectView | null
+}
+
+/** Mangel-Sicht (lesend). `hasPhoto` = ADR-0022: ein Binärfoto liegt vor und wird
+ *  über `getPhoto` geladen; `photoDataUrl` ist der Alt-Weg (nur noch für Bestandsfotos). */
+export interface DefectView {
+  description: string
+  severity: DefectSeverity
+  repairRecommended: boolean
+  photoDataUrl: string | null
+  hasPhoto: boolean
+}
+
+/** Mangel-Entwurf (schreibend): das Foto reist NICHT im Patch, sondern separat
+ *  über den Upload-Endpoint (ADR-0022). */
+export interface DefectDraft {
+  description: string
+  severity: DefectSeverity
+  repairRecommended: boolean
+}
+
+/** Patch-Eingabe für einen Prüfpunkt (nur present-markierte Felder werden gesetzt). */
+export interface ItemPatchInput {
+  result?: ItemResult | null
+  measuredValue?: string | null
+  note?: string | null
+  defect?: DefectDraft | null
 }
 
 export interface Protocol {
@@ -337,9 +358,11 @@ export interface ProtocolsApi {
   findDraftByTask(taskId: string): Promise<Protocol | null>
   /** Klein & idempotent — Autosave nach jedem Punkt (AP 7.2 Schritt 4).
    *  Nach Abschluss: Fehler "eingefroren" (spiegelt DB-Trigger aus 008/009). */
-  patchItem(protocolId: string, itemId: string,
-    patch: Partial<Pick<ProtocolItem, 'result' | 'measuredValue' | 'note' | 'defect'>>,
-  ): Promise<ProtocolItem>
+  patchItem(protocolId: string, itemId: string, patch: ItemPatchInput): Promise<ProtocolItem>
+  /** ADR-0022: Mangelfoto BINÄR hochladen (separat vom Patch). */
+  uploadPhoto(protocolId: string, itemId: string, photo: Blob): Promise<void>
+  /** Mangelfoto laden (Object-URL in der UI); null ⇒ keins vorhanden. */
+  getPhoto(protocolId: string, itemId: string): Promise<Blob | null>
   /** LESEND idempotent (Designentscheidung aus NEXT.md): erster Aufruf friert ein
    *  und setzt Hash; jeder weitere liefert unverändert denselben Zustand. */
   complete(protocolId: string, abschluss: {

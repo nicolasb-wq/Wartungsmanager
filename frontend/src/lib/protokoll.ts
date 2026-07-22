@@ -37,7 +37,7 @@ export function computeImageTarget(
  * Größenlogik oben testbar (kein DOM-Image in Node). EXIF-Rotation: moderne
  * Browser liefern createImageBitmap mit imageOrientation:'from-image' korrekt
  * gedreht (Plan-Stolperfalle iOS; auf echtem iPhone testen — AP 7.2 DoD). */
-export async function compressPhoto(file: File, maxEdge = 1600, quality = 0.8): Promise<string> {
+export async function compressPhoto(file: File, maxEdge = 1600, quality = 0.8): Promise<Blob> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
   const { width, height } = computeImageTarget(bitmap.width, bitmap.height, maxEdge)
   const canvas = document.createElement('canvas')
@@ -45,5 +45,10 @@ export async function compressPhoto(file: File, maxEdge = 1600, quality = 0.8): 
   canvas.height = height
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, width, height)
   bitmap.close()
-  return canvas.toDataURL('image/jpeg', quality)
+  // ADR-0022: als BINÄR-Blob (nicht Data-URL) — spart ~33 % gegenüber Base64 und
+  // reist über den Foto-Upload-Endpoint (bzw. offline in die Blob-Outbox).
+  return await new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('Foto-Komprimierung fehlgeschlagen'))),
+      'image/jpeg', quality))
 }
