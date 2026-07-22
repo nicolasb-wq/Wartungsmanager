@@ -49,12 +49,46 @@ public sealed record RoomInput(string? Name)
 // ---- §3 Anlagen ----
 public sealed record AssetDto(
     Guid Id, Guid PropertyId, Guid? RoomId, Guid? CategoryId, string Label,
-    string? Manufacturer, string? Model, string? SerialNumber, DateOnly? InstalledOn)
+    string? Manufacturer, string? Model, string? SerialNumber, DateOnly? InstalledOn,
+    DateTimeOffset UpdatedAt)   // ADR-0023: Client merkt sich das als `base` für Merge/Delete
 {
     public static AssetDto From(Asset a) => new(
         a.Id, a.PropertyId, a.RoomId, a.AssetCategoryId, a.Label,
-        a.Manufacturer, a.Model, a.SerialNumber, a.InstalledOn);
+        a.Manufacturer, a.Model, a.SerialNumber, a.InstalledOn, a.UpdatedAt);
 }
+
+// ---- §3 Anlagen: feldweiser Merge (ADR-0023) ----
+/// <summary>Werte eines Feld-Sets. Bei Base/Patch zählen nur die in ChangedFields
+/// genannten Felder — so bleibt „nicht geändert" von „auf null gesetzt" unterscheidbar.</summary>
+public sealed record AssetFields(
+    Guid? RoomId, Guid? CategoryId, string? Label,
+    string? Manufacturer, string? Model, string? SerialNumber, DateOnly? InstalledOn)
+{
+    /// <summary>In eine Asset-Trägerinstanz (nur Feldwerte, PropertyId irrelevant).</summary>
+    public Asset ToCarrier() => new()
+    {
+        Label = Label ?? "",   // required; bei nicht geändertem Label ungenutzt
+        RoomId = RoomId, AssetCategoryId = CategoryId,
+        Manufacturer = PropertyInput.Norm(Manufacturer), Model = PropertyInput.Norm(Model),
+        SerialNumber = PropertyInput.Norm(SerialNumber), InstalledOn = InstalledOn,
+    };
+}
+
+/// <summary>Merge-Patch: NUR geänderte Felder (ChangedFields), je Feld Ausgangswert
+/// (Base) + neuer Wert (Patch), plus EditedAt (LWW-Tiebreak bei echtem Feldkonflikt).</summary>
+public sealed record AssetMergePatch(
+    string[] ChangedFields, AssetFields Base, AssetFields Patch, DateTimeOffset EditedAt)
+{
+    public IResult? Validate() => new Validator()
+        .Check(ChangedFields is { Length: > 0 }, "changedFields", "Kein geändertes Feld angegeben.")
+        .Check(!ChangedFields.Contains("label") || !string.IsNullOrWhiteSpace(Patch.Label),
+            "label", "Die Anlagenbezeichnung darf nicht leer sein.")
+        .ToResult();
+}
+
+/// <summary>Antwort des Merge: die zusammengeführte Anlage + Felder, bei denen ein
+/// zwischenzeitlicher Server-Konflikt erkannt und per LWW aufgelöst wurde.</summary>
+public sealed record AssetMergeResult(AssetDto Asset, string[] Conflicts);
 
 public sealed record AssetInput(
     Guid? RoomId, Guid? CategoryId, string? Label,

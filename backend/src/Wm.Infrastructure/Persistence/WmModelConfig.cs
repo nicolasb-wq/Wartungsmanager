@@ -90,6 +90,11 @@ internal static class WmModelConfig
         // EF muss beim INSERT auf die id verzichten (serverseitig erzeugt).
         b.Entity<Wm.Domain.Audit.AuditLog>().Property(a => a.Id).ValueGeneratedOnAdd();
 
+        // Asset.updated_at (Migration 024, ADR-0023): beim INSERT setzt die DB den
+        // Default now() (ValueGeneratedOnAdd), beim UPDATE schreibt der App-Code den
+        // neuen Wert (feldweiser Merge). deleted_at ist ein normales nullable-Feld.
+        b.Entity<Asset>().Property(a => a.UpdatedAt).ValueGeneratedOnAdd();
+
         // Soft-Delete-Filter auf Customer (RLS schützt Tenant, DeletedAt schützt vor
         // Anzeige gelöschter Datensätze — kombiniert mit dem Tenant-Filter in WmDbContext).
         // Hinweis: Der Tenant-QueryFilter wird in WmDbContext gesetzt; hier NICHT

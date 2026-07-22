@@ -28,4 +28,10 @@ public class Asset : ITenantEntity
     public DateOnly? InstalledOn { get; set; }
     public Guid QrToken { get; set; }   // Nutzung: V1.1, Token ab Tag 1 (AP 3.3)
     public DateTimeOffset CreatedAt { get; set; }
+    /// <summary>Offline-Schreiben (ADR-0023): Zeilen-Zeitstempel, im App-Code bei
+    /// jedem Update gesetzt. LWW-Tiebreak beim feldweisen Merge + Löschkonflikt-Basis.</summary>
+    public DateTimeOffset UpdatedAt { get; set; }
+    /// <summary>Tombstone (ADR-0023): Soft-Delete wie Customer. Reads blenden ≠ null aus;
+    /// die Zeile bleibt für Referenzen (Wartungsplan/Protokoll) erhalten.</summary>
+    public DateTimeOffset? DeletedAt { get; set; }
 }

@@ -5,6 +5,14 @@ using Wm.Infrastructure.Persistence;
 
 namespace Wm.Infrastructure.Repositories;
 
+/// <summary>Ergebnis eines feldweisen Asset-Merges (ADR-0023): die zusammengeführte
+/// Anlage + Namen der Felder, bei denen ein zwischenzeitlicher Server-Konflikt per
+/// LWW aufgelöst wurde. null-Rückgabe der Methode = Anlage nicht (mehr) vorhanden.</summary>
+public sealed record AssetMergeOutcome(Asset Asset, IReadOnlyList<string> Conflicts);
+
+/// <summary>Ausgang einer Tombstone-Löschung (ADR-0023).</summary>
+public enum AssetDeleteOutcome { Deleted, NotFound, Conflict }
+
 /// <summary>
 /// B6 — CRUD-Adapter für Objekte, Räume, Anlagen, Katalog (Vertrag §3). Alle
 /// Entities sind ITenantEntity ⇒ Tenant-QueryFilter + RLS greifen automatisch;
@@ -61,9 +69,10 @@ public sealed class AssetsRepository(WmDbContext ctx)
         }, ct);
 
     // ---- Anlagen ----
+    // Soft-Delete (ADR-0023): gelöschte Anlagen (deleted_at ≠ null) NICHT auflisten.
     public Task<IReadOnlyList<Asset>> AssetsByPropertyAsync(Guid propertyId, CancellationToken ct = default)
         => ctx.InTxAsync<IReadOnlyList<Asset>>(async () => await ctx.Assets.AsNoTracking()
-            .Where(a => a.PropertyId == propertyId)
+            .Where(a => a.PropertyId == propertyId && a.DeletedAt == null)
             .OrderBy(a => a.Label).ToListAsync(ct), ct);
 
     public Task<Asset?> CreateAssetAsync(Guid propertyId, Asset entity, CancellationToken ct = default)
@@ -79,7 +88,7 @@ public sealed class AssetsRepository(WmDbContext ctx)
     public Task<Asset?> UpdateAssetAsync(Guid id, Asset values, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
-            var existing = await ctx.Assets.SingleOrDefaultAsync(a => a.Id == id, ct);
+            var existing = await ctx.Assets.SingleOrDefaultAsync(a => a.Id == id && a.DeletedAt == null, ct);
             if (existing is null) return null;
             existing.RoomId = values.RoomId;
             existing.AssetCategoryId = values.AssetCategoryId;
@@ -88,8 +97,72 @@ public sealed class AssetsRepository(WmDbContext ctx)
             existing.Model = values.Model;
             existing.SerialNumber = values.SerialNumber;
             existing.InstalledOn = values.InstalledOn;
+            existing.UpdatedAt = DateTimeOffset.UtcNow;
             await ctx.SaveChangesAsync(ct);
             return (Asset?)existing;
+        }, ct);
+
+    // Feldweiser Merge (ADR-0023): NUR die in `changed` genannten Felder anwenden.
+    // Je Feld: aktueller Serverwert == base ⇒ Server hat das Feld nicht angefasst ⇒
+    // sauber übernehmen. Sonst echter Feldkonflikt ⇒ LWW (editedAt > updated_at ⇒
+    // Client gewinnt, sonst Server) + Feld in `conflicts` melden. So mergen disjunkte
+    // Edits konfliktfrei, und nur „beide ändern DASSELBE Feld" ist ein Konflikt.
+    public Task<AssetMergeOutcome?> UpdateAssetMergeAsync(
+        Guid id, IReadOnlyCollection<string> changed, Asset baseV, Asset patchV,
+        DateTimeOffset editedAt, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var e = await ctx.Assets.SingleOrDefaultAsync(a => a.Id == id && a.DeletedAt == null, ct);
+            if (e is null) return (AssetMergeOutcome?)null;
+
+            var conflicts = new List<string>();
+            var serverNewer = e.UpdatedAt > editedAt;   // Tiebreak bei Feldkonflikt
+            var touched = false;
+
+            bool Apply<T>(string name, Func<Asset, T> get, Action<Asset, T> set)
+            {
+                if (!changed.Contains(name)) return false;
+                var cur = get(e);
+                var cmp = EqualityComparer<T>.Default;
+                if (!cmp.Equals(cur, get(baseV)))   // Server hat dieses Feld auch geändert
+                {
+                    conflicts.Add(name);
+                    if (serverNewer) return false;   // Server gewinnt ⇒ Feld unverändert
+                }
+                set(e, get(patchV));
+                return true;
+            }
+
+            var any =
+                Apply("label", a => a.Label, (a, v) => a.Label = v)
+              | Apply("roomId", a => a.RoomId, (a, v) => a.RoomId = v)
+              | Apply("categoryId", a => a.AssetCategoryId, (a, v) => a.AssetCategoryId = v)
+              | Apply("manufacturer", a => a.Manufacturer, (a, v) => a.Manufacturer = v)
+              | Apply("model", a => a.Model, (a, v) => a.Model = v)
+              | Apply("serialNumber", a => a.SerialNumber, (a, v) => a.SerialNumber = v)
+              | Apply("installedOn", a => a.InstalledOn, (a, v) => a.InstalledOn = v);
+            touched = any;
+
+            if (touched)
+            {
+                e.UpdatedAt = DateTimeOffset.UtcNow;
+                await ctx.SaveChangesAsync(ct);
+            }
+            return (AssetMergeOutcome?)new AssetMergeOutcome(e, conflicts);
+        }, ct);
+
+    // Tombstone-Löschung (ADR-0023): wurde die Anlage seit baseUpdatedAt serverseitig
+    // geändert ⇒ Löschkonflikt (nicht still eine neuere Version löschen). Sonst Soft-Delete.
+    public Task<AssetDeleteOutcome> DeleteAssetAsync(
+        Guid id, DateTimeOffset? baseUpdatedAt, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var e = await ctx.Assets.SingleOrDefaultAsync(a => a.Id == id && a.DeletedAt == null, ct);
+            if (e is null) return AssetDeleteOutcome.NotFound;
+            if (baseUpdatedAt is { } b && e.UpdatedAt > b) return AssetDeleteOutcome.Conflict;
+            e.DeletedAt = DateTimeOffset.UtcNow;
+            await ctx.SaveChangesAsync(ct);
+            return AssetDeleteOutcome.Deleted;
         }, ct);
 
     // ---- Katalog (System org=NULL + eigene, catalog_read-Policy) ----

@@ -72,6 +72,35 @@ public static class AssetEndpoints
             return updated is null ? NotFound("Anlage nicht gefunden.") : Results.Ok(AssetDto.From(updated));
         });   // Feldarbeit: Techniker korrigiert Anlagen-Stammdaten (z. B. Seriennummer) vor Ort (ADR-0014)
 
+        // PATCH = offline-/mergefähiger Schreibweg (ADR-0023): NUR geänderte Felder,
+        // feldweiser Merge mit LWW-Konfliktauflösung. Antwort meldet aufgelöste Konflikte.
+        api.MapPatch("/assets/{id:guid}", async (
+            Guid id, AssetMergePatch patch, AssetsRepository repo, CancellationToken ct) =>
+        {
+            if (patch.Validate() is { } problem) return problem;
+            var outcome = await repo.UpdateAssetMergeAsync(
+                id, patch.ChangedFields, patch.Base.ToCarrier(), patch.Patch.ToCarrier(), patch.EditedAt, ct);
+            return outcome is null
+                ? NotFound("Anlage nicht gefunden.")
+                : Results.Ok(new AssetMergeResult(AssetDto.From(outcome.Asset), outcome.Conflicts.ToArray()));
+        });   // Feldarbeit/offline: Stammdaten ändern mit feldweisem Merge (ADR-0023)
+
+        // Tombstone-Löschung (ADR-0023): baseUpdatedAt = Stand, den der Client sah.
+        // Serverseitig zwischenzeitlich geändert ⇒ 409 Löschkonflikt.
+        api.MapDelete("/assets/{id:guid}", async (
+            Guid id, DateTimeOffset? baseUpdatedAt, AssetsRepository repo, CancellationToken ct) =>
+        {
+            var r = await repo.DeleteAssetAsync(id, baseUpdatedAt, ct);
+            return r switch
+            {
+                AssetDeleteOutcome.Deleted => Results.NoContent(),
+                AssetDeleteOutcome.Conflict => Results.Problem(
+                    statusCode: StatusCodes.Status409Conflict, title: "Löschkonflikt",
+                    detail: "Die Anlage wurde zwischenzeitlich geändert. Bitte erneut prüfen."),
+                _ => NotFound("Anlage nicht gefunden."),
+            };
+        });   // Feldarbeit/offline: Anlage löschen (Soft-Delete) mit Löschkonflikt-Schutz (ADR-0023)
+
         // ---- Katalog (Umlaut-/case-insensitive Suche ≡ Mock) ----
         api.MapGet("/asset-categories", async (
             string? search, AssetsRepository repo, CancellationToken ct) =>
