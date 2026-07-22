@@ -188,6 +188,7 @@ export function createHttpCustomers(): CustomersApi {
     remove: (id) => apiFetch<void>(`/customers/${id}`, { method: 'DELETE' }),
     anonymize: (id) => apiFetch<void>(`/customers/${id}/anonymize`, { method: 'POST' }),
     exportData: (id) => apiFetchBlob(`/customers/${id}/export`),
+    exportPdf: (id) => apiFetchBlob(`/customers/${id}/export.pdf`),
     retentionCandidates: () => apiFetch<RetentionInfo>('/customers/retention-candidates'),
     exportCsv: () => apiFetchBlob('/customers/export.csv'),
     importCsv: (file: File) => {

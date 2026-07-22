@@ -91,6 +91,29 @@ public static class CustomerEndpoints
             return Results.Json(export);
         }).RequireAuthorization("admin");
 
+        // DSGVO-Auskunft als PDF (ADR-0042): dieselbe Datenbasis wie der JSON-Export,
+        // aber als menschenlesbares, ausdruckbares Dokument (Art. 15 — der Betroffene
+        // soll die Auskunft in verständlicher Form erhalten). Gerendert über dieselbe
+        // HTML→PDF-Brücke wie das Protokoll-PDF. Ebenfalls admin-gated + auditiert.
+        group.MapGet("/{id:guid}/export.pdf", async (
+            Guid id, CustomerRepository repo, MeRepository me,
+            Wm.Infrastructure.Pdf.IProtocolPdfRenderer renderer,
+            AuditLogger audit, HttpContext http, CancellationToken ct) =>
+        {
+            var export = await repo.ExportAsync(id, ct);
+            if (export is null)
+                return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
+                    detail: "Kunde nicht gefunden.");
+            var actor = http.ActorUserId();
+            var profile = actor is { } uid ? await me.GetProfileAsync(uid, ct) : null;
+            var html = Wm.Infrastructure.Pdf.CustomerExportHtmlDocument.Render(export, profile?.OrgName ?? "");
+            var pdf = await renderer.RenderAsync(html, ct);
+            await audit.AppendAsync(http.ActorUserId(), "customer.exported.pdf", "customer", id.ToString(),
+                "DSGVO-Auskunft (Art. 15) als PDF erstellt.", ct);
+            http.Response.Headers.ContentDisposition = $"attachment; filename=\"kunde-{id}-auskunft.pdf\"";
+            return Results.File(pdf, "application/pdf");
+        }).RequireAuthorization("admin");
+
         // Datenaufbewahrung (ADR-0035): listet soft-gelöschte Kunden, deren Löschung
         // länger als die Aufbewahrungsfrist zurückliegt (Default 10 Jahre, konfigurierbar
         // via Retention:CustomerYears) und die noch PII tragen. Read-only Bericht;

@@ -121,4 +121,42 @@ public sealed class GdprExportTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal(HttpStatusCode.Forbidden,
             (await tech.GetAsync($"/api/v1/customers/{customerId}/export")).StatusCode);
     }
+
+    // ---- PDF-Variante (ADR-0042): dieselbe Datenbasis, gerendert über Chromium ----
+
+    private static bool ChromiumAvailable =>
+        File.Exists(Environment.GetEnvironmentVariable("WM_CHROMIUM") ?? "/opt/pw-browsers/chromium");
+
+    [Fact]
+    public async Task Export_Pdf_liefert_echtes_PDF()
+    {
+        if (!ChromiumAvailable) return;   // ohne Browser übersprungen (wie PdfEndpointTests)
+        var (client, customerId, _) = await Seed();
+
+        var resp = await client.GetAsync($"/api/v1/customers/{customerId}/export.pdf");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Equal("application/pdf", resp.Content.Headers.ContentType!.MediaType);
+        Assert.Contains("attachment", resp.Content.Headers.ContentDisposition?.ToString() ?? "");
+        var bytes = await resp.Content.ReadAsByteArrayAsync();
+        Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(bytes, 0, 4));   // PDF-Magic
+        Assert.True(bytes.Length > 1000);
+    }
+
+    [Fact]
+    public async Task Export_Pdf_fremder_Org_ist_404()
+    {
+        var (_, customerId, _) = await Seed();
+        var other = await RegisterClientAsync();
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await other.GetAsync($"/api/v1/customers/{customerId}/export.pdf")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Export_Pdf_braucht_Admin_Rolle()
+    {
+        var (client, customerId, _) = await Seed();
+        var tech = await ClientForRoleAsync(client, "technician");
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await tech.GetAsync($"/api/v1/customers/{customerId}/export.pdf")).StatusCode);
+    }
 }

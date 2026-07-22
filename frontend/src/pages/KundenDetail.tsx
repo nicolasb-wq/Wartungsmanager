@@ -29,20 +29,23 @@ export default function KundenDetail() {
   const navigate = useNavigate()
   const { isOffice, isAdmin } = useAuth()   // Stammdatenpflege ist Büro/Dispo (ADR-0014); Techniker sieht die Akte nur lesend
   const [neuesObjekt, setNeuesObjekt] = useState(false)
-  const [auskunftBusy, setAuskunftBusy] = useState(false)
+  const [auskunftBusy, setAuskunftBusy] = useState<null | 'json' | 'pdf'>(null)
   const [auskunftFehler, setAuskunftFehler] = useState(false)
 
-  // DSGVO-Auskunft (Art. 15, ADR-0029): lädt den PII-Datenbestand als JSON herunter.
-  async function auskunftLaden() {
-    setAuskunftBusy(true); setAuskunftFehler(false)
+  // DSGVO-Auskunft (Art. 15): lädt den PII-Datenbestand herunter — als maschinenlesbares
+  // JSON (ADR-0029) ODER als ausdruckbares PDF (ADR-0042). Gleiche Datenbasis.
+  async function auskunftLaden(format: 'json' | 'pdf') {
+    setAuskunftBusy(format); setAuskunftFehler(false)
     try {
-      const blob = await customersApi.exportData(id)
+      const blob = format === 'pdf'
+        ? await customersApi.exportPdf(id)
+        : await customersApi.exportData(id)
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
-      a.href = url; a.download = `kunde-${id}-auskunft.json`
+      a.href = url; a.download = `kunde-${id}-auskunft.${format}`
       document.body.appendChild(a); a.click(); a.remove()
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
-    } catch { setAuskunftFehler(true) } finally { setAuskunftBusy(false) }
+    } catch { setAuskunftFehler(true) } finally { setAuskunftBusy(null) }
   }
 
   const createProperty = useMutation({
@@ -113,16 +116,25 @@ export default function KundenDetail() {
         <div className="mt-10 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
           <h2 className="text-sm font-semibold">DSGVO-Auskunft (Art. 15)</h2>
           <p className="mt-1 text-sm text-(--color-ink-muted)">
-            Lädt den vollständigen personenbezogenen Datenbestand dieses Kunden als JSON
-            herunter — Stammdaten, Objekte, Wartungshistorie und Versandjournal. Der Vorgang
-            wird protokolliert.
+            Lädt den vollständigen personenbezogenen Datenbestand dieses Kunden herunter —
+            Stammdaten, Objekte, Wartungshistorie und Versandjournal. Als <strong>PDF</strong>
+            {' '}zum Aushändigen oder als <strong>JSON</strong> zur Weiterverarbeitung. Der
+            Vorgang wird protokolliert.
           </p>
-          <button
-            disabled={auskunftBusy}
-            onClick={auskunftLaden}
-            className="mt-3 rounded border border-(--color-line) px-3 py-1.5 text-sm font-medium disabled:opacity-40">
-            {auskunftBusy ? 'Erstelle Auskunft …' : 'Auskunft als JSON herunterladen'}
-          </button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              disabled={auskunftBusy !== null}
+              onClick={() => auskunftLaden('pdf')}
+              className="rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
+              {auskunftBusy === 'pdf' ? 'Erstelle PDF …' : 'Auskunft als PDF'}
+            </button>
+            <button
+              disabled={auskunftBusy !== null}
+              onClick={() => auskunftLaden('json')}
+              className="rounded border border-(--color-line) px-3 py-1.5 text-sm font-medium disabled:opacity-40">
+              {auskunftBusy === 'json' ? 'Erstelle JSON …' : 'Auskunft als JSON'}
+            </button>
+          </div>
           {auskunftFehler && (
             <p role="alert" className="mt-2 text-sm text-(--color-overdue)">
               Auskunft fehlgeschlagen. Bitte erneut versuchen.

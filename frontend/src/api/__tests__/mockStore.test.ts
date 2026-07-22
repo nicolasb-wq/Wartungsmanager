@@ -74,6 +74,15 @@ describe('MockStore (Schnittstellen-Vertrag der späteren API)', () => {
     await expect(api.exportData(crypto.randomUUID())).rejects.toThrow()
   })
 
+  it('DSGVO-Auskunft als PDF (ADR-0042): PDF-Blob des Kunden', async () => {
+    const kunde = mk('Max Mustermann')
+    const api = createMockStore([kunde])
+    const blob = await api.exportPdf(kunde.id)
+    expect(blob.type).toBe('application/pdf')
+    expect(await blob.text()).toContain('%PDF')
+    await expect(api.exportPdf(crypto.randomUUID())).rejects.toThrow()
+  })
+
   it('Retention: nur soft-gelöschte, nicht anonymisierte Kunden sind Kandidaten', async () => {
     const geloescht = mk('Alt Gelöscht')
     const aktiv = mk('Aktiv')

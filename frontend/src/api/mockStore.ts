@@ -73,6 +73,13 @@ export function createMockStore(seed: Customer[] = defaultSeed()): CustomersApi 
       }
       return new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' })
     },
+    async exportPdf(id) {
+      // DSGVO-Auskunft als PDF (ADR-0042): Demo-Parität — das echte HTML→PDF-Rendering
+      // (Chromium) prüft der Real-Modus/Backend-Test; hier nur ein PDF-Blob mit Magic.
+      const c = data.find((x) => x.id === id)
+      if (!c) throw new Error('Kunde nicht gefunden.')
+      return new Blob([`%PDF-1.4 DSGVO-Auskunft ${c.displayName}`], { type: 'application/pdf' })
+    },
     async retentionCandidates(): Promise<RetentionInfo> {
       // Demo: soft-gelöschte, noch nicht anonymisierte Kunden. Der Fristen-Vergleich
       // (deleted_at älter als N Jahre) sitzt im Backend; der Mock kennt keine Zeitstempel.

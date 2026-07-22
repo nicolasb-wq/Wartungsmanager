@@ -3,6 +3,16 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **DSGVO-Auskunft (Art. 15) auch als PDF** (2026-07-22, ADR-0042, ergänzt ADR-0029):
+  `GET /customers/{id}/export.pdf` (admin, auditiert) liefert denselben personenbezogenen
+  Datenbestand wie der JSON-Export, aber als menschenlesbares, ausdruckbares A4-PDF —
+  gerendert über DIESELBE HTML→PDF-Brücke wie das Protokoll-PDF (kein zweiter Renderer).
+  Neue reine Vorlage `CustomerExportHtmlDocument` (voll HTML-escaped ⇒ keine
+  Dokumentfälschung; keine Foto-Binärdaten ⇒ kein SSRF). Kundenakte bietet nun „Auskunft
+  als PDF" + „als JSON". **Bewiesen:** Backend-Unit (HTML: Sektionen/PII, Foto als ZAHL,
+  Escaping, keine externen Ressourcen), Integration (`export.pdf` → echtes `%PDF` gegen
+  Chromium, fremde Org 404, Techniker 403), 173 Integrationstests grün; Frontend
+  Mock-Parität + 139 Vitest, tsc + Build grün.
 - ✅ **Wochen-Digest mit Datenaufbewahrungs-Zeile** (2026-07-22, ADR-0041, macht die
   Retention-Pflicht aus ADR-0035 zum Push): der montägliche interne Digest zeigt jetzt
   „🗂 N gelöschte Kunden zur Datenaufbewahrung fällig (Anonymisierung ausstehend)", sobald

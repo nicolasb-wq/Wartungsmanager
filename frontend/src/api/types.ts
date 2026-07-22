@@ -64,6 +64,9 @@ export interface CustomersApi {
   /** DSGVO-Auskunft (Art. 15, ADR-0029): lädt den vollständigen personenbezogenen
    *  Datenbestand des Kunden als JSON-Blob (Download). Admin-only, auditiert. */
   exportData(id: string): Promise<Blob>
+  /** DSGVO-Auskunft als PDF (ADR-0042): dieselbe Datenbasis wie exportData, aber als
+   *  menschenlesbares, ausdruckbares Dokument. Admin-only, auditiert. */
+  exportPdf(id: string): Promise<Blob>
   /** Datenaufbewahrung (ADR-0035): soft-gelöschte Kunden, deren Löschung länger als
    *  die Frist zurückliegt (Bericht — Admin bestätigt die Anonymisierung). Admin-only. */
   retentionCandidates(): Promise<RetentionInfo>
