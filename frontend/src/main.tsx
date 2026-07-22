@@ -1,9 +1,10 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './index.css'
 import App from './App'
+import TerminVerschieben from './pages/TerminVerschieben'
 import { AuthProvider } from './auth/AuthContext'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { startProtocolAutoSync } from './api/offline'
@@ -25,9 +26,20 @@ createRoot(document.getElementById('root')!).render(
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
-          <AuthProvider>
-            <App />
-          </AuthProvider>
+          {/* ADR-0049: die login-lose Verschiebe-Seite liegt VOR dem Auth-Gate —
+              der Kunde hat keine Sitzung. Alles andere ist die geschützte App
+              (AuthProvider bootet erst hier, kein Auth-Call auf /termin/*). */}
+          <Routes>
+            <Route path="/termin/:token" element={<TerminVerschieben />} />
+            <Route
+              path="/*"
+              element={
+                <AuthProvider>
+                  <App />
+                </AuthProvider>
+              }
+            />
+          </Routes>
         </BrowserRouter>
       </QueryClientProvider>
     </ErrorBoundary>

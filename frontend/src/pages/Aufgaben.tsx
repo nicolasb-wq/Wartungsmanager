@@ -374,6 +374,14 @@ export default function Aufgaben() {
                   </td>
                   <td className={`p-3 ${a === 'overdue' ? 'font-medium text-(--color-overdue)' : ''}`}>
                     {a === 'overdue' ? 'Überfällig' : statusLabel[t.status]}
+                    {/* ADR-0049: Wunschtermin des Kunden (login-los per Mail-Link).
+                        Das Büro bestätigt ihn über „Umterminieren". */}
+                    {t.customerRequestedDate && (
+                      <span className="mt-1 block text-xs font-medium text-(--color-accent)">
+                        📅 Kundenwunsch: {new Date(t.customerRequestedDate + 'T00:00:00')
+                          .toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                      </span>
+                    )}
                   </td>
                   <td className="hidden p-3 text-(--color-ink-muted) md:table-cell">
                     {techName(t.technicianId)}

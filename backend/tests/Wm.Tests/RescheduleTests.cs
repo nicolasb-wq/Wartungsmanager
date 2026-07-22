@@ -1,0 +1,75 @@
+using System.Text;
+using Wm.Domain.Maintenance;
+using Wm.Domain.Maintenance.Application;
+using TaskStatus = Wm.Domain.Maintenance.TaskStatus;
+
+namespace Wm.Tests;
+
+/// <summary>ADR-0049 — login-loses Verschieben: Token-Signatur + Fenster-Regeln (rein).</summary>
+public static class RescheduleTests
+{
+    private static readonly byte[] Secret = Encoding.UTF8.GetBytes("test-reschedule-secret-0123456789");
+    private static readonly byte[] Other = Encoding.UTF8.GetBytes("ein-ganz-anderes-geheimnis-xxxxxx");
+    private static readonly DateOnly Today = new(2026, 7, 7);   // ein Dienstag
+
+    public static IEnumerable<(string, Action)> All => new (string, Action)[]
+    {
+        ("Token: erzeugt & validiert dieselbe Aufgaben-Id (Round-Trip)", () =>
+        {
+            var task = Guid.NewGuid();
+            var token = RescheduleToken.Create(task, Secret);
+            Assert.True(RescheduleToken.TryValidate(token, Secret, out var got));
+            Assert.Equal(task, got);
+        }),
+
+        ("Token: falsches Secret ⇒ ungültig (Angreifer kennt Serverschlüssel nicht)", () =>
+        {
+            var token = RescheduleToken.Create(Guid.NewGuid(), Secret);
+            Assert.False(RescheduleToken.TryValidate(token, Other, out _));
+        }),
+
+        ("Token: manipulierte Signatur/Struktur ⇒ ungültig", () =>
+        {
+            var token = RescheduleToken.Create(Guid.NewGuid(), Secret);
+            Assert.False(RescheduleToken.TryValidate(token + "ff", Secret, out _));
+            Assert.False(RescheduleToken.TryValidate("kein-punkt-format", Secret, out _));
+            // Feed-Token (3 Teile) darf NICHT als Verschiebe-Token durchgehen.
+            Assert.False(RescheduleToken.TryValidate("aa.bb.cc", Secret, out _));
+        }),
+
+        ("Fenster: frühestes Datum ist morgen, aber nicht vor Fensterbeginn", () =>
+        {
+            // Fenster beginnt in der Zukunft ⇒ MinDate = Fensterbeginn.
+            Assert.Equal(new DateOnly(2026, 7, 20),
+                RescheduleWindow.MinDate(new DateOnly(2026, 7, 20), Today));
+            // Fenster hat schon begonnen ⇒ MinDate = morgen.
+            Assert.Equal(Today.AddDays(1),
+                RescheduleWindow.MinDate(new DateOnly(2026, 7, 1), Today));
+        }),
+
+        ("Fenster: IsAllowed nur zwischen MinDate und DueUntil", () =>
+        {
+            var from = new DateOnly(2026, 7, 1); var until = new DateOnly(2026, 7, 31);
+            Assert.True(RescheduleWindow.IsAllowed(Today.AddDays(1), from, until, Today));   // morgen ok
+            Assert.False(RescheduleWindow.IsAllowed(Today, from, until, Today));              // heute zu früh
+            Assert.False(RescheduleWindow.IsAllowed(new DateOnly(2026, 8, 1), from, until, Today)); // nach Fenster
+        }),
+
+        ("Fenster: Vorschläge sind Werktage im Fenster, begrenzt", () =>
+        {
+            var s = RescheduleWindow.Suggestions(new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 31), Today, max: 4);
+            Assert.Equal(4, s.Count);
+            Assert.True(s.All(d => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)));
+            Assert.True(s.All(d => d >= Today.AddDays(1) && d <= new DateOnly(2026, 7, 31)));
+            Assert.True(s.Zip(s.Skip(1)).All(p => p.First < p.Second));   // aufsteigend, eindeutig
+        }),
+
+        ("Verschiebbar: offene/terminierte Aufgaben ja, abgeschlossene/storniert nein", () =>
+        {
+            Assert.True(RescheduleWindow.IsReschedulable(TaskStatus.Due));
+            Assert.True(RescheduleWindow.IsReschedulable(TaskStatus.Scheduled));
+            Assert.False(RescheduleWindow.IsReschedulable(TaskStatus.Completed));
+            Assert.False(RescheduleWindow.IsReschedulable(TaskStatus.Cancelled));
+        }),
+    };
+}

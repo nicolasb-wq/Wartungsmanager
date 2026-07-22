@@ -32,5 +32,8 @@ public class MaintenanceTask : ITenantEntity
     public Guid? AssignedUserId { get; set; }
     public DateTimeOffset? ScheduledStart { get; set; }
     public DateTimeOffset? ScheduledEnd { get; set; }
+    /// <summary>ADR-0049: vom Kunden online gewünschtes Verschiebe-Datum (Büro bestätigt).</summary>
+    public DateOnly? CustomerRequestedDate { get; set; }
+    public DateTimeOffset? CustomerRequestedAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }

@@ -102,16 +102,19 @@ export default function App() {
             </span>
           </div>
         )}
+        {/* Relative Pfade: diese <Routes> sind Nachfahren der /*-Route in main.tsx
+            (login-lose /termin/:token liegt davor). Absolute Pfade wären hier
+            unter dem Splat-Parent ungültig. Die NavLinks bleiben absolut. */}
         <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/kunden" element={<Kunden />} />
-          <Route path="/kunden/:id" element={<KundenDetail />} />
-          <Route path="/aufgaben" element={<Aufgaben />} />
-          <Route path="/plan" element={<Plan />} />
-          <Route path="/heute" element={<Heute />} />
-          <Route path="/protokoll/:protocolId" element={<Protokoll />} />
-          <Route path="/chancen" element={<Verkaufschancen />} />
-          <Route path="/einstellungen" element={<Einstellungen />} />
+          <Route index element={<Dashboard />} />
+          <Route path="kunden" element={<Kunden />} />
+          <Route path="kunden/:id" element={<KundenDetail />} />
+          <Route path="aufgaben" element={<Aufgaben />} />
+          <Route path="plan" element={<Plan />} />
+          <Route path="heute" element={<Heute />} />
+          <Route path="protokoll/:protocolId" element={<Protokoll />} />
+          <Route path="chancen" element={<Verkaufschancen />} />
+          <Route path="einstellungen" element={<Einstellungen />} />
         </Routes>
       </main>
 

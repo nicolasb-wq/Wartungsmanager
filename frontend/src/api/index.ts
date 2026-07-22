@@ -12,16 +12,17 @@ import { createMockFeed } from './mockFeed'
 import { createMockMe, createMockOrgSettings, createMockUsers } from './mockUsers'
 import { createMockAudit } from './mockAudit'
 import { createMockJobs } from './mockJobs'
+import { createMockReschedule } from './mockReschedule'
 import {
   createHttpAuth, createHttpCustomers, createHttpTasks, createHttpAssets, createHttpProtocols,
   createHttpFeed, createHttpMe, createHttpUsers, createHttpOrgSettings, createHttpAudit,
-  createHttpJobs,
+  createHttpJobs, createHttpReschedule,
 } from './http/httpApis'
 import { isNativePlatform } from './platform'
 import { capacitorSecureStore, webSessionStore } from './refreshStore'
 import type {
   AssetsApi, AuditApi, AuthApi, CustomersApi, FeedApi, JobsApi, MeApi, OrgSettingsApi, ProtocolsApi,
-  TasksApi, UsersApi,
+  RescheduleApi, TasksApi, UsersApi,
 } from './types'
 
 const useReal = import.meta.env.VITE_API_MODE === 'real'
@@ -37,6 +38,7 @@ let usersApi: UsersApi
 let orgSettingsApi: OrgSettingsApi
 let auditApi: AuditApi
 let jobsApi: JobsApi
+let rescheduleApi: RescheduleApi
 
 if (useReal) {
   // Stufe-2.2: In der nativen App (Capacitor) reist der Refresh-Token im Body und
@@ -56,6 +58,7 @@ if (useReal) {
   orgSettingsApi = createHttpOrgSettings()
   auditApi = createHttpAudit()
   jobsApi = createHttpJobs()
+  rescheduleApi = createHttpReschedule()
 } else {
   authApi = createMockAuth()
   feedApi = createMockFeed()
@@ -64,6 +67,7 @@ if (useReal) {
   orgSettingsApi = createMockOrgSettings()
   auditApi = createMockAudit()
   jobsApi = createMockJobs()
+  rescheduleApi = createMockReschedule()
   customersApi = createMockStore()
   const mockTasks = createMockTasks()
   tasksApi = mockTasks
@@ -78,5 +82,5 @@ if (useReal) {
 
 export {
   authApi, customersApi, tasksApi, assetsApi, protocolsApi, feedApi, meApi, usersApi,
-  orgSettingsApi, auditApi, jobsApi,
+  orgSettingsApi, auditApi, jobsApi, rescheduleApi,
 }

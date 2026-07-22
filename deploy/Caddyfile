@@ -14,9 +14,12 @@
     #  /api/*        REST-API
     #  /health(/*)   Liveness (Prozess) + Readiness (/health/ready, DB-Probe)
     #  /feed/*       anonymer ICS-Kalender-Feed (/feed/{token}.ics, außerhalb /api)
+    #  /reschedule/* login-loses Termin-Verschieben (ADR-0049, signierter Token,
+    #                außerhalb /api). Die SPA-Seite dazu liegt unter /termin/* und
+    #                fällt bewusst NICHT hierher (History-Fallback → index.html).
     # Alle müssen proxen — sonst fängt der SPA-Fallback unten den Pfad ab und
     # liefert index.html statt JSON/ICS (z. B. Kalender-Abo → kaputt).
-    @backend path /api/* /health /health/* /feed/*
+    @backend path /api/* /health /health/* /feed/* /reschedule/*
     handle @backend {
         reverse_proxy api:8080
     }

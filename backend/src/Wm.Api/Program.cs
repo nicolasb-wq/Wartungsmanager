@@ -19,6 +19,7 @@ using Wm.Api.Defects;
 using Wm.Api.Feed;
 using Wm.Api.Jobs;
 using Wm.Api.Protocols;
+using Wm.Api.Reschedule;
 using Wm.Api.Tasks;
 using Wm.Api.Users;
 using Wm.Domain.Maintenance.Application;
@@ -116,6 +117,10 @@ var feedSecret = System.Text.Encoding.UTF8.GetBytes(feedSecretRaw);
 builder.Services.AddSingleton(new FeedOptions { Secret = feedSecret });
 builder.Services.AddScoped(sp => new IcsFeedService(
     sp.GetRequiredService<IIcsFeedPort>(), feedSecret));
+// ADR-0049: login-loses Verschieben teilt sich das Feed-Secret (beide HMAC-Public-Tokens).
+builder.Services.AddScoped(sp => new Wm.Domain.Maintenance.Application.CustomerRescheduleService(
+    sp.GetRequiredService<Wm.Domain.Maintenance.Application.ICustomerReschedulePort>(),
+    feedSecret, sp.GetRequiredService<Wm.Domain.Maintenance.Application.IClock>()));
 
 // --- B8: Mail (SMTP/Mailpit oder Logging-Fallback) + Reminder-/Digest-Services ---
 var mailOptions = builder.Configuration.GetSection("Mail").Get<Wm.Infrastructure.Mail.MailOptions>()
@@ -156,6 +161,10 @@ if (jobsEnabled)
 const string AuthEmailKey = "auth-email";   // HttpContext.Items-Schlüssel: von der Peek-Middleware gesetzt
 static bool IsAuthPath(HttpContext c) =>
     (c.Request.Path.Value ?? "").StartsWith("/api/v1/auth", StringComparison.Ordinal);
+// Öffentlicher, login-loser Verschiebe-Pfad (ADR-0049) — pro-IP begrenzt (Defense-in-Depth
+// neben dem HMAC-Token), damit der Schreib-Endpoint nicht als DoS-Fläche dient.
+static bool IsReschedulePath(HttpContext c) =>
+    (c.Request.Path.Value ?? "").StartsWith("/reschedule/", StringComparison.Ordinal);
 static string ClientIp(HttpContext c) =>
     c.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
@@ -171,7 +180,7 @@ builder.Services.AddRateLimiter(limiter =>
     limiter.GlobalLimiter = PartitionedRateLimiter.CreateChained(
         // (1) großzügig pro Quell-IP
         PartitionedRateLimiter.Create<HttpContext, string>(c =>
-            IsAuthPath(c)
+            IsAuthPath(c) || IsReschedulePath(c)
                 ? RateLimitPartition.GetFixedWindowLimiter("ip:" + ClientIp(c),
                     _ => new FixedWindowRateLimiterOptions
                     {
@@ -319,6 +328,7 @@ app.MapPdfEndpoint();
 app.MapDefectEndpoints();
 app.MapJobEndpoints();
 app.MapFeedEndpoints();
+app.MapRescheduleEndpoints();   // ADR-0049: login-loses Verschieben (öffentlich)
 app.MapCsvEndpoints();
 
 app.Run();

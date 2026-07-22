@@ -9,7 +9,8 @@ import type {
   BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, Customer, CustomerInput, CustomersApi,
   DefectRow, DefectStatus, FeedApi, ImportResult, MaintenancePlan, MaintenancePlanInput,
   JobsApi, MaintenanceTask, Me, MeApi, OrgSettings, OrgSettingsApi, Paged, Property, PropertyInput,
-  DigestPreview, Protocol, ProtocolItem, ProtocolsApi, ReminderRun, RetentionInfo, Room, TasksApi, Technician,
+  DigestPreview, Protocol, ProtocolItem, ProtocolsApi, ReminderRun, RescheduleApi, RescheduleView,
+  RetentionInfo, Room, TasksApi, Technician,
   UserInput, UserRole, UsersApi, UserRow,
 } from '../types'
 
@@ -319,5 +320,39 @@ export function createHttpProtocols(): ProtocolsApi {
 
     // C5 (AP 8): PDF als Blob laden (Bearer nötig ⇒ apiFetchBlob, kein <a href>).
     downloadPdf: (protocolId) => apiFetchBlob(`/protocols/${protocolId}/pdf`),
+  }
+}
+
+// ---- ADR-0049: Login-loses Verschieben (öffentlich — OHNE /api/v1, OHNE Bearer) ----
+// Die Endpunkte liegen am API-Ursprung unter /reschedule/* (Caddy proxyt sie
+// getrennt vom SPA-Pfad /termin/*). Die gesamte Sicherheit trägt der signierte
+// Token; darum hier ein nackter fetch statt apiFetch (kein Token, keine Version).
+function rescheduleUrl(token: string): string {
+  const base = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api/v1'
+  // API-Ursprung = Basis OHNE das '/api/v1'-Suffix (funktioniert relativ UND absolut).
+  const root = base.replace(/\/api\/v1\/?$/, '')
+  return `${root}/reschedule/${encodeURIComponent(token)}`
+}
+
+export function createHttpReschedule(): RescheduleApi {
+  return {
+    get: async (token) => {
+      const res = await fetch(rescheduleUrl(token), { headers: { Accept: 'application/json' } })
+      if (!res.ok) throw new ApiError(res.status, 'Termin nicht gefunden oder Link abgelaufen.')
+      return (await res.json()) as RescheduleView
+    },
+    submit: async (token, isoDate) => {
+      const res = await fetch(rescheduleUrl(token), {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: isoDate }),
+      })
+      if (res.status === 422) {
+        const p = (await res.json().catch(() => null)) as { detail?: string } | null
+        throw new ApiError(422, p?.detail ?? 'Dieses Datum ist nicht möglich.', p?.detail)
+      }
+      if (!res.ok) throw new ApiError(res.status, 'Termin nicht gefunden oder Link abgelaufen.')
+      return (await res.json()) as { requestedDate: string }
+    },
   }
 }

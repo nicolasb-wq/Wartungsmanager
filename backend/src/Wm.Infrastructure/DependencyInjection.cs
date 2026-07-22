@@ -47,6 +47,7 @@ public static class DependencyInjection
         services.AddScoped<IProtocolPort, ProtocolEfAdapter>();
         services.AddScoped<IDefectPort, DefectEfAdapter>();
         services.AddScoped<IIcsFeedPort, IcsFeedEfAdapter>();
+        services.AddScoped<ICustomerReschedulePort, CustomerRescheduleEfAdapter>();   // ADR-0049
 
         // Application-Services (framework-frei, nur Ports). NUR was heute
         // vollständig auflösbar ist — ReminderSendService und WeeklyDigestService

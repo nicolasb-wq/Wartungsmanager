@@ -3,6 +3,22 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Login-loses Termin-Verschieben (Portal, Etappe ②a)** (2026-07-22, ADR-0049): der Kunde
+   nennt OHNE Anmeldung über einen signierten Link (`/termin/:token`) einen Wunschtermin —
+   der Wunsch ist ein REQUEST, das Büro bestätigt ihn (Badge „📅 Kundenwunsch" in der
+   Aufgabenliste). Muster wie der ICS-Feed: HMAC-Token (`RescheduleToken`, 2-teilig, teilt
+   das Feed-Secret) + RLS-Lookup-Policy (Migration 029) + Adapter in ZWEI Transaktionen
+   (Erst-Suche org-übergreifend, dann Anzeige im abgeleiteten Org-Scope). Öffentliche
+   Endpunkte `GET/POST /reschedule/{token}` außerhalb der Auth (404 ohne Detail, 422 mit
+   Grund), pro-IP rate-limited; Caddy proxyt `/reschedule/*`, die SPA-Seite liegt getrennt
+   unter `/termin/*`. Vorschläge vorerst schlichte Werktage (Etappe ③ ersetzt sie durch
+   PLZ-Nähe). **Gefundener + behobener Bug:** in EINER Transaktion blieb `app.current_org`
+   die Null-UUID → JOINs leer → 404 trotz gültigem Token; mit direktem Adapter-Test isoliert.
+   **Bewiesen:** 7 Unit (Token/Fenster) → 209 Unit; 4+3 Integration (Endpoint + Adapter-
+   Direkttest) → 183 Integration; 4 Frontend-Vitest (HTTP-Client-Ursprung/422 + Mock-Parität)
+   → 160 Vitest; E2E `reschedule-portal-e2e` (login-los, wählen+absenden+Bestätigung); tsc+Build grün.
+   - **Nächste Etappen (offen):** ②b Mail-Link-Personalisierung je Aufgabe, ③ PLZ-Nähe-
+     Vorschläge, ④ Techniker-Übersicht+Nachrichten, ⑤ Foto→Teil, ⑥ Sprache→Text.
 - ✅ **Staffel-Erinnerungen (einstellbar, Standard 7/2/1)** (2026-07-22, ADR-0048, Etappe ①
    der großen Kunden-Vision): statt EINER Erinnerungsmail jetzt mehrere Stufen je Betrieb
    frei wählbar (Migration 028, `reminder_lead_days_list int[]`). Der Planer feuert je Stufe

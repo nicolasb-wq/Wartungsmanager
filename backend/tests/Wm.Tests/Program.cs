@@ -94,6 +94,9 @@ foreach (var (name, test) in DefectServiceTests.All) Run(name, test);
 Console.WriteLine("\n=== ICS-Feed-Service (AP 5.3) ===");
 foreach (var (name, test) in IcsFeedServiceTests.All) Run(name, test);
 
+Console.WriteLine("\n=== Login-loses Verschieben (ADR-0049) ===");
+foreach (var (name, test) in RescheduleTests.All) Run(name, test);
+
 Console.WriteLine($"\n{passed} bestanden, {failed} fehlgeschlagen.");
 if (failed > 0)
 {

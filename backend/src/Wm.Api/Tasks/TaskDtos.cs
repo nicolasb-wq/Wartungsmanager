@@ -8,12 +8,13 @@ namespace Wm.Api.Tasks;
 public sealed record TaskDto(
     Guid Id, string AssetLabel, string CustomerName, string PostalCode, string City,
     TaskStatus Status, DateOnly DueFrom, DateOnly DueUntil, Guid? TechnicianId,
-    DateTimeOffset? ScheduledStart, DateTimeOffset? ScheduledEnd)
+    DateTimeOffset? ScheduledStart, DateTimeOffset? ScheduledEnd,
+    DateOnly? CustomerRequestedDate)
 {
     public static TaskDto From(TaskRow r) => new(
         r.Id, r.AssetLabel, r.CustomerName, r.PostalCode, r.City,
         r.Status, r.DueFrom, r.DueUntil, r.TechnicianId,
-        r.ScheduledStart, r.ScheduledEnd);
+        r.ScheduledStart, r.ScheduledEnd, r.CustomerRequestedDate);
 }
 
 public sealed record TechnicianDto(Guid Id, string Name)

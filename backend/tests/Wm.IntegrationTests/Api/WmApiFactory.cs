@@ -11,6 +11,12 @@ using Wm.Infrastructure.Mail;
 
 namespace Wm.IntegrationTests.Api;
 
+/// <summary>Feste Test-Geheimnisse für reproduzierbare Tokens (Feed/Reschedule).</summary>
+public static class TestSecrets
+{
+    public const string FeedSecret = "integrationstest-feed-secret-mit-mehr-als-32-zeichen";
+}
+
 /// <summary>Test-Transport: kein SMTP-Netz. Zählt Zustellungen (prozessweit).</summary>
 public sealed class TestMailTransport : IMailTransport
 {
@@ -39,6 +45,9 @@ public sealed class WmApiFactory(string connectionString) : WebApplicationFactor
             {
                 ["ConnectionStrings:App"] = connectionString,
                 ["Auth:JwtSecret"] = "integrationstest-geheimnis-mit-mehr-als-32-zeichen",
+                // Festes Feed-Secret ⇒ reproduzierbare Feed-/Reschedule-Tokens im Test
+                // (sonst würfelt Program.cs im Dev einen zufälligen Wert).
+                ["Feed:Secret"] = TestSecrets.FeedSecret,
             }));
         // Mail hart neutralisieren: appsettings.Development zeigt auf Mailpit
         // (localhost:1025) — im Test gibt es keinen SMTP-Server. Statt am Config-

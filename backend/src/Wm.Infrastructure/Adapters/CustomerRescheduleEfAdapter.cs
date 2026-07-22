@@ -1,0 +1,80 @@
+using Microsoft.EntityFrameworkCore;
+using Wm.Domain.Maintenance;
+using Wm.Domain.Maintenance.Application;
+using Wm.Infrastructure.Persistence;
+using Wm.Infrastructure.Tenancy;
+
+namespace Wm.Infrastructure.Adapters;
+
+/// <summary>
+/// ADR-0049 — EF-Adapter für ICustomerReschedulePort (login-los, SICHERHEITSKRITISCH).
+///
+/// Muster wie der ICS-Feed (IcsFeedEfAdapter): der öffentliche Endpoint hat keinen
+/// Tenant-Kontext. Ablauf in ZWEI getrennten Transaktionen (wichtig!):
+///  1. Erst-Suche (LookupTaskOrgAsync): app.current_org = Null-UUID (neutralisiert
+///     tenant_isolation, die sonst ohne GUC wirft) + app.reschedule_task = taskId (gibt via
+///     reschedule_task_lookup-Policy GENAU die eine Aufgabe frei). Aufgabe org-übergreifend
+///     lesen (IgnoreQueryFilters) → deren OrganizationId, dann tenant.OrganizationId := Org.
+///     Die set_config-GUCs sind transaktionslokal (is_local) und enden mit dieser Tx.
+///  2. Anzeige/Aktualisierung in EINER NEUEN Transaktion: Der TenantTransactionInterceptor
+///     setzt beim Tx-Start app.current_org = die gefundene Org (tenant.OrganizationId ist jetzt
+///     gesetzt). Erst dadurch sind die JOIN-Tabellen (Plan/Anlage/Objekt/Kunde/Org) unter
+///     tenant_isolation sichtbar. Liefe alles in EINER Tx, bliebe app.current_org die Null-UUID
+///     und die JOINs kämen (fail-closed) leer zurück ⇒ 404 trotz gültigem Token.
+/// </summary>
+public sealed class CustomerRescheduleEfAdapter(WmDbContext ctx, ITenantContext tenant)
+    : ICustomerReschedulePort
+{
+    /// <summary>Tx 1 — login-lose Erst-Suche der Org (reschedule_task_lookup-Policy).
+    /// Setzt bei Treffer tenant.OrganizationId, sodass die NÄCHSTE Transaktion im Org-Scope läuft.</summary>
+    private Task<Guid?> LookupTaskOrgAsync(Guid taskId, CancellationToken ct)
+        => ctx.InTxAsync(async () =>
+        {
+            await ctx.Database.ExecuteSqlInterpolatedAsync($"""
+                SELECT set_config('app.current_org', '00000000-0000-0000-0000-000000000000', true),
+                       set_config('app.reschedule_task', {taskId.ToString()}, true)
+                """, ct);
+            var orgId = await ctx.MaintenanceTasks.AsNoTracking().IgnoreQueryFilters()
+                .Where(t => t.Id == taskId)
+                .Select(t => (Guid?)t.OrganizationId)
+                .SingleOrDefaultAsync(ct);
+            if (orgId is { } org) tenant.OrganizationId = org;   // Scope aus der gefundenen Org
+            return orgId;
+        }, ct);
+
+    public async Task<RescheduleView?> GetViewAsync(Guid taskId, CancellationToken ct = default)
+    {
+        if (await LookupTaskOrgAsync(taskId, ct) is null) return null;
+
+        // Tx 2 — jetzt im Org-Scope (Interceptor bei Tx-Start): Anzeigedaten strikt dieser Org.
+        return await ctx.InTxAsync(async () =>
+            await (
+                from t in ctx.MaintenanceTasks.AsNoTracking()
+                join p in ctx.MaintenancePlans.AsNoTracking() on t.PlanId equals p.Id
+                join a in ctx.Assets.AsNoTracking() on p.AssetId equals a.Id
+                join pr in ctx.Properties.AsNoTracking() on a.PropertyId equals pr.Id
+                join c in ctx.Customers.AsNoTracking() on pr.CustomerId equals c.Id
+                join o in ctx.Organizations.AsNoTracking() on t.OrganizationId equals o.Id
+                where t.Id == taskId
+                select new RescheduleView(
+                    c.DisplayName, a.Label, t.Status, t.DueFrom, t.DueUntil,
+                    t.ScheduledStart, o.Name, t.CustomerRequestedDate)
+            ).SingleOrDefaultAsync(ct), ct);
+    }
+
+    public async Task<bool> SetRequestedDateAsync(Guid taskId, DateOnly date, CancellationToken ct = default)
+    {
+        if (await LookupTaskOrgAsync(taskId, ct) is null) return false;
+
+        // Tx 2 — im Org-Scope aktualisieren (tenant_isolation) — nur die zwei Wunsch-Spalten.
+        return await ctx.InTxAsync(async () =>
+        {
+            var affected = await ctx.MaintenanceTasks
+                .Where(t => t.Id == taskId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(t => t.CustomerRequestedDate, date)
+                    .SetProperty(t => t.CustomerRequestedAt, DateTimeOffset.UtcNow), ct);
+            return affected > 0;
+        }, ct);
+    }
+}

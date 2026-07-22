@@ -229,6 +229,28 @@ Rotieren der Feed-URL des eingeloggten Users:
 
 ---
 
+## 8b. Login-loses Verschieben — Quelle: `CustomerRescheduleService` (SICHERHEITSKRITISCH, ADR-0049)
+| Methode | Route | Response | Codes | Auth |
+|---|---|---|---|---|
+| GET | `/reschedule/{token}` | `RescheduleView` | 200/404 | **ANONYM** |
+| POST | `/reschedule/{token}` | `{requestedDate}` | 200/404/422 | **ANONYM** |
+
+**Läuft AUSSERHALB der Auth-Middleware** (Kunde hat kein Login). Nicht unter
+`/api/v1` — Ursprung-Pfad `/reschedule/*` (Caddy proxyt ihn; die SPA-Seite liegt
+getrennt unter `/termin/*`). Der Service trägt die volle Sicherheitslast:
+HMAC-Prüfung (`RescheduleToken`, teilt das Feed-Secret), Tenant-Scope NUR aus der
+Org der Token-Aufgabe (RLS-Lookup-Policy, Migration 029). **Ungültiger/abgelaufener
+Token → einheitlich 404** (keine Enumeration); Datum außerhalb des Fensters oder
+nicht (mehr) verschiebbar → **422 mit Grund** (`detail`). Der Wunsch ist ein
+REQUEST (`customer_requested_date`) — das Büro bestätigt ihn mit den bestehenden
+Terminierungs-Werkzeugen (kein direktes Umbuchen über den öffentlichen Pfad).
+`RescheduleView = {customerName, assetLabel, status, dueFrom, dueUntil,
+scheduledStart, orgName, alreadyRequestedDate, suggestions[], minDate, maxDate}`.
+POST-Body: `{date: "YYYY-MM-DD"}`. Der Wunsch erscheint dem Büro zusätzlich als
+`TaskDto.customerRequestedDate` (§5).
+
+---
+
 ## 8a. Jobs — Quelle: `JobEndpoints` (ADR-0015)
 | Methode | Route | Response | Codes | Auth |
 |---|---|---|---|---|

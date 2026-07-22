@@ -9,7 +9,8 @@ namespace Wm.Infrastructure.Repositories;
 public sealed record TaskRow(
     Guid Id, string AssetLabel, string CustomerName, string PostalCode, string City,
     TaskStatus Status, DateOnly DueFrom, DateOnly DueUntil, Guid? TechnicianId,
-    DateTimeOffset? ScheduledStart, DateTimeOffset? ScheduledEnd);
+    DateTimeOffset? ScheduledStart, DateTimeOffset? ScheduledEnd,
+    DateOnly? CustomerRequestedDate);
 
 public sealed record TechnicianRow(Guid Id, string Name);
 
@@ -47,7 +48,7 @@ public sealed class TaskQueryRepository(WmDbContext ctx)
                 .Select(x => new TaskRow(
                     x.t.Id, x.a.Label, x.c.DisplayName, x.pr.PostalCode ?? "", x.pr.City ?? "",
                     x.t.Status, x.t.DueFrom, x.t.DueUntil, x.t.AssignedUserId,
-                    x.t.ScheduledStart, x.t.ScheduledEnd))
+                    x.t.ScheduledStart, x.t.ScheduledEnd, x.t.CustomerRequestedDate))
                 .ToListAsync(ct);
         }, ct);
 
@@ -62,7 +63,7 @@ public sealed class TaskQueryRepository(WmDbContext ctx)
             select new TaskRow(
                 t.Id, a.Label, c.DisplayName, pr.PostalCode ?? "", pr.City ?? "",
                 t.Status, t.DueFrom, t.DueUntil, t.AssignedUserId,
-                t.ScheduledStart, t.ScheduledEnd)
+                t.ScheduledStart, t.ScheduledEnd, t.CustomerRequestedDate)
         ).SingleOrDefaultAsync(ct), ct);
 
     public Task<IReadOnlyList<TechnicianRow>> TechniciansAsync(CancellationToken ct = default)

@@ -83,6 +83,29 @@ export interface FeedApi {
   rotate(): Promise<string>
 }
 
+// ---- ADR-0049: Login-loses Verschieben (Kunde öffnet einen Mail-Link) ----
+/** Was der Kunde auf der öffentlichen Verschiebe-Seite sieht — nur eigene Daten. */
+export interface RescheduleView {
+  customerName: string
+  assetLabel: string
+  status: TaskStatus
+  dueFrom: string     // ISO-Datum
+  dueUntil: string    // ISO-Datum
+  scheduledStart: string | null
+  orgName: string
+  alreadyRequestedDate: string | null   // ISO-Datum, falls schon ein Wunsch vorliegt
+  suggestions: string[]                  // ISO-Daten (Werktage im Fenster)
+  minDate: string                        // frühestes wählbares ISO-Datum
+  maxDate: string                        // spätestes wählbares ISO-Datum (= dueUntil)
+}
+
+export interface RescheduleApi {
+  /** Termin ansehen. Ungültiger/abgelaufener Token ⇒ Fehler (404). */
+  get(token: string): Promise<RescheduleView>
+  /** Wunschtermin eintragen. Datum außerhalb des Fensters ⇒ Fehler (422 mit Grund). */
+  submit(token: string, isoDate: string): Promise<{ requestedDate: string }>
+}
+
 // ---- Benutzerverwaltung (AP 2.x) ----
 export type UserRole = 'admin' | 'office' | 'technician'
 
@@ -199,6 +222,9 @@ export interface MaintenanceTask {
   technicianId: string | null
   scheduledStart: string | null   // ISO-Zeitstempel mit Offset, sobald terminiert
   scheduledEnd: string | null
+  // ADR-0049: Wunschtermin des Kunden (login-los per Mail-Link) — das Büro
+  // bestätigt ihn mit den bestehenden Terminierungs-Werkzeugen. null = keiner.
+  customerRequestedDate?: string | null   // ISO-Datum
 }
 
 export interface BulkItemOutcome {
