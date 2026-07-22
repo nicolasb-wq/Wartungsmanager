@@ -5,7 +5,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { assetsApi, customersApi } from '../api'
+import { offlineAssets } from '../api/offline'
 import { cachedRead, useOnline } from '../api/offlineReads'
+import { diffAssetToMerge } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
 import type { Asset, AssetCategory, MaintenancePlan, Property } from '../api/types'
@@ -115,7 +117,9 @@ function ObjektKarte({ property }: { property: Property }) {
   })
   const { data: assets } = useQuery({
     queryKey: ['assets', property.id], networkMode: 'always',
-    queryFn: () => cachedRead(`assets:${property.id}`, () => assetsApi.assetsByProperty(property.id)),
+    // ADR-0023: offline-schreibfähig — der Dekorator cacht die Liste, überlagert
+    // ausstehende Offline-Schreibvorgänge (create/update/delete) und synct beim Netz.
+    queryFn: () => offlineAssets.assetsByProperty(property.id),
   })
   const { data: categories } = useQuery({
     queryKey: ['categories'], networkMode: 'always',
@@ -264,18 +268,32 @@ function AnlagenZeile({ asset, rooms, categories }: {
     queryKey: ['plan', asset.id], queryFn: () => assetsApi.planByAsset(asset.id),
   })
 
+  const [konflikt, setKonflikt] = useState<string[]>([])
   const updateAsset = useMutation({
-    // A2: schließt die dokumentierte Lücke — updateAsset existierte im Mock,
-    // hatte aber kein Formular (Create war verdrahtet, Update nicht).
-    mutationFn: (patch: Partial<Asset>) => assetsApi.updateAsset(asset.id, {
-      propertyId: asset.propertyId, roomId: asset.roomId, categoryId: asset.categoryId,
-      label: asset.label, manufacturer: asset.manufacturer, model: asset.model,
-      serialNumber: asset.serialNumber, installedOn: asset.installedOn, ...patch,
-    }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['assets', asset.propertyId] })
-      setBearbeiten(false)
+    // ADR-0023: feldweiser Merge über den Offline-Dekorator. Der Diff (current→next)
+    // schickt NUR geänderte Felder; der Server merged feldweise + löst Konflikte per LWW.
+    networkMode: 'always',   // offline nicht pausieren — der Dekorator queued selbst
+    mutationFn: async (patch: Partial<Asset>) => {
+      const next = {
+        propertyId: asset.propertyId, roomId: asset.roomId, categoryId: asset.categoryId,
+        label: asset.label, manufacturer: asset.manufacturer, model: asset.model,
+        serialNumber: asset.serialNumber, installedOn: asset.installedOn, ...patch,
+      }
+      const spec = diffAssetToMerge(asset, next, new Date().toISOString())
+      return offlineAssets.updateAssetMerge(asset.id, asset.propertyId, spec)
     },
+    onSuccess: (outcome) => {
+      qc.invalidateQueries({ queryKey: ['assets', asset.propertyId] })
+      if (outcome.conflicts.length > 0) setKonflikt(outcome.conflicts)
+      else { setKonflikt([]); setBearbeiten(false) }
+    },
+  })
+  const deleteAsset = useMutation({
+    // ADR-0023: Tombstone-Löschung; baseUpdatedAt schützt vor Löschen einer
+    // zwischenzeitlich geänderten Anlage (409). Offline ⇒ gequeued.
+    networkMode: 'always',
+    mutationFn: () => offlineAssets.deleteAsset(asset.id, asset.propertyId, asset.updatedAt),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['assets', asset.propertyId] }),
   })
 
   return (
@@ -292,6 +310,10 @@ function AnlagenZeile({ asset, rooms, categories }: {
           {/* Anlage bearbeiten (Stammdaten wie Seriennummer) ist Feldarbeit (ADR-0014). */}
           <button onClick={() => { setBearbeiten(!bearbeiten); setOffen(false) }}
             className="text-xs text-(--color-ink-muted) hover:underline">Bearbeiten</button>
+          {/* Löschen (Soft-Delete, ADR-0023) — Feldarbeit, offline-fähig, mit Rückfrage. */}
+          <button disabled={deleteAsset.isPending}
+            onClick={() => { if (confirm(`Anlage „${asset.label}" wirklich löschen?`)) deleteAsset.mutate() }}
+            className="text-xs text-(--color-overdue) hover:underline disabled:opacity-40">Löschen</button>
           {/* Techniker sieht einen bestehenden Plan lesend; „Wartungsplan +" (Neuanlage) nur Büro. */}
           {(isOffice || plan) && (
             <button onClick={() => { setOffen(!offen); setBearbeiten(false) }}
@@ -301,6 +323,13 @@ function AnlagenZeile({ asset, rooms, categories }: {
           )}
         </div>
       </div>
+      {(konflikt.length > 0 || deleteAsset.error) && (
+        <p role="alert" className="mt-1 text-xs text-(--color-warn)">
+          {deleteAsset.error instanceof ApiError
+            ? deleteAsset.error.message
+            : `Zwischenzeitlich auch im Büro geändert (zusammengeführt): ${konflikt.join(', ')}.`}
+        </p>
+      )}
       {bearbeiten && (
         <AnlageBearbeitenFormular asset={asset} rooms={rooms} busy={updateAsset.isPending}
           onCancel={() => setBearbeiten(false)}
@@ -470,7 +499,11 @@ function AnlageFormular(props: {
     enabled: gewaehlt === null,
   })
   const create = useMutation({
-    mutationFn: () => assetsApi.createAsset({
+    // ADR-0023: über den Offline-Dekorator — im Funkloch wird lokal angelegt + gequeued.
+    // networkMode 'always': sonst PAUSIERT React Query die Mutation offline (Default
+    // 'online'), und der Dekorator käme nie zum Queuen.
+    networkMode: 'always',
+    mutationFn: () => offlineAssets.createAsset({
       propertyId: props.propertyId, roomId: roomId || null,
       categoryId: gewaehlt?.id || null, label: label.trim(),
       manufacturer: manufacturer.trim() || null, model: null, serialNumber: null, installedOn: null,

@@ -4,7 +4,9 @@
 //
 // Stores: 'protocols' (der lokale Protokoll-Entwurf je Id), 'outbox' (ausstehende
 // Server-Schreibvorgänge) und 'reads' (zwischengespeicherte GET-Listen für die
-// Offline-Einsicht, Stufe-2-Härtung). Alle sind schlichte key→JSON-Ablagen.
+// Offline-Einsicht, Stufe-2-Härtung). ADR-0023: 'assets' (gecachte Anlagenlisten
+// je Objekt) + 'assetOutbox' (ausstehende Anlagen-Schreibvorgänge — bewusst SEPARAT
+// von 'outbox', dessen Flush protokoll-spezifisch ist). Alle sind key→JSON-Ablagen.
 
 export interface KvStore {
   get<T>(store: string, key: string): Promise<T | undefined>
@@ -14,8 +16,8 @@ export interface KvStore {
 }
 
 const DB_NAME = 'wm-offline'
-const DB_VERSION = 3   // v3: Store 'photos' ergänzt (Offline-Mangelfoto-Blobs)
-const STORES = ['protocols', 'outbox', 'reads', 'photos'] as const
+const DB_VERSION = 4   // v4: 'assets' + 'assetOutbox' (Offline-Schreiben Anlagen, ADR-0023)
+const STORES = ['protocols', 'outbox', 'reads', 'photos', 'assets', 'assetOutbox'] as const
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {

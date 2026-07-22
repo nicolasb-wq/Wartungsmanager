@@ -3,12 +3,17 @@
 // Netz nie weg, also transparent). Nur die Protokoll-Erfassung nutzt ihn; Start/
 // findDraft bleiben online (Heute/Aufgaben).
 import { useEffect, useState } from 'react'
-import { protocolsApi } from './index'
+import { assetsApi, protocolsApi } from './index'
 import { createCachedRead } from './offlineReads'
 import { createOfflineProtocols, type SyncStatus } from '../lib/offlineProtocol'
+import { createOfflineAssets } from '../lib/offlineAssets'
 import type { ChecklistItemTemplate } from './types'
 
 export const offlineProtocols = createOfflineProtocols(protocolsApi)
+
+// ADR-0023: Anlagen-Stammdaten offline schreibbar. Dekorator über assetsApi (real
+// ODER mock — im Mock ist das Netz nie weg, also transparent). Eigene Outbox.
+export const offlineAssets = createOfflineAssets(assetsApi)
 
 // Offline-Start: die Checklisten-Vorlage je Aufgabe online spiegeln (IndexedDB
 // 'reads'), damit offline ein Protokoll-Gerüst gebaut werden kann. Ein Reader je
@@ -25,20 +30,30 @@ export function getCachedChecklist(taskId: string): Promise<ChecklistItemTemplat
 
 let started = false
 /** Bei Reconnect + periodisch ausstehende Änderungen synchronisieren — app-weit,
- *  auch wenn der Nutzer die Protokoll-Seite verlassen hat. */
+ *  auch wenn der Nutzer die Protokoll-Seite verlassen hat. Deckt Protokolle UND
+ *  Anlagen-Stammdaten (ADR-0023) ab. */
 export function startProtocolAutoSync(): void {
   if (started || typeof window === 'undefined') return
   started = true
-  window.addEventListener('online', () => { void offlineProtocols.flush() })
+  const flushAll = () => { void offlineProtocols.flush(); void offlineAssets.flush() }
+  window.addEventListener('online', flushAll)
   window.setInterval(() => {
     if (offlineProtocols.getStatus().pending > 0) void offlineProtocols.flush()
+    if (offlineAssets.getStatus().pending > 0) void offlineAssets.flush()
   }, 15_000)
-  void offlineProtocols.flush()
+  flushAll()
 }
 
 /** React-Hook auf den Sync-Status (online / offene Änderungen / Fehler). */
 export function useProtocolSync(): SyncStatus {
   const [status, setStatus] = useState<SyncStatus>(() => offlineProtocols.getStatus())
   useEffect(() => offlineProtocols.subscribe(setStatus), [])
+  return status
+}
+
+/** React-Hook auf den Anlagen-Sync-Status (ADR-0023). */
+export function useAssetSync(): SyncStatus {
+  const [status, setStatus] = useState<SyncStatus>(() => offlineAssets.getStatus())
+  useEffect(() => offlineAssets.subscribe(setStatus), [])
   return status
 }

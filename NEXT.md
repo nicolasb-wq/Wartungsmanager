@@ -3,6 +3,26 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Offline-Schreiben von Anlagen-Stammdaten** (2026-07-22, ADR-0023, Nutzerwahl
+  „Voll offline-fähig — CRUD + Merge"; kehrt ADR-0014 für Anlagen um) — in 3 bewiesenen
+  Schichten:
+  - **L1 Backend** (Migration 024): `asset.updated_at` + `deleted_at`. `PATCH /assets/{id}`
+    = feldweiser Merge (nur geänderte Felder, je Feld Base+Neuwert): `aktuell==base` ⇒
+    sauber übernehmen (disjunkte Edits mergen konfliktfrei), sonst LWW (`editedAt` vs
+    `updated_at`) + Feld in `conflicts[]` gemeldet. `DELETE ...?baseUpdatedAt=` = Tombstone
+    mit 409-Löschkonflikt. PUT bleibt für online. Bewiesen: **153 Integration** (+3
+    `AssetMergeTests`), 197 Unit, 8 SQL-Suiten.
+  - **L2 Frontend online**: `Asset.updatedAt`, `AssetMergeSpec/Outcome`, `diffAssetToMerge`,
+    `updateAssetMerge`/`deleteAsset` in http + mock (mit streng monotonem updatedAt).
+    Bewiesen: **103 Vitest** (+3).
+  - **L3 Offline** (`offlineAssets.ts`, IndexedDB v4: Stores `assets` + `assetOutbox`):
+    Outbox-kinds create/update/delete; Offline-CREATE mintet lokale Id, beim Sync
+    **Reconciliation** local→server-Id (ausstehende update/delete umgeschlüsselt);
+    Overlay zeigt Offline-Schreibvorgänge sofort; KundenDetail nutzt den Dekorator
+    (create/edit-merge/löschen, `networkMode:'always'`, Konflikt-/Löschhinweis).
+    Bewiesen: **108 Vitest** (+5 `offlineAssets`: Reconciliation, Merge, Delete),
+    tsc + Build grün, **Browser-E2E grün** (`offline-asset-e2e.mjs`: Anlage im Funkloch
+    anlegen → durabel in `assetOutbox` → Reconnect → Server hat sie, Outbox leer).
 - ✅ **Verschlüsselung-at-rest der Backups** (2026-07-22, Nutzerwahl „Backup/Off-Site",
   `docs/DISASTER-RECOVERY.md`): Dumps + PITR-Basis-Backups werden mit `age` im
   **Public-Key-Modus** verschlüsselt (`*.sql.gz.age` / `*.tar.gz.age`) — auf dem
