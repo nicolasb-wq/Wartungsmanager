@@ -3,7 +3,7 @@
 // (Verlauf/Dokumente) bleibt laut Plan bis Phase 7/9 ein leeres Grundgerüst.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { assetsApi, customersApi } from '../api'
 import { offlineAssets } from '../api/offline'
 import { cachedRead, useOnline } from '../api/offlineReads'
@@ -26,7 +26,8 @@ export default function KundenDetail() {
     queryFn: () => cachedRead(`properties:${id}`, () => assetsApi.propertiesByCustomer(id)),
   })
   const qc = useQueryClient()
-  const { isOffice } = useAuth()   // Stammdatenpflege ist Büro/Dispo (ADR-0014); Techniker sieht die Akte nur lesend
+  const navigate = useNavigate()
+  const { isOffice, isAdmin } = useAuth()   // Stammdatenpflege ist Büro/Dispo (ADR-0014); Techniker sieht die Akte nur lesend
   const [neuesObjekt, setNeuesObjekt] = useState(false)
 
   const createProperty = useMutation({
@@ -34,6 +35,14 @@ export default function KundenDetail() {
       customerId: id, label, street: null, postalCode: null, city: null, accessNotes: null,
     }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['properties', id] }); setNeuesObjekt(false) },
+  })
+
+  // DSGVO-Anonymisierung (ADR-0025): unwiderruflich, admin-only. Nach Erfolg zurück
+  // zur Liste — der Kunde ist dort weg (soft-deleted). Bewusst NICHT offline-fähig
+  // (kein networkMode 'always'): ein so endgültiger Schritt braucht Online-Bestätigung.
+  const anonymize = useMutation({
+    mutationFn: () => customersApi.anonymize(id),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['customers'] }); navigate('/kunden') },
   })
 
   if (isPending) return <p className="text-(--color-ink-muted)">Lädt …</p>
@@ -84,6 +93,37 @@ export default function KundenDetail() {
       <div className="mt-3 space-y-4">
         {properties?.map((p) => <ObjektKarte key={p.id} property={p} />)}
       </div>
+
+      {isAdmin && online && (
+        <div className="mt-10 rounded-lg border border-(--color-overdue)/40 bg-(--color-overdue)/5 p-4">
+          <h2 className="text-sm font-semibold text-(--color-overdue)">DSGVO-Löschung</h2>
+          <p className="mt-1 text-sm text-(--color-ink-muted)">
+            Entfernt <strong>unwiderruflich</strong> alle personenbezogenen Daten dieses Kunden —
+            auch Unterschrift, Fotos und Freitexte in bereits abgeschlossenen Protokollen. Die
+            Protokoll-Struktur, Zeitpunkte und die Audit-Spur bleiben (Revisionssicherheit). Nicht
+            rückgängig zu machen.
+          </p>
+          <button
+            disabled={anonymize.isPending}
+            onClick={() => {
+              if (confirm(
+                `„${kunde.displayName}" wirklich DSGVO-anonymisieren?\n\n` +
+                'Alle personenbezogenen Daten werden unwiderruflich entfernt. ' +
+                'Dieser Schritt kann NICHT rückgängig gemacht werden.'
+              )) anonymize.mutate()
+            }}
+            className="mt-3 rounded border border-(--color-overdue) px-3 py-1.5 text-sm font-medium text-(--color-overdue) hover:bg-(--color-overdue) hover:text-white disabled:opacity-40">
+            {anonymize.isPending ? 'Anonymisiere …' : 'Kunde DSGVO-anonymisieren'}
+          </button>
+          {anonymize.isError && (
+            <p role="alert" className="mt-2 text-sm text-(--color-overdue)">
+              {anonymize.error instanceof ApiError && anonymize.error.status === 403
+                ? 'Nur Administratoren dürfen anonymisieren.'
+                : 'Anonymisierung fehlgeschlagen. Bitte erneut versuchen.'}
+            </p>
+          )}
+        </div>
+      )}
     </section>
   )
 }

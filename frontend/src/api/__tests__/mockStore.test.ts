@@ -40,6 +40,24 @@ describe('MockStore (Schnittstellen-Vertrag der späteren API)', () => {
     expect(api._all().some(c => c.id === kunde.id)).toBe(true)
   })
 
+  it('Anonymisieren (DSGVO): PII weg, Name maskiert, verschwindet aus der Liste', async () => {
+    const kunde: Customer = { ...mk('Max Mustermann'), email: 'max@example.de', phone: '+49 40 1' }
+    const api = createMockStore([kunde, mk('Bleibt')])
+    await api.anonymize(kunde.id)
+    // Aus der Liste raus (soft-deleted) …
+    expect((await api.list('', 1)).total).toBe(1)
+    // … Datensatz bleibt physisch, aber ohne PII (Name maskiert, Kontakt leer).
+    const rest = api._all().find(c => c.id === kunde.id)!
+    expect(rest.displayName).toBe('Gelöschter Kunde')
+    expect(rest.email).toBeNull()
+    expect(rest.phone).toBeNull()
+  })
+
+  it('Anonymisieren eines unbekannten Kunden schlägt fehl', async () => {
+    const api = createMockStore([mk('X')])
+    await expect(api.anonymize(crypto.randomUUID())).rejects.toThrow()
+  })
+
   it('Update auf gelöschten Kunden schlägt fehl', async () => {
     const kunde = mk('Geist')
     const api = createMockStore([kunde])

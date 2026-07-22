@@ -48,6 +48,17 @@ export function createMockStore(seed: Customer[] = defaultSeed()): CustomersApi 
       if (!data.some((c) => c.id === id)) throw new Error('Kunde nicht gefunden.')
       deleted.add(id)   // Soft-Delete: bleibt im Store, verschwindet aus Listen
     },
+    async anonymize(id) {
+      // DSGVO (ADR-0025): PII überschreiben + soft-deleten. Demo-Parität zum Backend:
+      // Name maskiert, Kontaktdaten weg, Kunde verschwindet aus den Listen.
+      const idx = data.findIndex((c) => c.id === id)
+      if (idx < 0) throw new Error('Kunde nicht gefunden.')
+      data[idx] = {
+        id, displayName: 'Gelöschter Kunde', email: null, phone: null,
+        street: null, postalCode: null, city: null, emailConsent: false, notes: null,
+      }
+      deleted.add(id)
+    },
 
     async exportCsv() {
       // Demo-CSV (Name;PLZ;Ort;E-Mail), UTF-8-BOM + CRLF wie das Backend. Die

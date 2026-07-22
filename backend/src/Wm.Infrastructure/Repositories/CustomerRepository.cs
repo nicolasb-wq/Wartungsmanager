@@ -98,6 +98,15 @@ public sealed class CustomerRepository(WmDbContext ctx)
             return affected > 0;
         }, ct);
 
+    /// <summary>DSGVO-Anonymisierung (026, ADR-0025): ruft die SECURITY-DEFINER-
+    /// Funktion auf, die ALLE PII des Kunden (inkl. eingefrorener Protokolle,
+    /// Unterschrift, Fotos, PDF, Freitexte) unwiederbringlich überschreibt/entfernt
+    /// — Struktur + Audit-Spur bleiben. Läuft in der org-gescopeten Transaktion
+    /// (RLS); false ⇒ Kunde unbekannt/fremde Org (404).</summary>
+    public Task<bool> AnonymizeAsync(Guid id, CancellationToken ct = default)
+        => ctx.InTxAsync(async () => await ctx.Database
+            .SqlQuery<bool>($"SELECT anonymize_customer({id}) AS \"Value\"").SingleAsync(ct), ct);
+
     /// <summary>AP 3.1: Consent AN ⇒ Zeitstempel sicherstellen; Consent AUS ⇒ löschen.</summary>
     private static void ApplyConsentTimestamp(Customer c, bool previousConsent, DateTimeOffset? previousAt)
     {

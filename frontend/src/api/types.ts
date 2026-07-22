@@ -51,6 +51,9 @@ export interface CustomersApi {
   create(input: CustomerInput): Promise<Customer>
   update(id: string, input: CustomerInput): Promise<Customer>
   remove(id: string): Promise<void>   // Soft-Delete (AP 3.1)
+  /** DSGVO-Anonymisierung (ADR-0025): entfernt ALLE PII unwiederbringlich (auch in
+   *  eingefrorenen Protokollen). Admin-only, auditiert; nicht rückgängig zu machen. */
+  anonymize(id: string): Promise<void>
   /** §9 CSV-Export (Streaming, UTF-8-BOM, deutsches Excel) — Bearer nötig ⇒ Blob. */
   exportCsv(): Promise<Blob>
   /** §9 CSV-Import (multipart); Backend zählt importiert/übersprungen/Fehler. */

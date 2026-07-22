@@ -46,7 +46,8 @@ export interface SyncStatus {
 
 // ---- Reine Helfer (unit-getestet) ----------------------------------------
 
-export function outboxKey(e: { kind: string; protocolId: string; itemId?: string }): string {
+export function outboxKey(
+  e: { kind: string; protocolId: string; itemId?: string; photoId?: string }): string {
   // patch je (Protokoll, Punkt): erneutes Bearbeiten VOR dem Sync überschreibt
   // denselben Schlüssel ⇒ nur der letzte Wert reist (lokales Last-Write-Wins).
   if (e.kind === 'patch') return `patch:${e.protocolId}:${e.itemId}`
@@ -269,7 +270,7 @@ export function createOfflineProtocols(base: ProtocolsApi, store: KvStore = crea
       const localBlob = await store.get<Blob>('photos', photoBlobKey(protocolId, photoId))
       if (localBlob) {
         await store.delete('photos', photoBlobKey(protocolId, photoId))
-        await store.delete('outbox', outboxKey({ kind: 'photo', protocolId, itemId, photoId, ts: 0 }))
+        await store.delete('outbox', outboxKey({ kind: 'photo', protocolId, itemId, photoId }))
         await refreshPending()
         return
       }

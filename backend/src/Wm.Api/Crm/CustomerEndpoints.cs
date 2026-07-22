@@ -1,4 +1,5 @@
 using Wm.Api.Common;
+using Wm.Infrastructure.Audit;
 using Wm.Infrastructure.Repositories;
 
 namespace Wm.Api.Crm;
@@ -56,5 +57,21 @@ public static class CustomerEndpoints
                 : Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
                     detail: "Kunde nicht gefunden.");
         }).RequireAuthorization("office");
+
+        // DSGVO-Anonymisierung (ADR-0025): überschreibt/entfernt ALLE PII des Kunden
+        // unwiederbringlich (auch in eingefrorenen Protokollen), Struktur bleibt.
+        // Bewusst ADMIN-gated (schärfer als das office-Soft-Delete) und auditiert —
+        // die Anonymisierung selbst bleibt als Verarbeitungsnachweis im Audit-Log.
+        group.MapPost("/{id:guid}/anonymize", async (
+            Guid id, CustomerRepository repo, AuditLogger audit, HttpContext http, CancellationToken ct) =>
+        {
+            var ok = await repo.AnonymizeAsync(id, ct);
+            if (!ok)
+                return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
+                    detail: "Kunde nicht gefunden.");
+            await audit.AppendAsync(http.ActorUserId(), "customer.anonymized", "customer", id.ToString(),
+                "Kunde DSGVO-anonymisiert — personenbezogene Daten unwiderruflich entfernt.", ct);
+            return Results.NoContent();
+        }).RequireAuthorization("admin");
     }
 }

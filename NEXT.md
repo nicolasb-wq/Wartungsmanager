@@ -3,6 +3,32 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **DSGVO-Löschung per Anonymisierung** (2026-07-22, ADR-0025, Migration 026,
+  Nutzerwahl „Anonymisieren"): PII wird unwiederbringlich überschrieben/entfernt,
+  Struktur + Zeitpunkte + Audit-Spur bleiben (Revisionssicherheit).
+  - **Backend:** `SECURITY DEFINER`-Funktion `anonymize_customer(uuid)` (Owner
+    `wm_migrator`) räumt entlang Kunde→Objekt→Anlage→Plan→Aufgabe→Protokoll auf: Fotos
+    + PDF gelöscht, Unterschrift/Freitexte NULL, `defect.description='(anonymisiert)'`,
+    Objekt-Adresse/Zugangswissen NULL, `notification.recipient_email` maskiert, Kunde
+    maskiert + soft-deleted. **Eng begrenzter Freeze-Bypass:** die Trigger (008/009/025)
+    lassen die Änderung NUR durch, wenn `app.anonymizing='on'` UND
+    `current_user='wm_migrator'` — beides nur INNERHALB der DEFINER-Funktion. Endpoint
+    `POST /customers/{id}/anonymize` **admin-only + auditiert**; fremde Org ⇒ 404 (RLS).
+    **Bewiesen:** **155 Integration** (+2 `GdprAnonymizeTests`: Freeze-Protokoll wird
+    anonymisiert & bleibt danach eingefroren/409; fremde Org 404), 197 Unit, volle
+    **SQL-Suite inkl. neuem `gdpr_anonymize_test.sql`** (G1 App-Rolle kann Bypass NICHT
+    forcieren, G2 DEFINER durchbricht Freeze + PII weg, G3 Freeze gilt danach weiter,
+    G4 fremde Org ⇒ false).
+  - **Frontend:** `customersApi.anonymize` in http + mock; `KundenDetail`-Gefahrenzone
+    (admin-only, nur online, Bestätigungsdialog „unwiderruflich") ruft den Endpoint,
+    danach zurück zur Liste (Kunde weg). **Bewiesen:** **115 Vitest** (+2 Mock-Parität:
+    PII weg/Name maskiert/aus Liste; unbekannt ⇒ Fehler), tsc + Build grün.
+  - **Nebenfund gefixt:** ein latenter Typfehler in `offlineProtocol.ts` (`outboxKey`
+    ohne `photoId` im Param-Typ) fiel bei `tsc -b` auf (Seq-4-Rest) — behoben.
+  - **Offener Punkt (bewusst):** Alt-Audit-`summary`-Texte werden NICHT angefasst
+    (append-only/Integrität) und könnten historisch Namen enthalten. „Ich bin kein
+    Anwalt" — Anonymisieren-statt-Löschen ist juristisch abwägungsbedürftig (Art. 17
+    vs. Aufbewahrung), siehe ADR-0025.
 - ✅ **Mehrere Fotos je Mangel** (2026-07-22, erweitert ADR-0022 1→N, Migration 025):
   - **Backend:** FK umgedreht — `protocol_photo.protocol_item_id` (viele Fotos je
     Prüfpunkt), Einzel-FKs entfernt; NEUER Foto-Freeze-Trigger; Endpoints
