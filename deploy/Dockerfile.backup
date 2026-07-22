@@ -1,0 +1,11 @@
+# Backup-Image — die PostgreSQL-Client-Werkzeuge (pg_dump, pg_basebackup, psql,
+# pg_archivecleanup) aus postgres:16 PLUS `age` für die Verschlüsselung-at-rest
+# der Backups. Eigenes Image statt Laufzeit-apt, damit der Containerstart KEINEN
+# Netzabruf braucht und die Version reproduzierbar ist.
+#
+# `age` liegt in Debian bookworm (Basis von postgres:16) im Hauptarchiv.
+FROM postgres:16
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends age \
+ && rm -rf /var/lib/apt/lists/*

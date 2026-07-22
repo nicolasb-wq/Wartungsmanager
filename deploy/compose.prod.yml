@@ -121,7 +121,10 @@ services:
   # Volume + WAL-Rotation (pg_archivecleanup). Läuft als root (kein gosu-Drop, da
   # kein „postgres"-Entrypoint) und darf daher ins postgres-eigene Archiv schreiben.
   backup:
-    image: postgres:16
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backup   # postgres:16 + age (Verschlüsselung-at-rest)
+    image: wartungsmanager/backup:latest
     restart: unless-stopped
     depends_on:
       postgres:
@@ -133,11 +136,16 @@ services:
       PGDATABASE: wartungsmanager
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
       WAL_ARCHIVE: /wal_archive
+      # Verschlüsselung-at-rest (optional): Pfad zur age-Empfängerdatei (NUR
+      # öffentliche Schlüssel). Leer ⇒ Klartext-Backups wie bisher. Die PRIVATE
+      # Identität gehört NICHT auf den Server — sie ist nur zum Restore nötig.
+      BACKUP_AGE_RECIPIENTS_FILE: ${BACKUP_AGE_RECIPIENTS_FILE:-}
     volumes:
       - ./backup.sh:/usr/local/bin/backup.sh:ro
       - ./restore.sh:/usr/local/bin/restore.sh:ro   # Gegenstück (Disaster-Recovery)
       - backups:/backups
       - wal_archive:/wal_archive                    # WAL-Archiv + Basis-Backups (PITR)
+      - ${BACKUP_AGE_DIR:-./age}:/age:ro            # öffentliche age-Empfänger (kein Secret)
     entrypoint: ["bash", "/usr/local/bin/backup.sh", "loop"]
 
   # D3 — Off-Site-Spiegel der Backups (OPTIONAL, Profil "offsite"). Ein Server-

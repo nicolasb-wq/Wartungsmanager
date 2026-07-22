@@ -20,7 +20,30 @@ BACKUP_DIR="${BACKUP_DIR:-/backups}"
 KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
 WAL_ARCHIVE="${WAL_ARCHIVE:-/wal_archive}"   # vom postgres-Dienst gefüllt (archive_command)
 BASE_DIR="${BASE_DIR:-$WAL_ARCHIVE/base}"     # physische Basis-Backups (PITR-Anker)
+# Verschlüsselung-at-rest (optional): Ist eine age-Empfängerdatei gesetzt, werden
+# Dumps und Basis-Backups mit age (Public-Key/Empfänger-Modus) verschlüsselt. Auf
+# dem Server liegt NUR der öffentliche Empfänger — entschlüsseln kann nur, wer die
+# OFFLINE verwahrte private Identität hat (selbst ein kompromittierter Server nicht).
+# ⚠️ Geht die private Identität verloren, sind die Backups UNWIDERRUFLICH unlesbar.
+AGE_RECIPIENTS_FILE="${BACKUP_AGE_RECIPIENTS_FILE:-}"
 mkdir -p "$BACKUP_DIR"
+
+# Verschlüsselt $1 zu $1.age (und löscht das Klartext-Original), FALLS eine
+# Empfängerdatei konfiguriert ist. Gibt den effektiven Dateinamen aus. Ohne
+# Konfiguration bleibt alles wie bisher (Klartext) — abwärtskompatibel.
+maybe_encrypt() {
+  local f="$1"
+  [ -n "$AGE_RECIPIENTS_FILE" ] || { echo "$f"; return 0; }
+  command -v age >/dev/null 2>&1 || { echo "!! age nicht gefunden, aber Verschlüsselung verlangt — Abbruch." >&2; return 1; }
+  if age -R "$AGE_RECIPIENTS_FILE" -o "$f.age" "$f"; then
+    rm -f "$f"
+    echo "$f.age"
+  else
+    rm -f "$f.age"
+    echo "!! age-Verschlüsselung fehlgeschlagen für $f." >&2
+    return 1
+  fi
+}
 
 dump_once() {
   local ts file tmp
@@ -35,14 +58,17 @@ dump_once() {
   # gültiges Backup halten würden. pipefail lässt den if-Zweig sauber greifen.
   if pg_dump --no-owner --clean --if-exists "$PGDATABASE" | gzip -9 > "$tmp"; then
     mv "$tmp" "$file"
+    file="$(maybe_encrypt "$file")" || return 1   # optional: → *.sql.gz.age (Klartext entfernt)
     echo ">> fertig ($(du -h "$file" | cut -f1))"
   else
     rm -f "$tmp"
     echo "!! pg_dump fehlgeschlagen — KEIN Backup geschrieben ($file)." >&2
     return 1
   fi
-  # Rotation: alles älter als KEEP_DAYS löschen (nur fertige Dumps, nie *.partial).
+  # Rotation: alles älter als KEEP_DAYS löschen (Klartext .sql.gz UND .sql.gz.age;
+  # nie *.partial).
   find "$BACKUP_DIR" -name 'wartungsmanager-*.sql.gz' -type f -mtime "+$KEEP_DAYS" -print -delete
+  find "$BACKUP_DIR" -name 'wartungsmanager-*.sql.gz.age' -type f -mtime "+$KEEP_DAYS" -print -delete
 }
 
 # --- PITR: physisches Basis-Backup + WAL-Aufräumung ---------------------------
@@ -60,6 +86,12 @@ basebackup_once() {
   # Backup ist damit für sich konsistent. Atomar über *.partial.
   if pg_basebackup -D "$dir.partial" -Ft -z -Xfetch -w; then
     mv "$dir.partial" "$dir"
+    # Optional: die tar-Bälle im Anker verschlüsseln (.tar.gz → .tar.gz.age). Die
+    # .startwal-Marke (nur ein WAL-Dateiname, kein Inhalt) bleibt Klartext fürs Pruning.
+    if [ -n "$AGE_RECIPIENTS_FILE" ]; then
+      local t
+      for t in "$dir"/*.tar.gz; do [ -e "$t" ] && { maybe_encrypt "$t" >/dev/null || return 1; }; done
+    fi
     echo "$startwal" > "$BASE_DIR/base-$ts.startwal"
     echo ">> fertig ($(du -sh "$dir" | cut -f1))"
   else

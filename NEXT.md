@@ -3,6 +3,21 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Verschlüsselung-at-rest der Backups** (2026-07-22, Nutzerwahl „Backup/Off-Site",
+  `docs/DISASTER-RECOVERY.md`): Dumps + PITR-Basis-Backups werden mit `age` im
+  **Public-Key-Modus** verschlüsselt (`*.sql.gz.age` / `*.tar.gz.age`) — auf dem
+  Server nur der **öffentliche** Empfänger, entschlüsseln nur mit der OFFLINE
+  verwahrten privaten Identität (selbst ein kompromittierter Server kann bestehende
+  Backups nicht lesen). Opt-in über `BACKUP_AGE_RECIPIENTS_FILE` (leer ⇒ Klartext
+  wie bisher, abwärtskompatibel); `restore.sh` entschlüsselt `.age` transparent per
+  `RESTORE_AGE_IDENTITY`; eigenes `Dockerfile.backup` (postgres:16 + age). **Bewiesen
+  (real):** `deploy/backup-crypt-drill.sh` — Ciphertext ist **kein gzip** und enthält
+  den Klartext-Marker **nicht**, entschlüsselt aber vollständig; Drop → `restore.sh`
+  → Daten UND RLS zurück (Drill grün). Der bestehende Klartext-DR-Drill bleibt grün
+  (Opt-in). ⚠️ **Schlüsselverlust ist irreversibel** — private `identity.txt` offline
+  + redundant verwahren (wie Signing-Key). **Ehrlich:** WAL im Archiv bleiben lokal
+  Klartext (archive_command-Verschlüsselung wäre write-blocking-Risiko) — für volle
+  Off-Site-WAL-Verschlüsselung rclone-`crypt`; Compose-Bau nicht containergeprüft.
 - ✅ **WAL-Archiving / Point-in-Time-Recovery** (2026-07-22, Härtung,
   `docs/DISASTER-RECOVERY.md`): Zweite Sicherungsebene neben dem täglichen Dump.
   `postgres`-Dienst mit `archive_mode=on` + `archive_command` ins neue

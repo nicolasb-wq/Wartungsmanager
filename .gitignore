@@ -8,5 +8,9 @@ dist/
 .idea/
 # rclone.conf mit Off-Site-Credentials — NIE committen
 deploy/rclone/
+# age-Schlüsselmaterial — die öffentlichen Empfänger wären unkritisch, aber die
+# private Identität (identity.txt) darf NIE ins Repo (oder auf den Server). Ganzer
+# Ordner ignoriert, um versehentliches Committen der Identität auszuschließen.
+deploy/age/
 # dev-up.sh: lokale Logs + PID-Dateien (API/Frontend)
 .dev/

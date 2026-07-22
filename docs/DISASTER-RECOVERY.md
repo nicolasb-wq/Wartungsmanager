@@ -1,9 +1,9 @@
 # Disaster-Recovery — Backup & Restore (Wartungsmanager)
 
 Stand: 2026-07-22. Bezug: `deploy/backup.sh`, `deploy/restore.sh`,
-`deploy/restore-drill.sh`, `deploy/pitr-drill.sh`, `deploy/pg-init-replication.sh`,
-`deploy/migrate.sh`. Datenbank: PostgreSQL 16, Row-Level-Security
-(Mandantentrennung über `app.current_org`).
+`deploy/restore-drill.sh`, `deploy/pitr-drill.sh`, `deploy/backup-crypt-drill.sh`,
+`deploy/pg-init-replication.sh`, `deploy/Dockerfile.backup`, `deploy/migrate.sh`.
+Datenbank: PostgreSQL 16, Row-Level-Security (Mandantentrennung über `app.current_org`).
 
 > **Bewiesen (nicht behauptet):**
 > - `deploy/restore-drill.sh` spielt den logischen Fall automatisch durch — seed 2
@@ -13,6 +13,10 @@ Stand: 2026-07-22. Bezug: `deploy/backup.sh`, `deploy/restore.sh`,
 >   Wegwerf-Instanz: Basis-Backup + archivierte WAL → Recovery **auf eine frei
 >   gewählte Zielzeit** → eine NACH der Zielzeit geschriebene Zeile fehlt korrekt,
 >   die davor geschriebenen sind da. Lauf zuletzt grün.
+> - `deploy/backup-crypt-drill.sh` beweist **Verschlüsselung-at-rest**: Backup mit
+>   age-Empfänger → der Ciphertext ist **kein gzip mehr** und enthält die
+>   Klartextdaten **nicht** → Drop → `restore.sh` entschlüsselt mit der privaten
+>   Identität → Daten UND RLS zurück. Lauf zuletzt grün.
 
 ## Zwei Sicherungsebenen
 1. **Logisches Dump** (`backup.sh once`, täglich): einfacher, ohne Tools
@@ -22,6 +26,33 @@ Stand: 2026-07-22. Bezug: `deploy/backup.sh`, `deploy/restore.sh`,
 
 Die Ebenen ergänzen sich: das Dump ist der bequeme Normalfall, PITR der Fall
 „wir müssen kurz vor den Fehler zurück" (versehentliches Massen-Update o. Ä.).
+
+## Verschlüsselung-at-rest (optional, empfohlen)
+Ist eine age-Empfängerdatei konfiguriert (`BACKUP_AGE_RECIPIENTS_FILE`), werden
+**Dumps und Basis-Backups** mit [`age`](https://age-encryption.org) im
+**Public-Key-Modus** verschlüsselt (`*.sql.gz.age`, `*.tar.gz.age`).
+
+- **Bedrohungsmodell:** Backups, die den Server verlassen (Off-Site-Bucket, Transit)
+  oder auf dem Backup-Volume liegen, sind für Dritte **unlesbar**. Auf dem Server
+  liegt NUR der **öffentliche** Empfänger — selbst ein kompromittierter Server kann
+  vorhandene Backups nicht entschlüsseln (die private Identität ist nicht da).
+- **Einrichtung:** `age-keygen -o identity.txt` auf einem sicheren Rechner (NICHT
+  am Server), Empfänger via `age-keygen -y identity.txt` nach `deploy/age/
+  recipients.txt`, dann `BACKUP_AGE_RECIPIENTS_FILE=/age/recipients.txt` in der `.env`.
+- **Restore:** `RESTORE_AGE_IDENTITY` auf die private `identity.txt` zeigen lassen;
+  `restore.sh` entschlüsselt `.age`-Dumps transparent (Stream, kein Klartext auf Platte).
+- **Grenzen (ehrlich):** Verschlüsselt sind die *Artefakte* (Dumps + Basis-Backups).
+  Die **WAL-Segmente** im `wal_archive` liegen lokal im Klartext (sie über
+  `archive_command` zu verschlüsseln birgt das Risiko, bei age-Fehlern die
+  WAL-Archivierung — und damit Schreibzugriffe — zu blockieren). Für vollständig
+  verschlüsselte Off-Site-Kopien inkl. WAL das PITR-Set zusätzlich über einen
+  rclone-`crypt`-Remote spiegeln.
+
+> ⚠️ **Schlüsselverlust ist irreversibel:** Geht die private `identity.txt` verloren,
+> sind ALLE `.age`-Backups **unwiderruflich unlesbar** — es gibt keine
+> Wiederherstellung, kein Zurücksetzen (wie ein verlorener Android-Signing-Key).
+> Die Identität offline UND redundant verwahren (z. B. zwei getrennte, verschlüsselte
+> Datenträger / ein Passwort-Manager-Tresor).
 
 ## Was gesichert wird
 - **`backup.sh once`** zieht ein `pg_dump --no-owner --clean --if-exists` als
@@ -130,7 +161,14 @@ NICHT an — läuft daher als DB-/postgres-Nutzer, NICHT als root):
 su postgres -c 'PGBIN=/usr/lib/postgresql/16/bin bash deploy/pitr-drill.sh'
 # erwartet zum Schluss: "✅ PITR-DRILL BESTANDEN"
 ```
-Empfehlung: beide Drills regelmäßig (z. B. quartalsweise) und nach jeder Schema-/
+Den **Verschlüsselungs-Drill** (nutzt die laufende Wegwerf-DB, erzeugt ein
+ephemeres age-Schlüsselpaar selbst):
+```bash
+# ⚠️ ZERSTÖRT die Ziel-DB (Default wartungsmanager) — nur gegen eine Wegwerf-DB!
+PGHOST=localhost PGUSER=postgres PGPASSWORD=… bash deploy/backup-crypt-drill.sh
+# erwartet zum Schluss: "✅ VERSCHLÜSSELUNG-DRILL BESTANDEN"
+```
+Empfehlung: die Drills regelmäßig (z. B. quartalsweise) und nach jeder Schema-/
 Backup-Änderung laufen lassen — ein ungetestetes Backup ist kein Backup.
 
 ## Grenzen / offen
