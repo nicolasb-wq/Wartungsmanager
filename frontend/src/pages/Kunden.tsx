@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { customersApi } from '../api'
+import { cachedRead, useOnline } from '../api/offlineReads'
 import { useAuth } from '../auth/AuthContext'
 import type { Customer, CustomerInput, ImportResult } from '../api/types'
 
@@ -17,13 +18,16 @@ const leer: CustomerInput = {
 export default function Kunden() {
   const qc = useQueryClient()
   const { isOffice } = useAuth()   // Schreibaktionen sind Büro/Dispo (ADR-0014)
+  const online = useOnline()
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [editing, setEditing] = useState<Customer | 'neu' | null>(null)
 
+  // networkMode 'always' + Read-Cache je (Suche, Seite): der zuletzt geladene
+  // Ausschnitt bleibt offline einsehbar (kein leerer Bildschirm im Funkloch).
   const { data, isPending } = useQuery({
-    queryKey: ['customers', search, page],
-    queryFn: () => customersApi.list(search, page, PAGE_SIZE),
+    queryKey: ['customers', search, page], networkMode: 'always',
+    queryFn: () => cachedRead(`customers:${search}:${page}`, () => customersApi.list(search, page, PAGE_SIZE)),
   })
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ['customers'] })
@@ -66,6 +70,11 @@ export default function Kunden() {
 
   return (
     <section>
+      {!online && (
+        <p className="mb-3 rounded-lg border border-(--color-line) bg-(--color-surface-raised) px-3 py-2 text-sm text-(--color-ink-muted)">
+          📴 Offline — zwischengespeicherter Ausschnitt. Suche/Anlegen brauchen wieder Verbindung.
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">Kunden</h1>
         <div className="flex flex-wrap items-center gap-2">

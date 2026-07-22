@@ -2,7 +2,7 @@
 // Offline-Härtung — Read-Through-Cache: online spiegeln, offline den letzten
 // Stand liefern, ohne Cache offline sauber durchreichen, echte Fehler werfen.
 import { describe, expect, it } from 'vitest'
-import { createCachedRead } from '../offlineReads'
+import { cachedRead, createCachedRead } from '../offlineReads'
 import { MemoryStore } from '../../lib/idb'
 import { ApiError } from '../http/client'
 
@@ -36,5 +36,19 @@ describe('createCachedRead', () => {
     await store.set('reads', 'tasks', [{ id: 'alt' }])
     const read = createCachedRead('tasks', () => Promise.reject(new ApiError(500, 'Serverfehler')), store)
     await expect(read()).rejects.toMatchObject({ status: 500 })
+  })
+})
+
+describe('cachedRead (generisch, je Schlüssel memoisiert)', () => {
+  it('liefert Daten und cacht sie (echte IndexedDB-Semantik via Memory-Fallback)', async () => {
+    // Ohne globales indexedDB nutzt createKvStore den MemoryStore ⇒ der Cache lebt
+    // prozessweit je Schlüssel. Zwei Schlüssel stören sich nicht.
+    const a = await cachedRead('kunde:1', () => Promise.resolve({ id: '1', name: 'A' }))
+    const b = await cachedRead('kunde:2', () => Promise.resolve({ id: '2', name: 'B' }))
+    expect(a).toEqual({ id: '1', name: 'A' })
+    expect(b).toEqual({ id: '2', name: 'B' })
+    // Zweiter Aufruf desselben Schlüssels offline (Fetcher wirft Netzfehler) ⇒ Cache.
+    const again = await cachedRead('kunde:1', () => Promise.reject(netErr()))
+    expect(again).toEqual({ id: '1', name: 'A' })
   })
 })

@@ -5,17 +5,23 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { assetsApi, customersApi } from '../api'
+import { cachedRead, useOnline } from '../api/offlineReads'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
 import type { Asset, AssetCategory, MaintenancePlan, Property } from '../api/types'
 
 export default function KundenDetail() {
   const { id = '' } = useParams()
+  const online = useOnline()
+  // networkMode 'always' + Read-Cache: die Kundenakte (Kunde, Objekte) bleibt im
+  // Funkloch einsehbar (zwischengespeicherter Stand), statt leer zu laufen.
   const { data: kunde, isPending } = useQuery({
-    queryKey: ['customer', id], queryFn: () => customersApi.get(id),
+    queryKey: ['customer', id], networkMode: 'always',
+    queryFn: () => cachedRead(`customer:${id}`, () => customersApi.get(id)),
   })
   const { data: properties } = useQuery({
-    queryKey: ['properties', id], queryFn: () => assetsApi.propertiesByCustomer(id),
+    queryKey: ['properties', id], networkMode: 'always',
+    queryFn: () => cachedRead(`properties:${id}`, () => assetsApi.propertiesByCustomer(id)),
   })
   const qc = useQueryClient()
   const { isOffice } = useAuth()   // Stammdatenpflege ist Büro/Dispo (ADR-0014); Techniker sieht die Akte nur lesend
@@ -39,6 +45,11 @@ export default function KundenDetail() {
   return (
     <section>
       <Link to="/kunden" className="text-sm text-(--color-ink-muted) hover:underline">← Kunden</Link>
+      {!online && (
+        <p className="mt-2 rounded-lg border border-(--color-line) bg-(--color-surface-raised) px-3 py-2 text-sm text-(--color-ink-muted)">
+          📴 Offline — zwischengespeicherter Stand. Änderungen sind erst wieder mit Verbindung möglich.
+        </p>
+      )}
       <h1 className="mt-1 text-xl font-semibold">{kunde.displayName}</h1>
       <p className="text-(--color-ink-muted)">
         {[kunde.street, [kunde.postalCode, kunde.city].filter(Boolean).join(' ')]
@@ -99,13 +110,16 @@ function ObjektKarte({ property }: { property: Property }) {
   const qc = useQueryClient()
   const { isOffice } = useAuth()
   const { data: rooms } = useQuery({
-    queryKey: ['rooms', property.id], queryFn: () => assetsApi.roomsByProperty(property.id),
+    queryKey: ['rooms', property.id], networkMode: 'always',
+    queryFn: () => cachedRead(`rooms:${property.id}`, () => assetsApi.roomsByProperty(property.id)),
   })
   const { data: assets } = useQuery({
-    queryKey: ['assets', property.id], queryFn: () => assetsApi.assetsByProperty(property.id),
+    queryKey: ['assets', property.id], networkMode: 'always',
+    queryFn: () => cachedRead(`assets:${property.id}`, () => assetsApi.assetsByProperty(property.id)),
   })
   const { data: categories } = useQuery({
-    queryKey: ['categories'], queryFn: () => assetsApi.categories(),
+    queryKey: ['categories'], networkMode: 'always',
+    queryFn: () => cachedRead('categories', () => assetsApi.categories()),
   })
   const [neuerRaum, setNeuerRaum] = useState('')
   const [neueAnlage, setNeueAnlage] = useState(false)

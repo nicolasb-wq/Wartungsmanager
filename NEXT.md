@@ -3,6 +3,14 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Offline-Härtung: Kunden/Objekte offline einsehbar** (2026-07-22): generischer,
+  je-Schlüssel memoisierter `cachedRead(key, fetcher)` (Read-Through über den
+  `reads`-Store). KundenDetail (Kunde, Objekte, Räume, Anlagen, Kategorien) + die
+  Kunden-Liste (je Suche/Seite) nutzen ihn mit `networkMode:'always'` + Offline-
+  Badge. Schreibaktionen bleiben online (Büro/Dispo, ADR-0014). **Bewiesen:** 97
+  Vitest (+1 `cachedRead`), tsc + Build grün, **Browser-E2E grün**
+  (`offline-kunden-e2e.mjs`: Akte online gecacht → offline bei Client-Navigation
+  Kunde + Objekt weiter sichtbar + Offline-Hinweis). Offen: Fotos als Blob.
 - ✅ **Offline-Start eines Protokolls** (2026-07-22, ADR-0019, Nutzerwahl „Ansatz A"):
   Neuer rein-lesender `GET /tasks/{id}/checklist` (Vorlage ohne Item-Ids) → Client
   cacht sie online (`reads`, `checklist:<taskId>`; „Heute" wärmt sichtbare Aufgaben

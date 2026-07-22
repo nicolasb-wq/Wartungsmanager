@@ -40,6 +40,16 @@ export function createCachedRead<T>(
 export const cachedTaskList = createCachedRead('tasks', () => tasksApi.list())
 export const cachedTechnicians = createCachedRead('technicians', () => tasksApi.technicians())
 
+// Generischer, je-Schlüssel memoisierter Read-Through-Cache für beliebige GET-
+// Abfragen (Kunden/Objekte offline einsehen). Ein Store-/Reader-Objekt je Schlüssel,
+// damit wiederholte Renders nicht ständig neue IndexedDB-Verbindungen öffnen.
+const readers = new Map<string, () => Promise<unknown>>()
+export function cachedRead<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
+  let read = readers.get(key)
+  if (!read) { read = createCachedRead(key, fetcher); readers.set(key, read) }
+  return (read as () => Promise<T>)()
+}
+
 /** Reaktiver Online-Status (für Offline-Hinweise/-Sperren in der UI). */
 export function useOnline(): boolean {
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine)
