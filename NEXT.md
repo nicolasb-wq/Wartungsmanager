@@ -3,6 +3,13 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Retention-Reminder auf der Übersicht** (2026-07-22, ADR-0038, schließt die
+  ADR-0035-Grenze „nie hingeschaut"): ein admin-only Hinweis auf der Landeseite zeigt
+  fällige Datenaufbewahrungs-Kandidaten („N Kunden … zur Datenaufbewahrung fällig →
+  Einstellungen"), gespeist aus `retentionCandidates` (nur für Admins abgefragt).
+  Schlanke präsentationale `RetentionNotice`-Komponente (`role="status"`). **Bewiesen:**
+  3 Vitest via echtem Client-Render (leer bei 0, Hinweis+Link bei >0, Singular), 132
+  Vitest gesamt, tsc + Build grün, Übersicht bleibt a11y-sauber.
 - ✅ **Einzel-Terminieren offline** (2026-07-22, ADR-0037, schließt die ADR-0033-Grenze
   „Erst-Terminieren bleibt online" für den Einzel-Pfad): eine FÄLLIGE Aufgabe lässt
   sich per Klick terminieren — auch im Funkloch. Per-Zeile-Button jetzt auch für

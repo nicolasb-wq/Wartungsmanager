@@ -2,7 +2,9 @@
 // Aufgaben plus eine schlichte /health-Statusanzeige der API.
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { tasksApi } from '../api'
+import { customersApi, tasksApi } from '../api'
+import { useAuth } from '../auth/AuthContext'
+import { RetentionNotice } from '../components/RetentionNotice'
 import { ampelFor } from '../lib/ampel'
 import { localDay } from '../lib/plan'
 
@@ -28,6 +30,12 @@ export default function Dashboard() {
       : { farbe: 'text-(--color-ok)', text: data!.status }
 
   const { data: tasks } = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
+  // Datenaufbewahrung (ADR-0038): fällige Kandidaten dem Admin auf der Landeseite
+  // zeigen. Nur für Admins abfragen (der Endpoint ist admin-gated).
+  const { isAdmin } = useAuth()
+  const { data: retention } = useQuery({
+    queryKey: ['retention'], queryFn: customersApi.retentionCandidates, enabled: isAdmin,
+  })
   const today = localDay(new Date())   // lokaler Tag (nicht UTC) — konsistent zu Plan/Aufgaben
   const ueberfaellig = (tasks ?? []).filter(
     (t) => ampelFor(t.status, t.dueUntil, t.dueFrom, today) === 'overdue').length
@@ -39,6 +47,8 @@ export default function Dashboard() {
   return (
     <section>
       <h1 className="text-xl font-semibold">Übersicht</h1>
+
+      {isAdmin && <RetentionNotice count={retention?.customers.length ?? 0} />}
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <Link to="/aufgaben"
