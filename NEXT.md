@@ -3,6 +3,15 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **iOS-Hülle vorbereitet** (2026-07-22, ADR-0046, Schwester zu ADR-0017 Android):
+  `@capacitor/ios@8.4.2` installiert, `ios`-Block in `capacitor.config.ts`
+  (`contentInset:'never'` → Insets trägt das CSS, ADR-0045), iOS-Skripte (`cap:sync`,
+  `cap:sync:ios`, `cap:open:ios`), Runbook `docs/IOS-RELEASE.md`. Der App-Code war schon
+  iOS-tauglich (`isNativePlatform()` deckt beide Plattformen, Secure-Storage → iOS-Keychain,
+  Backend-CORS erlaubt `capacitor://localhost` bereits) — es fehlte nur die Hülle.
+  **Ehrlich:** `cap add ios` + Xcode-Archive-Build + Signierung laufen NUR auf einem Mac
+  (kein macOS/Xcode im Container); Web-/Config-Seite ist vorbereitet + beweisbar. **Bewiesen:**
+  `npx cap ls` liest die Config mit ios-Block fehlerfrei, tsc + Build grün.
 - ✅ **Geräte-Tauglichkeit: Safe-Area + responsive Shell** (2026-07-22, ADR-0045):
   Computer/Tablet/Handy gleichermaßen — im Browser, als PWA und in der nativen Hülle. Die
   Shell schaltet bei `md` (768px) zwischen Seiten-Sidebar (Tablet/Desktop) und Bottom-Tabs
