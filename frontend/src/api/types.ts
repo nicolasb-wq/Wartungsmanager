@@ -102,11 +102,35 @@ export interface TechnicianOverview {
   customers: string[]
   upcoming: TechnicianAppointment[]
   recentPast: TechnicianAppointment[]
+  unreadCount: number   // ADR-0052 (④b): ungelesene Nachrichten VOM Techniker
+}
+
+// ---- ADR-0052 (④b): Büro↔Techniker-Nachrichten ----
+export interface TechnicianMessage {
+  id: string
+  technicianId: string
+  fromTechnician: boolean
+  senderName: string
+  body: string
+  relatedTaskId: string | null
+  relatedTaskLabel: string | null
+  createdAt: string
+  read: boolean
 }
 
 export interface TechniciansApi {
   /** Büro/Admin: Übersicht aller aktiven Techniker (office-only). */
   overview(): Promise<TechnicianOverview[]>
+  /** Büro: Verlauf eines Technikers laden (quittiert dessen Nachrichten als gelesen). */
+  thread(technicianId: string): Promise<TechnicianMessage[]>
+  /** Büro: Nachricht an einen Techniker senden (optional an einen Termin gekoppelt). */
+  send(technicianId: string, body: string, relatedTaskId?: string): Promise<TechnicianMessage>
+  /** Techniker: eigener Verlauf (quittiert Büro-Nachrichten als gelesen). */
+  myThread(): Promise<TechnicianMessage[]>
+  /** Techniker: antworten. */
+  reply(body: string): Promise<TechnicianMessage>
+  /** Techniker: ungelesene Anzahl (fürs Badge, ohne zu quittieren). */
+  myUnreadCount(): Promise<number>
 }
 
 // ---- ADR-0049: Login-loses Verschieben (Kunde öffnet einen Mail-Link) ----

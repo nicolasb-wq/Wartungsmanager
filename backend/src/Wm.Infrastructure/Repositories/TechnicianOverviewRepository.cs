@@ -46,8 +46,22 @@ public sealed class TechnicianOverviewRepository(WmDbContext ctx, IClock clock)
                     c.DisplayName, a.Label, pr.City ?? "", t.Status)
             ).ToListAsync(ct);
 
-            return TechnicianWorkload.Compute(
+            var overview = TechnicianWorkload.Compute(
                 technicians.Select(u => (u.Id, u.DisplayName)).ToList(), rows, clock.Today);
+
+            // ADR-0052 (④b): ungelesene Nachrichten VOM Techniker (fürs Büro-Badge).
+            var unread = await ctx.TechnicianMessages.AsNoTracking()
+                .Where(m => m.SenderUserId == m.TechnicianId && m.ReadAt == null)
+                .GroupBy(m => m.TechnicianId)
+                .Select(g => new { TechnicianId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.TechnicianId, x => x.Count, ct);
+
+            return unread.Count == 0
+                ? overview
+                : overview.Select(o => o with
+                {
+                    UnreadCount = unread.TryGetValue(o.Id, out var n) ? n : 0,
+                }).ToList();
         }, ct);
 
     // Offene Status als Array-Konstante für die EF-Übersetzung (Contains → IN (...)).

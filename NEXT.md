@@ -3,6 +3,19 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Büro↔Techniker-Nachrichten (Etappe ④b)** (2026-07-22, ADR-0052, ERSTE neue Tabelle der
+   Vision): Verlauf je Techniker, BEIDE Richtungen, optionaler Termin-Bezug. Migration 030
+   `technician_message` (RLS/Tenant, GRANT ohne DELETE). Richtung + Lesestatus abgeleitet
+   (sender==technician; `read_at` quittiert Gegenseite ⇒ „ungelesen"-Zähler beidseitig).
+   Büro (office) `GET/POST /technicians/{id}/messages`, Techniker (self) `GET/POST /me/messages`
+   + `/me/messages/unread-count`. Termin-Bezug wird vor dem Insert auf Org-Sichtbarkeit geprüft
+   (kein Fremd-Leak) ⇒ 422; leerer Text ⇒ 422; fremder Techniker ⇒ 404. Frontend: Büro sendet
+   aus der Techniker-Karte (Verlauf + „X neu"-Badge), Techniker hat eine rollen-eigene Seite
+   „Nachrichten". **Ehrliche Grenze:** `read_at` ist EIN Zeitstempel je Nachricht (bei mehreren
+   Büro-Nutzern markiert der Erste „gelesen" für alle) — für den Pilot ok; keine Push/Mail bei
+   neuer Nachricht. **Bewiesen:** 5 Integration (beide Richtungen, Quittung, Zähler, Termin-Bezug/
+   422, Fremd-Org 404, 401) + SchemaMapping auf 20 Entities → 196 Integration; Mock-Vitest →
+   162 Vitest; Playwright-Smoke des Büro-Chats + responsive-E2E grün; 214 Unit, tsc+Build grün.
 - ✅ **Techniker-Übersicht fürs Büro (Etappe ④a)** (2026-07-22, ADR-0051): neuer office-only
    „Techniker"-Bereich — je aktivem Techniker Auslastung, zugeordnete Kunden und vergangene/
    kommende Termine. Read-only Aggregation OHNE Schema-Änderung; die Zählregeln liegen zentral
@@ -13,8 +26,7 @@
    (`TechnicianWorkload`) → 214 Unit; 3 Integration (Aggregation über HTTP, strikt org-scoped,
    401 ohne Auth) → 191 Integration; 1 Vitest (Mock) + Playwright-Smoke der Seite +
    responsive-E2E grün, 161 Vitest, tsc+Build grün.
-   - **Nächste Teil-Etappe:** ④b Techniker-Nachrichten („Rechnung mitnehmen") — braucht die
-     erste neue Tabelle dieser Vision (`technician_message`), vorab angekündigt.
+   - **Nächste Etappen (offen):** ⑤ Foto→Teil/Wartung zuordnen, ⑥ Sprache→Text (Web Speech API).
 - ✅ **PLZ-Nähe-Vorschläge beim Verschieben (Etappe ③)** (2026-07-22, ADR-0050): der Kunde
    bekommt im Verschiebe-Portal nur noch Tage vorgeschlagen, an denen ohnehin schon ein
    Techniker in **seiner PLZ-Region** (erste 2 PLZ-Stellen, „Leitregion") einen terminierten

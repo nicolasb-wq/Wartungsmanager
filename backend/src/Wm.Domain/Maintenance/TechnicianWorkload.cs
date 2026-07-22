@@ -73,7 +73,8 @@ public static class TechnicianWorkload
                 OpenCount: openTasks.Count,
                 Customers: customers,
                 Upcoming: upcoming.Select(Appt).ToList(),
-                RecentPast: recentPast.Select(Appt).ToList()));
+                RecentPast: recentPast.Select(Appt).ToList(),
+                UnreadCount: 0));   // ADR-0052 (④b): der Adapter füllt den Nachrichten-Zähler nach
         }
         return result;
     }
@@ -91,10 +92,12 @@ public sealed record AssignedTaskRow(
 public sealed record TechnicianAppointment(
     Guid TaskId, DateTimeOffset Start, string CustomerName, string AssetLabel, string City, TaskStatus Status);
 
-/// <summary>Auslastung + Kontext eines Technikers fürs Büro.</summary>
+/// <summary>Auslastung + Kontext eines Technikers fürs Büro. <see cref="UnreadCount"/> =
+/// ungelesene Nachrichten VOM Techniker (ADR-0052 ④b), vom Adapter nachgefüllt.</summary>
 public sealed record TechnicianOverview(
     Guid Id, string Name,
     int UpcomingCount, int Next7Count, int OpenCount,
     IReadOnlyList<string> Customers,
     IReadOnlyList<TechnicianAppointment> Upcoming,
-    IReadOnlyList<TechnicianAppointment> RecentPast);
+    IReadOnlyList<TechnicianAppointment> RecentPast,
+    int UnreadCount);

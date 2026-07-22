@@ -16,15 +16,18 @@ import Protokoll from './pages/Protokoll'
 import Verkaufschancen from './pages/Verkaufschancen'
 import Einstellungen from './pages/Einstellungen'
 import Techniker from './pages/Techniker'
+import Nachrichten from './pages/Nachrichten'
 
-// `office: true` ⇒ nur fürs Büro/Admin (ADR-0051: Techniker-Übersicht).
-const nav: { to: string; label: string; office?: boolean }[] = [
+// `office` ⇒ nur Büro/Admin (Techniker-Übersicht), `tech` ⇒ nur Techniker
+// (eigener Nachrichten-Verlauf) — ADR-0051/0052.
+const nav: { to: string; label: string; office?: boolean; tech?: boolean }[] = [
   { to: '/', label: 'Übersicht' },
   { to: '/heute', label: 'Heute' },
   { to: '/kunden', label: 'Kunden' },
   { to: '/aufgaben', label: 'Aufgaben' },
   { to: '/plan', label: 'Plan' },
   { to: '/techniker', label: 'Techniker', office: true },
+  { to: '/nachrichten', label: 'Nachrichten', tech: true },
   { to: '/chancen', label: 'Chancen' },
   { to: '/einstellungen', label: 'Einstellungen' },
 ]
@@ -48,8 +51,9 @@ export default function App() {
   if (status === 'anonymous')
     return <Anmelden />
 
-  // Office-gated Einträge nur fürs Büro/Admin (Techniker-Übersicht ist office-only).
-  const visibleNav = nav.filter((n) => !n.office || isOffice)
+  // Rollen-Gate: office-Einträge nur Büro/Admin, tech-Einträge nur Techniker.
+  const isTech = me?.role === 'technician'
+  const visibleNav = nav.filter((n) => (!n.office || isOffice) && (!n.tech || isTech))
 
   const linkStyle = ({ isActive }: { isActive: boolean }) =>
     `block rounded px-3 py-2 text-sm ${
@@ -118,6 +122,7 @@ export default function App() {
           <Route path="aufgaben" element={<Aufgaben />} />
           <Route path="plan" element={<Plan />} />
           <Route path="techniker" element={<Techniker />} />
+          <Route path="nachrichten" element={<Nachrichten />} />
           <Route path="heute" element={<Heute />} />
           <Route path="protokoll/:protocolId" element={<Protokoll />} />
           <Route path="chancen" element={<Verkaufschancen />} />

@@ -331,6 +331,7 @@ app.MapAssetEndpoints();
 app.MapPlanEndpoints();
 app.MapTaskEndpoints();
 app.MapTechnicianOverviewEndpoints();   // ADR-0051 (④a): Büro-Sicht „Techniker"
+app.MapTechnicianMessageEndpoints();    // ADR-0052 (④b): Büro↔Techniker-Nachrichten
 app.MapProtocolEndpoints();
 app.MapPdfEndpoint();
 app.MapDefectEndpoints();

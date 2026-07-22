@@ -136,6 +136,11 @@ sich zu `{ plan, deleted, created }`, damit das Büro die Konsequenz sieht.
 | GET | `/tasks?status=&month=&postalCode=` | `TaskDto[]` | Repo (gefiltert) | 200 |
 | GET | `/technicians` | `TechnicianDto[]` | Repo | 200 |
 | GET | `/technicians/overview` | `TechnicianOverviewDto[]` | Repo (ADR-0051 ④a) | 200/403 **office** |
+| GET | `/technicians/{id}/messages` | `TechnicianMessageDto[]` (quittiert) | Repo (ADR-0052 ④b) | 200 **office** |
+| POST | `/technicians/{id}/messages` | `{body, relatedTaskId?}` → `TechnicianMessageDto` | Repo | 200/404/422 **office** |
+| GET | `/me/messages` | `TechnicianMessageDto[]` (quittiert) | Repo (④b, self) | 200 |
+| POST | `/me/messages` | `{body, relatedTaskId?}` → `TechnicianMessageDto` | Repo | 200/422 |
+| GET | `/me/messages/unread-count` | `{count}` | Repo | 200 |
 | POST | `/tasks/{id}/status` | `{target}` → `TaskDto` | `TaskStatusService.ChangeStatusAsync` | 200/404/409 |
 | POST | `/tasks/bulk-assign` | `{taskIds[], technicianId}` → `BulkOutcome[]` | (neuer schlanker Service, s. u.) | 200 |
 | POST | `/tasks/bulk-schedule` | `BulkScheduleRequest` → `BulkReport` | `BulkSchedulingService.ScheduleAsync` | 200 |

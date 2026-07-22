@@ -1,7 +1,8 @@
 // ADR-0051 (④a) — Büro-Seite „Techniker": je aktivem Techniker Auslastung (relativ zum
 // meistausgelasteten), zugeordnete Kunden und vergangene/kommende Termine. Reine Lese-
 // Ansicht; die Zählregeln + der Org-Scope liegen im Backend (office-only Endpoint).
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { techniciansApi } from '../api'
 import { statusLabel, type TaskStatus } from '../lib/ampel'
 import type { TechnicianAppointment, TechnicianOverview } from '../api/types'
@@ -10,6 +11,9 @@ const fmtTermin = (iso: string) =>
   new Date(iso).toLocaleDateString('de-DE', {
     weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
   })
+
+const fmtMsg = (iso: string) =>
+  new Date(iso).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 export default function Techniker() {
   const q = useQuery({ queryKey: ['technicians', 'overview'], queryFn: () => techniciansApi.overview() })
@@ -46,10 +50,19 @@ export default function Techniker() {
 
 function TechCard({ t, maxUpcoming }: { t: TechnicianOverview; maxUpcoming: number }) {
   const pct = Math.round((t.upcomingCount / maxUpcoming) * 100)
+  const [showChat, setShowChat] = useState(false)
   return (
     <article className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
       <header className="flex items-baseline justify-between gap-3">
-        <h2 className="font-semibold">{t.name}</h2>
+        <h2 className="font-semibold">
+          {t.name}
+          {t.unreadCount > 0 && (
+            <span className="ml-2 rounded-full bg-(--color-warn) px-2 py-0.5 text-xs font-medium text-(--color-accent-ink)"
+              aria-label={`${t.unreadCount} neue Nachrichten`}>
+              {t.unreadCount} neu
+            </span>
+          )}
+        </h2>
         <span className="text-xs text-(--color-ink-muted)">
           {t.upcomingCount} kommend · {t.next7Count} diese Woche · {t.openCount} offen
         </span>
@@ -77,7 +90,87 @@ function TechCard({ t, maxUpcoming }: { t: TechnicianOverview; maxUpcoming: numb
         <ApptList title="Kommende Termine" items={t.upcoming} empty="Keine kommenden Termine." />
         <ApptList title="Zuletzt erledigt" items={t.recentPast} empty="Noch keine Termine." />
       </div>
+
+      <button
+        onClick={() => setShowChat((v) => !v)}
+        aria-expanded={showChat}
+        className="mt-3 rounded border border-(--color-line) px-3 py-1.5 text-xs font-medium">
+        {showChat ? 'Nachrichten schließen' : 'Nachricht senden / Verlauf'}
+      </button>
+      {showChat && <TechThread technicianId={t.id} upcoming={t.upcoming} />}
     </article>
+  )
+}
+
+// ADR-0052 (④b): Büro-seitiger Verlauf mit einem Techniker — laden quittiert dessen
+// Nachrichten als gelesen; senden optional an einen kommenden Termin gekoppelt.
+function TechThread({ technicianId, upcoming }: { technicianId: string; upcoming: TechnicianAppointment[] }) {
+  const qc = useQueryClient()
+  const [text, setText] = useState('')
+  const [taskId, setTaskId] = useState('')
+
+  const thread = useQuery({
+    queryKey: ['technicians', 'thread', technicianId],
+    queryFn: () => techniciansApi.thread(technicianId),
+  })
+  const send = useMutation({
+    mutationFn: () => techniciansApi.send(technicianId, text.trim(), taskId || undefined),
+    onSuccess: () => {
+      setText(''); setTaskId('')
+      void qc.invalidateQueries({ queryKey: ['technicians', 'thread', technicianId] })
+      void qc.invalidateQueries({ queryKey: ['technicians', 'overview'] })
+    },
+  })
+
+  return (
+    <div className="mt-3 rounded-lg border border-(--color-line) bg-(--color-surface) p-3">
+      {thread.isPending && <p className="text-sm text-(--color-ink-muted)">Verlauf lädt …</p>}
+      {thread.isSuccess && thread.data.length === 0 && (
+        <p className="text-sm text-(--color-ink-muted)">Noch keine Nachrichten.</p>
+      )}
+      {thread.isSuccess && thread.data.length > 0 && (
+        <ul className="mb-3 space-y-2">
+          {thread.data.map((m) => (
+            <li key={m.id} className={m.fromTechnician ? 'text-left' : 'text-right'}>
+              <div className={`inline-block max-w-[85%] rounded-lg px-3 py-1.5 text-sm ${
+                m.fromTechnician
+                  ? 'bg-(--color-surface-raised) border border-(--color-line)'
+                  : 'bg-(--color-accent) text-(--color-accent-ink)'}`}>
+                {m.body}
+                {m.relatedTaskLabel && (
+                  <span className="mt-1 block text-xs opacity-80">↪ {m.relatedTaskLabel}</span>
+                )}
+                <span className="mt-0.5 block text-xs opacity-70">
+                  {m.senderName} · {fmtMsg(m.createdAt)}
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) send.mutate() }} className="space-y-2">
+        {upcoming.length > 0 && (
+          <select value={taskId} onChange={(e) => setTaskId(e.target.value)}
+            aria-label="Optionaler Termin-Bezug"
+            className="w-full rounded border border-(--color-line) bg-(--color-surface-raised) px-2 py-1.5 text-sm">
+            <option value="">Ohne Termin-Bezug</option>
+            {upcoming.map((a) => (
+              <option key={a.taskId} value={a.taskId}>{a.customerName} — {a.assetLabel}</option>
+            ))}
+          </select>
+        )}
+        <div className="flex gap-2">
+          <input value={text} onChange={(e) => setText(e.target.value)}
+            placeholder="Nachricht an den Techniker …" aria-label="Nachricht"
+            className="min-w-0 flex-1 rounded border border-(--color-line) bg-(--color-surface-raised) px-3 py-1.5 text-sm" />
+          <button type="submit" disabled={!text.trim() || send.isPending}
+            className="rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink) disabled:opacity-50">
+            Senden
+          </button>
+        </div>
+      </form>
+    </div>
   )
 }
 

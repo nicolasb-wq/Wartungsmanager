@@ -10,7 +10,7 @@ import type {
   DefectRow, DefectStatus, FeedApi, ImportResult, MaintenancePlan, MaintenancePlanInput,
   JobsApi, MaintenanceTask, Me, MeApi, OrgSettings, OrgSettingsApi, Paged, Property, PropertyInput,
   DigestPreview, Protocol, ProtocolItem, ProtocolsApi, ReminderRun, RescheduleApi, RescheduleView,
-  RetentionInfo, Room, TasksApi, Technician, TechnicianOverview, TechniciansApi,
+  RetentionInfo, Room, TasksApi, Technician, TechnicianMessage, TechnicianOverview, TechniciansApi,
   UserInput, UserRole, UsersApi, UserRow,
 } from '../types'
 
@@ -357,9 +357,15 @@ export function createHttpReschedule(): RescheduleApi {
   }
 }
 
-// ---- ADR-0051 (④a): Büro-Sicht „Techniker" (office-only) ----
+// ---- ADR-0051/0052 (④a/④b): Büro-Sicht „Techniker" + Nachrichten ----
 export function createHttpTechnicians(): TechniciansApi {
   return {
     overview: () => apiFetch<TechnicianOverview[]>('/technicians/overview'),
+    thread: (id) => apiFetch<TechnicianMessage[]>(`/technicians/${id}/messages`),
+    send: (id, body, relatedTaskId) =>
+      apiFetch<TechnicianMessage>(`/technicians/${id}/messages`, { method: 'POST', body: { body, relatedTaskId } }),
+    myThread: () => apiFetch<TechnicianMessage[]>('/me/messages'),
+    reply: (body) => apiFetch<TechnicianMessage>('/me/messages', { method: 'POST', body: { body } }),
+    myUnreadCount: () => apiFetch<{ count: number }>('/me/messages/unread-count').then((r) => r.count),
   }
 }

@@ -17,12 +17,14 @@ public sealed record TechnicianOverviewDto(
     Guid Id, string Name, int UpcomingCount, int Next7Count, int OpenCount,
     IReadOnlyList<string> Customers,
     IReadOnlyList<TechnicianAppointmentDto> Upcoming,
-    IReadOnlyList<TechnicianAppointmentDto> RecentPast)
+    IReadOnlyList<TechnicianAppointmentDto> RecentPast,
+    int UnreadCount)
 {
     public static TechnicianOverviewDto From(TechnicianOverview o) => new(
         o.Id, o.Name, o.UpcomingCount, o.Next7Count, o.OpenCount, o.Customers,
         o.Upcoming.Select(TechnicianAppointmentDto.From).ToList(),
-        o.RecentPast.Select(TechnicianAppointmentDto.From).ToList());
+        o.RecentPast.Select(TechnicianAppointmentDto.From).ToList(),
+        o.UnreadCount);
 }
 
 /// <summary>
