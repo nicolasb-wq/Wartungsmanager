@@ -129,7 +129,8 @@ export interface OrgSettings {
   /** Testmodus: solange AN, gehen externe Erinnerungen an die Betriebsadresse, nicht an Kunden. */
   externalMailTestMode: boolean
   externalRemindersEnabled: boolean
-  reminderLeadDays: number
+  /** Staffel-Vorlauf (ADR-0048): je Wert eine Erinnerungsmail vor dem Termin (z. B. [7,2,1]). */
+  reminderLeadDaysList: number[]
 }
 
 export interface OrgSettingsApi {

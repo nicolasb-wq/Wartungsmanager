@@ -69,7 +69,7 @@ public static class ReminderServiceTests
     private static readonly DateOnly Today = new(2026, 7, 7);
 
     private static OrgReminderSettings Settings(bool enabled = true, bool testMode = false, int lead = 14)
-        => new(Org, enabled, testMode, "betrieb@firma.de", lead);
+        => new(Org, enabled, testMode, "betrieb@firma.de", [lead]);
 
     private static ReminderCandidate Cand(Guid customerId, int dueInDays = 10)
         => new(Guid.NewGuid(), Today.AddDays(dueInDays), customerId, "kunde@mail.de", true);

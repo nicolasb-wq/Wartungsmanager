@@ -10,7 +10,7 @@ const ADMIN_ID = '00000000-0000-0000-0000-0000000000a1'
 // Geteilter Demo-Zustand: der Testmodus wird von mockMe (für das Banner) UND
 // mockOrgSettings gelesen/geschrieben, damit ein Umschalten im Demo sofort wirkt.
 const demoOrg: OrgSettings = {
-  externalMailTestMode: true, externalRemindersEnabled: true, reminderLeadDays: 14,
+  externalMailTestMode: true, externalRemindersEnabled: true, reminderLeadDaysList: [7, 2, 1],
 }
 
 export function createMockMe(): MeApi {
@@ -31,7 +31,7 @@ export function createMockOrgSettings(): OrgSettingsApi {
     async update(settings: OrgSettings) {
       demoOrg.externalMailTestMode = settings.externalMailTestMode
       demoOrg.externalRemindersEnabled = settings.externalRemindersEnabled
-      demoOrg.reminderLeadDays = settings.reminderLeadDays
+      demoOrg.reminderLeadDaysList = settings.reminderLeadDaysList
       return { ...demoOrg }
     },
   }

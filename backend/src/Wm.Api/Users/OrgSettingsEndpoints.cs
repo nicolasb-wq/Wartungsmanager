@@ -5,7 +5,7 @@ using Wm.Infrastructure.Auth;
 namespace Wm.Api.Users;
 
 public sealed record OrgSettingsDto(
-    bool ExternalMailTestMode, bool ExternalRemindersEnabled, int ReminderLeadDays);
+    bool ExternalMailTestMode, bool ExternalRemindersEnabled, IReadOnlyList<int> ReminderLeadDaysList);
 
 /// <summary>
 /// D4 — Versand-Einstellungen der eigenen Org (admin-only). Der Testmodus ist der
@@ -26,19 +26,22 @@ public static class OrgSettingsEndpoints
                 ? Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
                     detail: "Organisation nicht gefunden.")
                 : Results.Ok(new OrgSettingsDto(
-                    s.ExternalMailTestMode, s.ExternalRemindersEnabled, s.ReminderLeadDays));
+                    s.ExternalMailTestMode, s.ExternalRemindersEnabled, s.ReminderLeadDaysList));
         });
 
         api.MapPut("/", async (
             OrgSettingsDto req, OrgSettingsService svc, AuditLogger audit, HttpContext http,
             CancellationToken ct) =>
         {
-            if (req.ReminderLeadDays is < 1 or > 90)
-                return Validator.Single("reminderLeadDays", "Der Vorlauf muss zwischen 1 und 90 Tagen liegen.");
+            // Staffel-Vorläufe normalisieren (ADR-0048): 1..5 Stufen, je 1..90 Tage.
+            var leads = OrgSettingsService.NormalizeLeadDays(req.ReminderLeadDaysList);
+            if (leads is null)
+                return Validator.Single("reminderLeadDaysList",
+                    "Bitte 1 bis 5 Vorlauf-Stufen angeben, jede zwischen 1 und 90 Tagen.");
 
             var before = await svc.GetAsync(ct);
             var s = await svc.UpdateAsync(
-                req.ExternalMailTestMode, req.ExternalRemindersEnabled, req.ReminderLeadDays, ct);
+                req.ExternalMailTestMode, req.ExternalRemindersEnabled, leads, ct);
             if (s is null)
                 return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
                     detail: "Organisation nicht gefunden.");
@@ -46,7 +49,7 @@ public static class OrgSettingsEndpoints
             await audit.AppendAsync(http.ActorUserId(), "org.settings_changed", "organization",
                 http.User.FindFirst("org")?.Value ?? "", SummariseSettings(before, s), ct);
             return Results.Ok(new OrgSettingsDto(
-                s.ExternalMailTestMode, s.ExternalRemindersEnabled, s.ReminderLeadDays));
+                s.ExternalMailTestMode, s.ExternalRemindersEnabled, s.ReminderLeadDaysList));
         });
     }
 
@@ -60,8 +63,8 @@ public static class OrgSettingsEndpoints
                 : "Testmodus DEAKTIVIERT (Erinnerungen gehen jetzt an echte Kunden)");
         if (before is null || before.ExternalRemindersEnabled != after.ExternalRemindersEnabled)
             parts.Add(after.ExternalRemindersEnabled ? "Erinnerungen aktiviert" : "Erinnerungen deaktiviert");
-        if (before is null || before.ReminderLeadDays != after.ReminderLeadDays)
-            parts.Add($"Vorlauf auf {after.ReminderLeadDays} Tage gesetzt");
+        if (before is null || !before.ReminderLeadDaysList.SequenceEqual(after.ReminderLeadDaysList))
+            parts.Add($"Erinnerungs-Vorlauf auf {string.Join("/", after.ReminderLeadDaysList)} Tage gesetzt");
         return parts.Count == 0 ? "Versand-Einstellungen gespeichert (unverändert)." : string.Join("; ", parts) + ".";
     }
 }

@@ -293,15 +293,15 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
     expect((await me.get()).externalMailTestMode).toBe(true)
 
     const updated = await orgSettings.update({
-      externalMailTestMode: false, externalRemindersEnabled: true, reminderLeadDays: 21,
+      externalMailTestMode: false, externalRemindersEnabled: true, reminderLeadDaysList: [14, 3],
     })
     expect(updated.externalMailTestMode).toBe(false)
-    expect(updated.reminderLeadDays).toBe(21)
+    expect(updated.reminderLeadDaysList).toEqual([14, 3])   // normalisiert (absteigend)
     // /me spiegelt den neuen Testmodus (daran hängt das App-Banner).
     expect((await me.get()).externalMailTestMode).toBe(false)
 
     // Zurücksetzen, damit die Reihenfolge anderer Fälle keine Rolle spielt.
-    await orgSettings.update({ externalMailTestMode: true, externalRemindersEnabled: true, reminderLeadDays: 14 })
+    await orgSettings.update({ externalMailTestMode: true, externalRemindersEnabled: true, reminderLeadDaysList: [7, 2, 1] })
 
     // Die Änderung ist im Aktivitätsprotokoll nachvollziehbar (append-only).
     const log = await audit.list(1, 20)

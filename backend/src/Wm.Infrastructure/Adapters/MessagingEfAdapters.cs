@@ -34,7 +34,7 @@ public sealed class ReminderDataEfAdapter(WmDbContext ctx, ITenantContext tenant
             .Where(o => o.Id == orgId)
             .Select(o => new ReminderPlanner.OrgReminderSettings(
                 o.Id, o.ExternalRemindersEnabled, o.ExternalMailTestMode,
-                o.Email ?? "", o.ReminderLeadDays))
+                o.Email ?? "", o.ReminderLeadDaysList))
             .SingleAsync(ct);
     }
 
@@ -47,7 +47,10 @@ public sealed class ReminderDataEfAdapter(WmDbContext ctx, ITenantContext tenant
             // Fenster (heute, heute+lead]. Kundenkette: Task→Plan→Anlage→Objekt→Kunde.
             // Soft-Delete per WHERE (Vertragspunkt: KEIN zweiter Query-Filter).
             var today = clock.Today;
-            var lead = (await LoadSettingsAsync(ctx, tenant, ct)).LeadDays;
+            // Grobfilter über den WEITESTEN Vorlauf (Max der Staffel); der Planer wählt
+            // dann je Aufgabe die genaue Stufe (ADR-0048).
+            var leads = (await LoadSettingsAsync(ctx, tenant, ct)).LeadDaysList;
+            var lead = leads.Count > 0 ? leads.Max() : 0;
             var horizon = today.AddDays(lead);
 
             return await (

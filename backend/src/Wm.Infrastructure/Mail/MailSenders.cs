@@ -16,18 +16,38 @@ namespace Wm.Infrastructure.Mail;
 /// </summary>
 internal static class MailTemplates
 {
-    public static (string Subject, string Body) Render(string template) => template switch
+    public static (string Subject, string Body) Render(string template)
     {
-        ReminderPlanner.TemplateCustomerReminder => (
+        // Staffel-Erinnerung (ADR-0048): „customer_reminder:N" → Zeitangabe je Stufe.
+        var lead = ReminderPlanner.LeadDaysOf(template);
+        if (lead is { } n)
+            return CustomerReminder(n);
+        return template switch
+        {
+            ReminderPlanner.TemplateCustomerReminder => CustomerReminder(null),
+            _ => (
+                "Nachricht Ihres Fachbetriebs",
+                "Guten Tag,\n\nIhr Fachbetrieb hat eine Nachricht für Sie hinterlegt.\n\n"
+                + "Mit freundlichen Grüßen\nIhr SHK-Fachbetrieb"),
+        };
+    }
+
+    private static (string, string) CustomerReminder(int? leadDays)
+    {
+        var wann = leadDays switch
+        {
+            null => "demnächst",
+            1 => "morgen",
+            2 => "übermorgen",
+            7 => "in einer Woche",
+            _ => $"in {leadDays} Tagen",
+        };
+        return (
             "Erinnerung: Ihre Wartung steht an",
-            "Guten Tag,\n\nfür eine Ihrer Anlagen steht demnächst die regelmäßige "
-            + "Wartung an. Ihr Fachbetrieb meldet sich zur Terminabstimmung bei Ihnen.\n\n"
-            + "Mit freundlichen Grüßen\nIhr SHK-Fachbetrieb"),
-        _ => (
-            "Nachricht Ihres Fachbetriebs",
-            "Guten Tag,\n\nIhr Fachbetrieb hat eine Nachricht für Sie hinterlegt.\n\n"
-            + "Mit freundlichen Grüßen\nIhr SHK-Fachbetrieb"),
-    };
+            $"Guten Tag,\n\nfür eine Ihrer Anlagen steht {wann} die regelmäßige Wartung an. "
+            + "Ihr Fachbetrieb meldet sich zur Terminabstimmung bei Ihnen.\n\n"
+            + "Mit freundlichen Grüßen\nIhr SHK-Fachbetrieb");
+    }
 }
 
 /// <summary>

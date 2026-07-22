@@ -13,12 +13,21 @@ public static class ReminderPlanner
 {
     public const string TemplateCustomerReminder = "customer_reminder";
 
+    /// <summary>Template-Name EINER Staffel-Stufe (ADR-0048), z. B. „customer_reminder:7".
+    /// Der Dedup-Index trägt den Template-Namen ⇒ je Stufe genau EINE Mail je Aufgabe.</summary>
+    public static string ReminderTemplate(int leadDays) => $"{TemplateCustomerReminder}:{leadDays}";
+
+    /// <summary>Liest den Vorlauf aus einem Staffel-Template zurück (null, wenn keiner).</summary>
+    public static int? LeadDaysOf(string template) =>
+        template.StartsWith(TemplateCustomerReminder + ":", StringComparison.Ordinal)
+        && int.TryParse(template.AsSpan(TemplateCustomerReminder.Length + 1), out var n) ? n : null;
+
     public sealed record OrgReminderSettings(
         Guid OrganizationId,
         bool ExternalRemindersEnabled,
         bool TestMode,                 // Standard bei neuen Orgs: AN (DB-Default)
         string OrgEmail,               // Umleitungsziel im Testmodus
-        int LeadDays);                 // "X Tage vor Fälligkeitsfenster"
+        IReadOnlyList<int> LeadDaysList);   // Staffel-Vorläufe, je Wert eine Mail (ADR-0048)
 
     /// <summary>Aufgabe inkl. der fürs Erinnern nötigen Kundendaten (vom Service geladen).</summary>
     public sealed record ReminderCandidate(
@@ -32,10 +41,13 @@ public static class ReminderPlanner
         string Template, Guid TaskId, Guid CustomerId, string RecipientEmail);
 
     /// <summary>
-    /// Regel: Erinnerung genau dann, wenn heute im Fenster
-    /// [DueFrom − LeadDays, DueFrom) liegt, Org-Einstellung aktiv ist UND
-    /// Kunden-Consent vorliegt. Consent wird hier UND im SendGate geprüft
-    /// (Kunde kann zwischen Planen und Senden widerrufen — Stolperfalle im Plan).
+    /// Staffel-Regel (ADR-0048): je konfigurierter Vorlauf-Stufe N eine Mail. Die Stufen
+    /// (absteigend sortiert) teilen sich [DueFrom−N, DueFrom) in ANEINANDER GRENZENDE
+    /// Fenster auf: Stufe N feuert, wenn heute in [DueFrom−N, DueFrom−N_next) liegt
+    /// (N_next = nächstkleinerer Vorlauf, letzte Stufe endet bei DueFrom). Dadurch geht
+    /// PRO Lauf höchstens EINE Stufe je Aufgabe raus (keine Bündelung), und verpasste
+    /// Tage werden nachgeholt. Je Stufe ein eigener Template-Name ⇒ eigener Dedup-Eintrag.
+    /// Consent wird hier UND im SendGate geprüft (Widerruf zwischen Planen und Senden).
     /// Zeitbasis: <paramref name="todayUtc"/> = UTC-Mitternacht (dokumentierte Konvention).
     /// </summary>
     public static IReadOnlyList<PlannedNotification> PlanCustomerReminders(
@@ -46,9 +58,15 @@ public static class ReminderPlanner
     {
         if (!settings.ExternalRemindersEnabled) return [];
 
+        // Stufen absteigend + eindeutig (7,2,1). Fenster-Untergrenze der Folge-Stufe.
+        var leads = settings.LeadDaysList.Where(n => n >= 1).Distinct()
+            .OrderByDescending(n => n).ToArray();
+        if (leads.Length == 0) return [];
+
+        // Dedup-Schlüssel enthält jetzt den Template-Namen (je Stufe eigener) — Schicht 1;
+        // Schicht 2 = Unique-Index (template, task, customer) in der DB.
         var alreadyPlanned = existing
-            .Where(e => e.Template == TemplateCustomerReminder)
-            .Select(e => (e.TaskId, e.CustomerId))
+            .Select(e => (e.Template, e.TaskId, e.CustomerId))
             .ToHashSet();
 
         var result = new List<PlannedNotification>();
@@ -56,18 +74,19 @@ public static class ReminderPlanner
         {
             if (!c.CustomerEmailConsent || string.IsNullOrWhiteSpace(c.CustomerEmail)) continue;
 
-            var windowStart = c.DueFrom.AddDays(-settings.LeadDays);
-            bool inWindow = todayUtc >= windowStart && todayUtc < c.DueFrom;
-            if (!inWindow) continue;
+            for (int i = 0; i < leads.Length; i++)
+            {
+                var windowStart = c.DueFrom.AddDays(-leads[i]);
+                var windowEnd = c.DueFrom.AddDays(-(i + 1 < leads.Length ? leads[i + 1] : 0));
+                if (todayUtc < windowStart || todayUtc >= windowEnd) continue;
 
-            // Dedup fachlich (Schicht 1); Schicht 2 = Unique-Index in der DB
-            if (alreadyPlanned.Contains((c.TaskId, c.CustomerId))) continue;
-
-            alreadyPlanned.Add((c.TaskId, c.CustomerId));   // Review-Befund 2: Dedup
-                // auch INNERHALB eines Laufs — doppelte Kandidaten (z. B. durch
-                // fehlerhaften Join im Service) dürfen keine Doppel-Mail planen.
-            result.Add(new PlannedNotification(
-                TemplateCustomerReminder, c.TaskId, c.CustomerId, c.CustomerEmail!));
+                var template = ReminderTemplate(leads[i]);
+                var key = (template, (Guid?)c.TaskId, (Guid?)c.CustomerId);
+                if (alreadyPlanned.Contains(key)) break;   // Stufe schon geplant/gesendet
+                alreadyPlanned.Add(key);                    // Dedup auch INNERHALB des Laufs
+                result.Add(new PlannedNotification(template, c.TaskId, c.CustomerId, c.CustomerEmail!));
+                break;   // höchstens EINE Stufe je Aufgabe pro Lauf
+            }
         }
         return result;
     }

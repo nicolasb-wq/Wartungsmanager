@@ -35,7 +35,7 @@ public sealed class MessagingAdapterTests(PostgresFixture fx)
         Assert.Equal(g.OrgId, settings.OrganizationId);
         Assert.True(settings.ExternalRemindersEnabled);    // DB-Default
         Assert.True(settings.TestMode);                    // DB-Default (001)
-        Assert.Equal(14, settings.LeadDays);               // DB-Default
+        Assert.Equal(new[] { 7, 2, 1 }, settings.LeadDaysList);   // DB-Default (ADR-0048)
         Assert.Equal("betrieb@shk-test.de", settings.OrgEmail);
     }
 
@@ -77,9 +77,9 @@ public sealed class MessagingAdapterTests(PostgresFixture fx)
             await ctx.SaveChangesAsync();
         });
 
-        var inWindow = await SeedDueTask(fx, tenant, g.PlanId, Today.AddDays(10));   // Lead 14 ⇒ drin
+        var inWindow = await SeedDueTask(fx, tenant, g.PlanId, Today.AddDays(6));    // max Lead 7 (Default {7,2,1}) ⇒ drin
         await SeedDueTask(fx, tenant, g.PlanId, Today.AddDays(60));                   // außerhalb
-        var scheduled = await SeedDueTask(fx, tenant, g.PlanId, Today.AddDays(5));    // wird terminiert
+        var scheduled = await SeedDueTask(fx, tenant, g.PlanId, Today.AddDays(3));    // wird terminiert
         var repo = new MaintenanceTaskEfRepository(ctx, tenant);
         await repo.UpdateStatusAsync(scheduled, TaskStatus.Scheduled);
 

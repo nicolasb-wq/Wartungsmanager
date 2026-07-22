@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { auditApi, customersApi, feedApi, jobsApi, orgSettingsApi, usersApi } from '../api'
 import { calendarSubscribeLinks } from '../lib/calendarLinks'
+import { formatLeadDays, parseLeadDays, sameLeadDays } from '../lib/reminderLeadDays'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
 import type { DigestPreview, OrgSettings, ReminderRun, UserRole } from '../api/types'
@@ -147,7 +148,8 @@ function VersandEinstellungen() {
   const { refreshMe } = useAuth()
   const { data, isPending } = useQuery({ queryKey: ['org-settings'], queryFn: orgSettingsApi.get })
   const [form, setForm] = useState<OrgSettings | null>(null)
-  useEffect(() => { if (data) setForm(data) }, [data])
+  const [leadText, setLeadText] = useState('')
+  useEffect(() => { if (data) { setForm(data); setLeadText(formatLeadDays(data.reminderLeadDaysList)) } }, [data])
 
   const save = useMutation({
     mutationFn: (s: OrgSettings) => orgSettingsApi.update(s),
@@ -173,7 +175,9 @@ function VersandEinstellungen() {
     )
   }
 
-  const leadUngueltig = form.reminderLeadDays < 1 || form.reminderLeadDays > 90
+  const leads = parseLeadDays(leadText)
+  const leadUngueltig = leads === null
+  const leadGeaendert = !data || leads === null || !sameLeadDays(leads, data.reminderLeadDaysList)
   return (
     <div className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
       <h2 className="font-semibold">Versand</h2>
@@ -206,11 +210,17 @@ function VersandEinstellungen() {
       </label>
 
       <label className="mt-3 block text-sm text-(--color-ink-muted)">
-        Vorlauf (Tage vor Fälligkeit)
-        <input type="number" min={1} max={90} value={form.reminderLeadDays}
-          onChange={(e) => setForm({ ...form, reminderLeadDays: Number(e.target.value) })}
-          className={`mt-1 block w-24 rounded border px-3 py-2 text-sm bg-(--color-surface) ${
+        Erinnerungs-Vorlauf (Tage vor dem Termin)
+        <input type="text" inputMode="numeric" value={leadText}
+          aria-label="Erinnerungs-Vorlauf in Tagen, mit Komma getrennt"
+          onChange={(e) => setLeadText(e.target.value)}
+          placeholder="z. B. 7, 2, 1"
+          className={`mt-1 block w-48 rounded border px-3 py-2 text-sm bg-(--color-surface) ${
             leadUngueltig ? 'border-(--color-overdue)' : 'border-(--color-line)'}`} />
+        <span className="mt-1 block text-xs text-(--color-ink-muted)">
+          Je Zahl geht eine Erinnerung raus (1–5 Stufen, je 1–90 Tage). Standard: 7, 2, 1 —
+          also eine Woche, zwei Tage und einen Tag vor dem Termin.
+        </span>
       </label>
 
       <div className="mt-4 flex items-center gap-3">
@@ -218,8 +228,8 @@ function VersandEinstellungen() {
           disabled={leadUngueltig || save.isPending
             || (data && form.externalMailTestMode === data.externalMailTestMode
               && form.externalRemindersEnabled === data.externalRemindersEnabled
-              && form.reminderLeadDays === data.reminderLeadDays)}
-          onClick={() => save.mutate(form)}
+              && !leadGeaendert)}
+          onClick={() => save.mutate({ ...form, reminderLeadDaysList: leads ?? form.reminderLeadDaysList })}
           className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
           {save.isPending ? 'Speichert …' : 'Speichern'}
         </button>

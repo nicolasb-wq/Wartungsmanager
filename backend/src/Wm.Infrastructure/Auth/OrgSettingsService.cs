@@ -8,7 +8,7 @@ namespace Wm.Infrastructure.Auth;
 /// ist der Sicherheits-Schalter für den Pilotbetrieb: solange AN, gehen externe
 /// Erinnerungen an die Betriebsadresse statt an Kunden.</summary>
 public sealed record OrgSettings(
-    bool ExternalMailTestMode, bool ExternalRemindersEnabled, int ReminderLeadDays);
+    bool ExternalMailTestMode, bool ExternalRemindersEnabled, IReadOnlyList<int> ReminderLeadDaysList);
 
 /// <summary>
 /// Liest/aktualisiert die org-eigenen Versand-Einstellungen (RLS-scoped auf die
@@ -21,22 +21,34 @@ public sealed class OrgSettingsService(WmDbContext ctx, ITenantContext tenant)
         => ctx.InTxAsync(async () => await ctx.Organizations.AsNoTracking()
             .Where(o => o.Id == tenant.RequiredOrganizationId)
             .Select(o => new OrgSettings(
-                o.ExternalMailTestMode, o.ExternalRemindersEnabled, o.ReminderLeadDays))
+                o.ExternalMailTestMode, o.ExternalRemindersEnabled, o.ReminderLeadDaysList))
             .Cast<OrgSettings?>()
             .SingleOrDefaultAsync(ct), ct);
 
-    /// <summary>Setzt die drei Schalter atomar; liefert den neuen Stand (null unbekannt).</summary>
+    /// <summary>Normalisiert die Staffel-Liste (ADR-0048): eindeutig, absteigend, jeder Wert
+    /// 1..90, 1..5 Stufen. Liefert null, wenn ungültig (Endpoint ⇒ 422).</summary>
+    public static IReadOnlyList<int>? NormalizeLeadDays(IReadOnlyList<int>? raw)
+    {
+        var cleaned = (raw ?? []).Where(n => n is >= 1 and <= 90).Distinct()
+            .OrderByDescending(n => n).ToArray();
+        return cleaned.Length is >= 1 and <= 5 ? cleaned : null;
+    }
+
+    /// <summary>Setzt die Schalter + Staffel-Liste atomar; liefert den neuen Stand
+    /// (null unbekannt). Die Liste MUSS bereits normalisiert/validiert sein.</summary>
     public Task<OrgSettings?> UpdateAsync(
-        bool testMode, bool remindersEnabled, int leadDays, CancellationToken ct = default)
+        bool testMode, bool remindersEnabled, IReadOnlyList<int> leadDaysList,
+        CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
+            var arr = leadDaysList.ToArray();
             var affected = await ctx.Organizations
                 .Where(o => o.Id == tenant.RequiredOrganizationId)
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(o => o.ExternalMailTestMode, testMode)
                     .SetProperty(o => o.ExternalRemindersEnabled, remindersEnabled)
-                    .SetProperty(o => o.ReminderLeadDays, leadDays), ct);
+                    .SetProperty(o => o.ReminderLeadDaysList, arr), ct);
             if (affected == 0) return null;
-            return new OrgSettings(testMode, remindersEnabled, leadDays);
+            return new OrgSettings(testMode, remindersEnabled, arr);
         }, ct);
 }

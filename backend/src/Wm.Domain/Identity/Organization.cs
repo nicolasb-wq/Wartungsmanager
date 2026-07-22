@@ -12,7 +12,12 @@ public class Organization
     public bool ExternalMailTestMode { get; set; } = true;
     /// <summary>AP 6.2: Org-Schalter für externe Erinnerungen (Migration 010).</summary>
     public bool ExternalRemindersEnabled { get; set; } = true;
-    /// <summary>AP 6.2: Vorlauf „X Tage vor Fälligkeitsfenster" (Migration 010, CHECK 1–90).</summary>
+    /// <summary>AP 6.2: Vorlauf „X Tage vor Fälligkeitsfenster" (Migration 010, CHECK 1–90).
+    /// Seit ADR-0048 durch <see cref="ReminderLeadDaysList"/> abgelöst — Spalte bleibt
+    /// physisch, wird vom Erinnerungs-Planer aber nicht mehr genutzt.</summary>
     public int ReminderLeadDays { get; set; } = 14;
+    /// <summary>ADR-0048: Staffel-Vorlauf — je Wert eine Erinnerungsmail vor dem Termin
+    /// (Standard {7,2,1}; Migration 028). Element-Bereich 1..90 prüft der OrgSettingsService.</summary>
+    public int[] ReminderLeadDaysList { get; set; } = [7, 2, 1];
     public DateTimeOffset CreatedAt { get; set; }
 }

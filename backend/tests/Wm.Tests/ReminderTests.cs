@@ -7,8 +7,8 @@ public static class ReminderTests
 {
     private static readonly Guid Org = Guid.NewGuid();
     private static OrgReminderSettings Settings(
-        bool enabled = true, bool testMode = false, int leadDays = 14)
-        => new(Org, enabled, testMode, "betrieb@firma.de", leadDays);
+        bool enabled = true, bool testMode = false, IReadOnlyList<int>? leadDays = null)
+        => new(Org, enabled, testMode, "betrieb@firma.de", leadDays ?? [14]);
 
     private static ReminderCandidate Cand(
         DateOnly dueFrom, bool consent = true, string? email = "kunde@mail.de",
@@ -21,24 +21,24 @@ public static class ReminderTests
     {
         ("Planung: Aufgabe im Vorlauf-Fenster erzeugt genau eine Erinnerung", () =>
         {
-            var r = PlanCustomerReminders(Settings(leadDays: 14),
+            var r = PlanCustomerReminders(Settings(leadDays: [14]),
                 [Cand(new DateOnly(2026, 7, 15))], [], Today);
             Assert.Single(r);
         }),
 
         ("Planung: außerhalb des Fensters (zu früh / bereits fällig) ⇒ nichts", () =>
         {
-            var zuFrüh = PlanCustomerReminders(Settings(leadDays: 14),
+            var zuFrüh = PlanCustomerReminders(Settings(leadDays: [14]),
                 [Cand(new DateOnly(2026, 8, 15))], [], Today);
             Assert.Empty(zuFrüh);
-            var schonFällig = PlanCustomerReminders(Settings(leadDays: 14),
+            var schonFällig = PlanCustomerReminders(Settings(leadDays: [14]),
                 [Cand(new DateOnly(2026, 7, 7))], [], Today);  // DueFrom == heute ⇒ Fenster vorbei
             Assert.Empty(schonFällig);
         }),
 
         ("Planung: Fenstergrenze exakt — Start inklusiv", () =>
         {
-            var r = PlanCustomerReminders(Settings(leadDays: 14),
+            var r = PlanCustomerReminders(Settings(leadDays: [14]),
                 [Cand(new DateOnly(2026, 7, 21))], [], Today);   // heute = DueFrom − 14
             Assert.Single(r);
         }),
@@ -75,7 +75,7 @@ public static class ReminderTests
             var kunde = Guid.NewGuid();
             var t1 = Cand(new DateOnly(2026, 7, 15), customerId: kunde);
             var t2 = Cand(new DateOnly(2026, 7, 18), customerId: kunde);
-            var existing = new[] { new ExistingNotification(TemplateCustomerReminder, t1.TaskId, kunde) };
+            var existing = new[] { new ExistingNotification(ReminderTemplate(14), t1.TaskId, kunde) };
             var r = PlanCustomerReminders(Settings(), [t1, t2], existing, Today);
             Assert.Single(r);
             Assert.Equal(t2.TaskId, r[0].TaskId);
@@ -86,6 +86,42 @@ public static class ReminderTests
             var c = Cand(new DateOnly(2026, 7, 15));
             var r = PlanCustomerReminders(Settings(), [c, c], [], Today);
             Assert.Single(r);
+        }),
+
+        // ---------------- Staffel-Erinnerungen (ADR-0048) ----------------
+        ("Staffel 7/2/1: an DueFrom−7 kommt genau die 7-Tage-Stufe (keine Bündelung)", () =>
+        {
+            var due = Today.AddDays(7);   // heute = DueFrom − 7
+            var r = PlanCustomerReminders(Settings(leadDays: [7, 2, 1]), [Cand(due)], [], Today);
+            Assert.Single(r);
+            Assert.Equal(ReminderTemplate(7), r[0].Template);
+        }),
+
+        ("Staffel 7/2/1: an DueFrom−1 kommt NUR die 1-Tag-Stufe (frühere Fenster vorbei)", () =>
+        {
+            var due = Today.AddDays(1);   // heute = DueFrom − 1
+            var r = PlanCustomerReminders(Settings(leadDays: [7, 2, 1]), [Cand(due)], [], Today);
+            Assert.Single(r);
+            Assert.Equal(ReminderTemplate(1), r[0].Template);
+        }),
+
+        ("Staffel: über die Zeit alle drei Stufen — je eigener Dedup-Eintrag, keine Doppelung", () =>
+        {
+            var settings = Settings(leadDays: [7, 2, 1]);
+            var c = Cand(new DateOnly(2026, 7, 20));   // DueFrom
+            var sent = new List<ExistingNotification>();
+            // Tag −7, −2, −1: jeweils genau eine NEUE Stufe; die Alt-Stufen bleiben dedupt.
+            foreach (var (tag, stufe) in new[] { (13, 7), (18, 2), (19, 1) })
+            {
+                var heute = new DateOnly(2026, 7, tag);
+                var r = PlanCustomerReminders(settings, [c], sent, heute);
+                Assert.Single(r);
+                Assert.Equal(ReminderTemplate(stufe), r[0].Template);
+                sent.Add(new ExistingNotification(r[0].Template, r[0].TaskId, r[0].CustomerId));
+                // Zweiter Lauf am selben Tag ⇒ nichts Neues (Dedup je Stufe).
+                Assert.Empty(PlanCustomerReminders(settings, [c], sent, heute));
+            }
+            Assert.Equal(3, sent.Count);
         }),
 
         // ---------------- SendGate ----------------

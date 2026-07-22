@@ -3,6 +3,18 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Staffel-Erinnerungen (einstellbar, Standard 7/2/1)** (2026-07-22, ADR-0048, Etappe ①
+   der großen Kunden-Vision): statt EINER Erinnerungsmail jetzt mehrere Stufen je Betrieb
+   frei wählbar (Migration 028, `reminder_lead_days_list int[]`). Der Planer feuert je Stufe
+   genau eine Mail über einen eigenen Template-Namen (`customer_reminder:N`) — der Dedup-
+   Index trägt das bereits, KEIN Schema-Umbau. Aneinander grenzende Fenster ⇒ höchstens eine
+   Stufe je Aufgabe pro Lauf (keine Bündelung, Nachhol-Fähigkeit). Org-Einstellung „Vorlauf"
+   ist eine Liste (Eingabe „7, 2, 1"); Backend + Frontend normalisieren identisch (1–5
+   Stufen, je 1–90 Tage). **Bewiesen:** 3 Planer-Unit-Tests (Staffel/Fenster/Dedup), 202
+   Unit; Integration (OrgSettings-Liste/422, Default {7,2,1}, Reminder-Lauf), 176 Integration;
+   8 Frontend-Vitest (`parseLeadDays`), 156 Vitest, tsc+Build+axe grün.
+   - **Nächste Etappen (offen):** ② Termin-Verschieben per Mail-Link (Kunde ohne Login),
+     ③ PLZ-Nähe-Vorschläge, ④ Techniker-Übersicht+Nachrichten, ⑤ Foto→Teil, ⑥ Sprache→Text.
 - ✅ **Kalender-Abo per Ein-Klick-Button** (2026-07-22, ADR-0047): statt roher Feed-URL +
   „Kopieren" jetzt drei Buttons **Google / Outlook / Apple**, die direkt in den Abo-Dialog
   des jeweiligen Kalenders führen (Apple via `webcal://`, Google via `render?cid`, Outlook
