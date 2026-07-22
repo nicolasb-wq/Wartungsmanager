@@ -95,7 +95,7 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
-    public async Task Foto_binaer_hochladen_ausliefern_und_am_Mangel_anzeigen()
+    public async Task Mehrere_Fotos_hochladen_auflisten_ausliefern_und_loeschen()
     {
         var (client, taskId) = await SeedGasthermeTask();
         var pid = Guid.NewGuid();
@@ -103,34 +103,41 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
             new { clientProtocolId = pid })).Content.ReadFromJsonAsync<JsonElement>();
         var itemId = start.GetProperty("items")[0].GetProperty("id").GetGuid();
 
-        // Mangel setzen (sonst kein DefectDto ⇒ hasPhoto nicht sichtbar).
+        // Mangel setzen (sonst kein DefectDto ⇒ photoIds nicht sichtbar).
         await client.PatchAsync($"/api/v1/protocols/{pid}/items/{itemId}", JsonContent.Create(new
         {
             result = "defect",
             defect = new { description = "Riss", severity = "high", repairRecommended = true },
         }));
 
-        // BINÄR hochladen (multipart).
-        var bytes = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
-        using var up = await client.PostAsync($"/api/v1/protocols/{pid}/items/{itemId}/photo", PhotoForm(bytes));
-        Assert.Equal(HttpStatusCode.OK, up.StatusCode);
-        Assert.True((await up.Content.ReadFromJsonAsync<JsonElement>()).TryGetProperty("photoId", out _));
+        // ZWEI Fotos BINÄR hochladen (025, 1→N).
+        var bytes1 = new byte[] { 1, 2, 3, 4, 5 };
+        var bytes2 = new byte[] { 9, 8, 7, 6 };
+        var id1 = (await (await client.PostAsync($"/api/v1/protocols/{pid}/items/{itemId}/photos",
+            PhotoForm(bytes1))).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("photoId").GetGuid();
+        var id2 = (await (await client.PostAsync($"/api/v1/protocols/{pid}/items/{itemId}/photos",
+            PhotoForm(bytes2))).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("photoId").GetGuid();
 
-        // Ausliefern: exakt die Bytes zurück.
-        var img = await client.GetAsync($"/api/v1/protocols/{pid}/items/{itemId}/photo");
-        Assert.Equal(HttpStatusCode.OK, img.StatusCode);
-        Assert.Equal("image/jpeg", img.Content.Headers.ContentType!.MediaType);
-        Assert.Equal(bytes, await img.Content.ReadAsByteArrayAsync());
+        // Liste: beide Ids (Aufnahmereihenfolge).
+        var list = await client.GetFromJsonAsync<JsonElement>($"/api/v1/protocols/{pid}/items/{itemId}/photos");
+        var ids = list.GetProperty("photoIds").EnumerateArray().Select(e => e.GetGuid()).ToList();
+        Assert.Equal(new[] { id1, id2 }, ids);
 
-        // DTO: hasPhoto == true am Mangel.
+        // Ausliefern: exakt die Bytes je Foto.
+        var img2 = await client.GetAsync($"/api/v1/protocols/{pid}/items/{itemId}/photos/{id2}");
+        Assert.Equal(bytes2, await img2.Content.ReadAsByteArrayAsync());
+
+        // DTO: defect.photoIds trägt beide.
         var proto = await client.GetFromJsonAsync<JsonElement>($"/api/v1/protocols/{pid}");
-        Assert.True(proto.GetProperty("items")[0].GetProperty("defect").GetProperty("hasPhoto").GetBoolean());
+        Assert.Equal(2, proto.GetProperty("items")[0].GetProperty("defect").GetProperty("photoIds").GetArrayLength());
 
-        // Mangel entfernen ⇒ Foto-Ref weg ⇒ 404.
-        await client.PatchAsync($"/api/v1/protocols/{pid}/items/{itemId}",
-            JsonContent.Create(new { result = "ok", defect = (object?)null }));
+        // Ein Foto löschen ⇒ 204, Liste nur noch eins, gelöschtes ⇒ 404.
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.DeleteAsync($"/api/v1/protocols/{pid}/items/{itemId}/photos/{id1}")).StatusCode);
+        var after = await client.GetFromJsonAsync<JsonElement>($"/api/v1/protocols/{pid}/items/{itemId}/photos");
+        Assert.Equal(new[] { id2 }, after.GetProperty("photoIds").EnumerateArray().Select(e => e.GetGuid()).ToList());
         Assert.Equal(HttpStatusCode.NotFound,
-            (await client.GetAsync($"/api/v1/protocols/{pid}/items/{itemId}/photo")).StatusCode);
+            (await client.GetAsync($"/api/v1/protocols/{pid}/items/{itemId}/photos/{id1}")).StatusCode);
     }
 
     [Fact]
@@ -144,8 +151,8 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/v1/protocols/{pid}/complete",
             new { signerName = "K", customerAbsent = false, completedOn = Today })).StatusCode);
 
-        // Nach dem Freeze blockt der Trigger das protocol_item-UPDATE ⇒ 409.
-        using var resp = await client.PostAsync($"/api/v1/protocols/{pid}/items/{itemId}/photo",
+        // Nach dem Freeze blockt der Foto-Trigger (025) den protocol_photo-INSERT ⇒ 409.
+        using var resp = await client.PostAsync($"/api/v1/protocols/{pid}/items/{itemId}/photos",
             PhotoForm(new byte[] { 1, 2, 3 }));
         Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
     }
@@ -290,11 +297,12 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
-    public async Task Mangelfoto_binaer_wird_materialisiert_und_meldet_hasPhoto_in_Verkaufschancen()
+    public async Task Mangelfoto_ueberlebt_Abschluss_und_meldet_hasPhoto_in_Verkaufschancen()
     {
-        // ADR-0022: Foto BINÄR (Upload). Nach Abschluss trägt der materialisierte
-        // defect-Datensatz die photo_id, und die Verkaufschancen-Liste meldet
-        // hasPhoto=true — OHNE das Bild selbst in die Liste zu ziehen.
+        // 025 (ADR-0022, 1→N): Foto BINÄR (Upload). Nach Abschluss hängt das Foto über
+        // den geteilten Prüfpunkt (protocol_photo.protocol_item_id == defect.protocol_item_id)
+        // am materialisierten Defect, und die Verkaufschancen-Liste meldet hasPhoto=true —
+        // OHNE das Bild selbst in die Liste zu ziehen.
         var (client, taskId) = await SeedGasthermeTask();
         var pid = Guid.NewGuid();
         var start = await (await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol",
@@ -307,14 +315,15 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
             defect = new { description = "Dichtung porös", severity = "medium", repairRecommended = true },
         }));
         Assert.Equal(HttpStatusCode.OK,
-            (await client.PostAsync($"/api/v1/protocols/{pid}/items/{itemId}/photo",
+            (await client.PostAsync($"/api/v1/protocols/{pid}/items/{itemId}/photos",
                 PhotoForm(new byte[] { 5, 6, 7, 8 }))).StatusCode);
 
-        // Nach Abschluss trägt der materialisierte defect die photo_id (den das PDF liest).
+        // Nach Abschluss verweist der materialisierte Defect über protocol_item_id auf das Foto.
         await client.PostAsJsonAsync($"/api/v1/protocols/{pid}/complete",
             new { signerName = "Herr Petersen", customerAbsent = false, completedOn = Today });
-        Assert.NotNull(await Fx.RawScalar(
-            "SELECT photo_id FROM defect WHERE protocol_id = @p", ("p", pid)));
+        Assert.Equal(1L, await Fx.RawScalar(
+            "SELECT count(*) FROM protocol_photo ph JOIN defect d ON d.protocol_item_id = ph.protocol_item_id "
+            + "WHERE d.protocol_id = @p", ("p", pid)));
 
         var chancen = await client.GetFromJsonAsync<JsonElement>("/api/v1/defects");
         var chance = chancen.EnumerateArray().Single(d => d.GetProperty("protocolId").GetGuid() == pid);

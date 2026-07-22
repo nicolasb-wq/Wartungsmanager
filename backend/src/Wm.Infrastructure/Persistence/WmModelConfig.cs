@@ -75,6 +75,8 @@ internal static class WmModelConfig
         MapEnum(b, (MaintenanceTask e) => e.Status, TaskStatusMap);
         MapEnum(b, (Notification e) => e.Status, NotificationStatusMap);
         MapEnum(b, (Protocol e) => e.Status, ProtocolStatusMap);
+        // 025: DefectPhotoIds ist eine abgeleitete Sicht (LoadAsync füllt sie), KEINE Spalte.
+        b.Entity<ProtocolItem>().Ignore(e => e.DefectPhotoIds);
         MapEnum(b, (ProtocolItem e) => e.ItemType, ChecklistItemTypeMap);
         MapEnumNullable(b, (ProtocolItem e) => e.Result, ProtocolItemResultMap);
         MapEnumNullable(b, (ProtocolItem e) => e.DefectSeverity, DefectSeverityMap);   // Migration 012

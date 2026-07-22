@@ -5,10 +5,10 @@ namespace Wm.Api.Protocols;
 
 /// <summary>Eingebetteter Mangel am Prüfpunkt (Vertrag §6) inkl. optionalem
 /// Mangel-Foto (Data-URL, Migration 021).</summary>
-/// <summary>HasPhoto (ADR-0022): ein Binärfoto liegt vor und ist über GET …/photo
-/// abrufbar. Das Foto selbst reist NICHT im DTO.</summary>
+/// <summary>PhotoIds (025, ADR-0022 1→N): die Foto-Ids des Mangels (Aufnahme-
+/// reihenfolge), abrufbar über GET …/photos/{photoId}. Die Bytes reisen NICHT im DTO.</summary>
 public sealed record DefectDto(
-    string Description, DefectSeverity Severity, bool RepairRecommended, bool HasPhoto);
+    string Description, DefectSeverity Severity, bool RepairRecommended, IReadOnlyList<Guid> PhotoIds);
 
 public sealed record ProtocolItemDto(
     Guid Id, int Position, string Label, ChecklistItemType ItemType, string? Unit,
@@ -21,7 +21,7 @@ public sealed record ProtocolItemDto(
         i.DefectDescription is null
             ? null
             : new DefectDto(i.DefectDescription, i.DefectSeverity ?? DefectSeverity.Medium,
-                i.DefectRepairRecommended, i.DefectPhotoId is not null));
+                i.DefectRepairRecommended, i.DefectPhotoIds));
 }
 
 public sealed record ProtocolDto(

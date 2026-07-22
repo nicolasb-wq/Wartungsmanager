@@ -48,7 +48,11 @@ public class ProtocolItem : ITenantEntity
     public string? DefectDescription { get; set; }
     public DefectSeverity? DefectSeverity { get; set; }
     public bool DefectRepairRecommended { get; set; }
-    public Guid? DefectPhotoId { get; set; }           // Mangelfoto BINÄR (022, ADR-0022), Entwurf
+    // Mangelfotos (025, ADR-0022 erweitert 1→N): jetzt trägt jede protocol_photo den
+    // Prüfpunkt (ProtocolItemId) — kein Einzel-FK am Item mehr.
+    /// <summary>Foto-Ids dieses Prüfpunkts. NICHT gemappt (EF Ignore); LoadAsync füllt
+    /// sie fürs DTO. Aufnahmereihenfolge.</summary>
+    public List<Guid> DefectPhotoIds { get; set; } = [];
 
     /// <summary>Brücke zur Hash-Kanonisierung (AP 7.3) — eine Wahrheit, kein Mapping-Drift.</summary>
     public ProtocolHash.ProtocolItemContent ToContent() => new(
@@ -78,6 +82,9 @@ public class ProtocolPhoto : ITenantEntity
 {
     public Guid Id { get; set; }
     public Guid OrganizationId { get; set; }
+    /// <summary>025 (1→N): der Prüfpunkt, zu dem dieses Foto gehört. Viele Fotos je
+    /// Prüfpunkt; der Defect teilt sich den Prüfpunkt (Defect.ProtocolItemId).</summary>
+    public Guid? ProtocolItemId { get; set; }
     public required byte[] Bytes { get; set; }
     public string ContentType { get; set; } = "image/jpeg";
     public DateTimeOffset CreatedAt { get; set; }
@@ -92,7 +99,7 @@ public class Defect : ITenantEntity
     public required string Description { get; set; }
     public DefectSeverity Severity { get; set; } = DefectSeverity.Medium;
     public bool RepairRecommended { get; set; }
-    public Guid? PhotoId { get; set; }           // Mangelfoto BINÄR, materialisiert (022, ADR-0022)
+    // Mangelfotos (025): über den geteilten Prüfpunkt (ProtocolItemId → protocol_photo).
     public DefectStatus Status { get; set; } = DefectStatus.Open;
     public DateTimeOffset CreatedAt { get; set; }
 }

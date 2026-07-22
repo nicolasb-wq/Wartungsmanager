@@ -58,12 +58,16 @@ public sealed class ProtocolPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
                 .Where(i => i.ProtocolId == protocolId).OrderBy(i => i.Position).ToListAsync(ct);
             var defects = await ctx.Defects.AsNoTracking()
                 .Where(d => d.ProtocolId == protocolId).ToListAsync(ct);
-            // ADR-0022: Binärfotos der Mängel laden (photo_id → bytes) für den Renderer.
-            var photoIds = defects.Where(d => d.PhotoId is not null).Select(d => d.PhotoId!.Value).ToList();
-            var photos = photoIds.Count == 0
-                ? new Dictionary<Guid, ProtocolPhoto>()
-                : await ctx.ProtocolPhotos.AsNoTracking().Where(p => photoIds.Contains(p.Id))
-                    .ToDictionaryAsync(p => p.Id, ct);
+            // 025 (ADR-0022, 1→N): mehrere Binärfotos je Mangel über den geteilten
+            // Prüfpunkt (protocol_item_id). In Aufnahmereihenfolge für den Renderer.
+            var defectItemIds = defects.Where(d => d.ProtocolItemId is not null)
+                .Select(d => d.ProtocolItemId!.Value).ToList();
+            var photosByItem = defectItemIds.Count == 0
+                ? new Dictionary<Guid, List<ProtocolPhoto>>()
+                : (await ctx.ProtocolPhotos.AsNoTracking()
+                        .Where(p => p.ProtocolItemId != null && defectItemIds.Contains(p.ProtocolItemId.Value))
+                        .OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).ToListAsync(ct))
+                    .GroupBy(p => p.ProtocolItemId!.Value).ToDictionary(g => g.Key, g => g.ToList());
 
             var model = new ProtocolHtmlDocument.Model(
                 OrgName: head.OrgName,
@@ -77,7 +81,7 @@ public sealed class ProtocolPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
                 Items: items.Select(i => i.ToContent()).ToList(),
                 Defects: defects.Select(d => new ProtocolHtmlDocument.DefectView(
                     d.Description, d.Severity, d.RepairRecommended,
-                    PhotoOf(d, photos) is { } img ? [img] : [])).ToList(),
+                    PhotosOf(d, photosByItem))).ToList(),
                 Signature: head.CustomerAbsent ? null : ParseDataUri(head.SignatureDataUrl),
                 SignerName: head.SignerName,
                 CustomerAbsent: head.CustomerAbsent,
@@ -102,12 +106,13 @@ public sealed class ProtocolPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
         return parts.Length == 0 ? null : string.Join(", ", parts);
     }
 
-    /// <summary>ADR-0022: Bild eines Mangels für den Renderer — binär (photo_id →
-    /// bytes). Kein Foto ⇒ null.</summary>
-    private static ProtocolHtmlDocument.ImageRef? PhotoOf(Defect d, IReadOnlyDictionary<Guid, ProtocolPhoto> photos)
-        => d.PhotoId is { } pid && photos.TryGetValue(pid, out var p)
-            ? new ProtocolHtmlDocument.ImageRef(p.ContentType, p.Bytes)
-            : null;
+    /// <summary>025: alle Bilder eines Mangels für den Renderer — binär, über den
+    /// geteilten Prüfpunkt (protocol_item_id). Keine Fotos ⇒ leere Liste.</summary>
+    private static IReadOnlyList<ProtocolHtmlDocument.ImageRef> PhotosOf(
+        Defect d, IReadOnlyDictionary<Guid, List<ProtocolPhoto>> byItem)
+        => d.ProtocolItemId is { } iid && byItem.TryGetValue(iid, out var list)
+            ? list.Select(p => new ProtocolHtmlDocument.ImageRef(p.ContentType, p.Bytes)).ToList()
+            : [];
 
     /// <summary>Zerlegt eine Data-URL („data:image/png;base64,…") in den ImageRef,
     /// den der Renderer erwartet. Fremdformate/Unparsbares ⇒ null (PDF ohne Bild

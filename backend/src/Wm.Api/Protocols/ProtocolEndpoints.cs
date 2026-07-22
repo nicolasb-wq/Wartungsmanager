@@ -65,10 +65,10 @@ public static class ProtocolEndpoints
             return item is null ? NotFound("Prüfpunkt nicht gefunden.") : Results.Ok(ProtocolItemDto.From(item));
         });
 
-        // POST /protocols/{id}/items/{itemId}/photo (multipart) → {photoId} (ADR-0022).
-        // Mangelfoto BINÄR. Feldarbeit (kein Büro-Gate). Draft-only: nach Abschluss
-        // wirft der Freeze-Trigger ⇒ 409 (wie beim Patch). Größendeckel statt Riesenblob.
-        api.MapPost("/protocols/{id:guid}/items/{itemId:guid}/photo", async (
+        // POST /protocols/{id}/items/{itemId}/photos (multipart) → {photoId} (025, 1→N).
+        // EIN weiteres Mangelfoto BINÄR anhängen. Feldarbeit (kein Büro-Gate). Draft-only:
+        // nach Abschluss wirft der Foto-Freeze-Trigger (025) ⇒ 409. Größendeckel je Foto.
+        api.MapPost("/protocols/{id:guid}/items/{itemId:guid}/photos", async (
             Guid id, Guid itemId, IFormFile file, ProtocolRepository repo, CancellationToken ct) =>
         {
             if (file.Length == 0)
@@ -81,19 +81,32 @@ public static class ProtocolEndpoints
                 return Validator.Single("file", "Nur Bilddateien sind erlaubt.");
             using var ms = new MemoryStream();
             await file.CopyToAsync(ms, ct);
-            var photoId = await repo.SavePhotoAsync(id, itemId, ms.ToArray(), ctype, ct);
+            var photoId = await repo.AddPhotoAsync(id, itemId, ms.ToArray(), ctype, ct);
             return photoId is { } pid
                 ? Results.Ok(new { photoId = pid })
                 : NotFound("Prüfpunkt nicht gefunden.");
         }).DisableAntiforgery();
 
-        // GET /protocols/{id}/items/{itemId}/photo → Bild (bytes) / 404.
-        api.MapGet("/protocols/{id:guid}/items/{itemId:guid}/photo", async (
+        // GET /protocols/{id}/items/{itemId}/photos → { photoIds: [...] } (Aufnahmereihenfolge).
+        api.MapGet("/protocols/{id:guid}/items/{itemId:guid}/photos", async (
             Guid id, Guid itemId, ProtocolRepository repo, CancellationToken ct) =>
+            Results.Ok(new { photoIds = await repo.ListPhotoIdsAsync(id, itemId, ct) }));
+
+        // GET /protocols/{id}/items/{itemId}/photos/{photoId} → Bild (bytes) / 404.
+        api.MapGet("/protocols/{id:guid}/items/{itemId:guid}/photos/{photoId:guid}", async (
+            Guid id, Guid itemId, Guid photoId, ProtocolRepository repo, CancellationToken ct) =>
         {
-            var photo = await repo.GetPhotoAsync(id, itemId, ct);
+            var photo = await repo.GetPhotoAsync(id, itemId, photoId, ct);
             return photo is null ? NotFound("Kein Foto vorhanden.") : Results.File(photo.Bytes, photo.ContentType);
         });
+
+        // DELETE /protocols/{id}/items/{itemId}/photos/{photoId} → 204 / 404. Draft-only
+        // (frozen ⇒ Trigger ⇒ 409).
+        api.MapDelete("/protocols/{id:guid}/items/{itemId:guid}/photos/{photoId:guid}", async (
+            Guid id, Guid itemId, Guid photoId, ProtocolRepository repo, CancellationToken ct) =>
+            await repo.DeletePhotoAsync(id, itemId, photoId, ct)
+                ? Results.NoContent()
+                : NotFound("Kein Foto vorhanden."));
 
         // POST /protocols/{id}/complete → 200 (Protokoll); NotFound/Incomplete via Handler
         api.MapPost("/protocols/{id:guid}/complete", async (

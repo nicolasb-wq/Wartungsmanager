@@ -147,7 +147,9 @@ public sealed class ProtocolRepository(WmDbContext ctx)
                 item.DefectDescription = patch.Defect?.Description;
                 item.DefectSeverity = patch.Defect?.Severity;
                 item.DefectRepairRecommended = patch.Defect?.RepairRecommended ?? false;
-                if (patch.Defect is null) item.DefectPhotoId = null;    // Mangel entfernt ⇒ Foto-Ref weg
+                // 025: Fotos hängen jetzt am Prüfpunkt (protocol_photo.protocol_item_id),
+                // nicht an einer Item-Spalte — beim Mangel-Entfernen bleiben sie am
+                // Prüfpunkt (im PDF ohne Defect unsichtbar; explizit löschbar per DELETE).
             }
             // Freeze-Trigger (008/009) wirft bei abgeschlossenem Protokoll P0001
             // ⇒ DbUpdateException ⇒ Handler ⇒ 409 (Parität zum Mock „eingefroren").
@@ -157,41 +159,66 @@ public sealed class ProtocolRepository(WmDbContext ctx)
 
     public sealed record PhotoData(byte[] Bytes, string ContentType);
 
-    /// <summary>ADR-0022: Mangelfoto BINÄR am Prüfpunkt ablegen (eigene Zeile) und die
-    /// Ref am protocol_item setzen — beides in EINER Transaktion (frozen ⇒ der Trigger
-    /// wirft P0001 ⇒ 409, das Foto wird dann nicht verwaist). Aufgabe/Item unbekannt
-    /// ⇒ null (404). Gibt die neue Foto-Id zurück.</summary>
-    public Task<Guid?> SavePhotoAsync(
+    /// <summary>Prüft, ob der Prüfpunkt zum Protokoll (und damit zur Org via RLS) gehört.</summary>
+    private Task<bool> ItemBelongsAsync(Guid protocolId, Guid itemId, CancellationToken ct)
+        => ctx.ProtocolItems.AsNoTracking().AnyAsync(i => i.Id == itemId && i.ProtocolId == protocolId, ct);
+
+    /// <summary>025 (1→N, ADR-0022): EIN weiteres Mangelfoto am Prüfpunkt ablegen
+    /// (INSERT protocol_photo mit protocol_item_id). Item unbekannt ⇒ null (404).
+    /// Nach Abschluss wirft der Foto-Freeze-Trigger (025) P0001 ⇒ 409. Gibt die
+    /// neue Foto-Id zurück.</summary>
+    public Task<Guid?> AddPhotoAsync(
         Guid protocolId, Guid itemId, byte[] bytes, string contentType, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
-            var item = await ctx.ProtocolItems
-                .SingleOrDefaultAsync(i => i.Id == itemId && i.ProtocolId == protocolId, ct);
-            if (item is null)
+            if (!await ItemBelongsAsync(protocolId, itemId, ct))
                 return (Guid?)null;
-
-            var photo = new ProtocolPhoto { Id = Guid.NewGuid(), Bytes = bytes, ContentType = contentType };
+            var photo = new ProtocolPhoto
+            {
+                Id = Guid.NewGuid(), ProtocolItemId = itemId, Bytes = bytes, ContentType = contentType,
+            };
             ctx.ProtocolPhotos.Add(photo);
-            await ctx.SaveChangesAsync(ct);   // ZUERST das Foto (FK-Ziel) — die Relation
-                                              // ist in EF nicht modelliert, sonst würde die
-                                              // Item-UPDATE vor dem Foto-INSERT laufen (FK-Fehler).
-            item.DefectPhotoId = photo.Id;
-            await ctx.SaveChangesAsync(ct);   // dann die Ref; frozen ⇒ Trigger ⇒ 409 (rollt beides zurück)
-            return photo.Id;
+            await ctx.SaveChangesAsync(ct);   // frozen ⇒ Trigger ⇒ DbUpdateException ⇒ 409
+            return (Guid?)photo.Id;
         }, ct);
 
-    /// <summary>Binärfoto eines Prüfpunkts (Entwurf-Ref am protocol_item). null ⇒ 404.</summary>
-    public Task<PhotoData?> GetPhotoAsync(Guid protocolId, Guid itemId, CancellationToken ct = default)
+    /// <summary>025: Foto-Ids eines Prüfpunkts (Aufnahmereihenfolge). null-Item ⇒ leer.</summary>
+    public Task<IReadOnlyList<Guid>> ListPhotoIdsAsync(Guid protocolId, Guid itemId, CancellationToken ct = default)
+        => ctx.InTxAsync<IReadOnlyList<Guid>>(async () =>
+        {
+            if (!await ItemBelongsAsync(protocolId, itemId, ct))
+                return [];
+            return await ctx.ProtocolPhotos.AsNoTracking()
+                .Where(p => p.ProtocolItemId == itemId)
+                .OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)
+                .Select(p => p.Id).ToListAsync(ct);
+        }, ct);
+
+    /// <summary>025: EIN Foto (bytes) — verifiziert item↔protocol. null ⇒ 404.</summary>
+    public Task<PhotoData?> GetPhotoAsync(
+        Guid protocolId, Guid itemId, Guid photoId, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
-            var photoId = await ctx.ProtocolItems.AsNoTracking()
-                .Where(i => i.Id == itemId && i.ProtocolId == protocolId)
-                .Select(i => i.DefectPhotoId).SingleOrDefaultAsync(ct);
-            if (photoId is not { } pid)
+            if (!await ItemBelongsAsync(protocolId, itemId, ct))
                 return null;
             return await ctx.ProtocolPhotos.AsNoTracking()
-                .Where(p => p.Id == pid)
+                .Where(p => p.Id == photoId && p.ProtocolItemId == itemId)
                 .Select(p => new PhotoData(p.Bytes, p.ContentType)).SingleOrDefaultAsync(ct);
+        }, ct);
+
+    /// <summary>025: EIN Foto löschen (nur Entwurf; frozen ⇒ Trigger ⇒ 409). true = gelöscht.</summary>
+    public Task<bool> DeletePhotoAsync(
+        Guid protocolId, Guid itemId, Guid photoId, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            if (!await ItemBelongsAsync(protocolId, itemId, ct))
+                return false;
+            var photo = await ctx.ProtocolPhotos
+                .SingleOrDefaultAsync(p => p.Id == photoId && p.ProtocolItemId == itemId, ct);
+            if (photo is null) return false;
+            ctx.ProtocolPhotos.Remove(photo);
+            await ctx.SaveChangesAsync(ct);   // frozen ⇒ Trigger ⇒ 409
+            return true;
         }, ct);
 
     /// <summary>Lädt das Protokoll-Aggregat inkl. Items (nach Position sortiert).</summary>
@@ -204,6 +231,19 @@ public sealed class ProtocolRepository(WmDbContext ctx)
         protocol.Items = await ctx.ProtocolItems.AsNoTracking()
             .Where(i => i.ProtocolId == protocolId)
             .OrderBy(i => i.Position).ToListAsync(ct);
+        // 025: Foto-Ids je Prüfpunkt nachladen (nicht gemappt) — für die N-Foto-Sicht im DTO.
+        var itemIds = protocol.Items.Select(i => i.Id).ToList();
+        if (itemIds.Count > 0)
+        {
+            var byItem = (await ctx.ProtocolPhotos.AsNoTracking()
+                    .Where(p => p.ProtocolItemId != null && itemIds.Contains(p.ProtocolItemId.Value))
+                    .OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)
+                    .Select(p => new { p.ProtocolItemId, p.Id }).ToListAsync(ct))
+                .GroupBy(x => x.ProtocolItemId!.Value)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.Id).ToList());
+            foreach (var it in protocol.Items)
+                it.DefectPhotoIds = byItem.TryGetValue(it.Id, out var ids) ? ids : [];
+        }
         return protocol;
     }
 }

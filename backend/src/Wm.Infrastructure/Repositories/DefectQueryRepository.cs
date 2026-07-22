@@ -33,8 +33,11 @@ public sealed class DefectQueryRepository(WmDbContext ctx)
                 join prop in ctx.Properties.AsNoTracking() on a.PropertyId equals prop.Id
                 join c in ctx.Customers.AsNoTracking() on prop.CustomerId equals c.Id
                 where defectIds.Contains(d.Id)
-                // Nur das FLAG (Binärfoto vorhanden), nicht das Bild selbst (ADR-0022).
-                select new { d.Id, a.Label, c.DisplayName, HasPhoto = d.PhotoId != null }
+                // Nur das FLAG (mind. ein Foto vorhanden), nicht die Bilder selbst
+                // (025: Fotos hängen am geteilten Prüfpunkt, protocol_photo.protocol_item_id).
+                select new { d.Id, a.Label, c.DisplayName,
+                    HasPhoto = d.ProtocolItemId != null
+                        && ctx.ProtocolPhotos.Any(p => p.ProtocolItemId == d.ProtocolItemId) }
             ).ToListAsync(ct);
             return rows.ToDictionary(x => x.Id, x => (x.Label, x.DisplayName, x.HasPhoto));
         }, ct);
@@ -52,6 +55,7 @@ public sealed class DefectQueryRepository(WmDbContext ctx)
             select new DefectRow(
                 d.Id, d.ProtocolId, a.Label, c.DisplayName,
                 d.Description, d.Severity, d.RepairRecommended, d.Status,
-                d.PhotoId != null)
+                d.ProtocolItemId != null
+                    && ctx.ProtocolPhotos.Any(p => p.ProtocolItemId == d.ProtocolItemId))
         ).SingleOrDefaultAsync(ct), ct);
 }
