@@ -3,6 +3,23 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Umterminieren per Klick** (2026-07-22, ADR-0026, Nutzerwahl „Datum/Zeit +
+  Techniker wechselbar, Konflikt blockiert hart"): eine EINZELNE terminierte Aufgabe
+  schnell verschieben, ohne den Batch-Umweg.
+  - **Backend:** dünner Einzel-Endpoint `POST /tasks/{id}/reschedule` (office-gated)
+    ruft denselben `BulkSchedulingService` mit genau EINER Position auf — kein neues
+    Domänenmodell, KEINE Migration (Update von scheduled_start/-end/assigned_user).
+    Techniker wählbar; Konflikt beim Techniker blockiert hart (kein Override — das
+    DB-Netz aus Migration 017 verböte ihn ohnehin), alter Slot bleibt. **Bewiesen:**
+    **158 Integration** (+3 `TaskRescheduleTests`: neuer Slot + Techniker-Wechsel,
+    Konflikt lässt alten Slot, 403 für Techniker-Rolle), 197 Unit.
+  - **Frontend:** `tasksApi.reschedule` (http + mock, teilt die bulkSchedule-Regeln);
+    in „Aufgaben" klappt je terminierter Zeile ein Inline-Editor (Datum/Uhrzeit/Dauer/
+    Techniker, aus dem aktuellen Termin vorbelegt) auf; Konflikt bleibt inline stehen.
+    **Bewiesen:** **117 Vitest** (+2: Verschieben+Techniker-Wechsel, Konflikt behält
+    alten Slot), tsc + Build grün.
+  - **Grenze (bewusst):** online-only (keine Outbox) — Dispo ist Bürotätigkeit; nur
+    bereits terminierbare Stati (kein erledigt/storniert), wie im Batch.
 - ✅ **DSGVO-Löschung per Anonymisierung** (2026-07-22, ADR-0025, Migration 026,
   Nutzerwahl „Anonymisieren"): PII wird unwiederbringlich überschrieben/entfernt,
   Struktur + Zeitpunkte + Audit-Spur bleiben (Revisionssicherheit).

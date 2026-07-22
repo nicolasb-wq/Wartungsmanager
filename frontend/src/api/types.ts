@@ -213,6 +213,13 @@ export interface TasksApi {
    * das Backend: halboffene Slots [Start, Ende) — Anschlusstermine sind erlaubt.
    */
   bulkSchedule(items: BulkScheduleItem[]): Promise<BulkScheduleOutcome[]>
+  /**
+   * Umterminieren per Klick (ADR-0026): EINE bereits terminierte Aufgabe auf einen
+   * neuen Slot legen — Techniker wählbar (Wechsel möglich). Nutzt denselben
+   * Scheduler wie bulkSchedule; ein Terminkonflikt beim Techniker blockiert hart
+   * (success=false + conflicts), der alte Slot bleibt dann erhalten.
+   */
+  reschedule(item: BulkScheduleItem): Promise<BulkScheduleOutcome>
 }
 
 // ---- Objekte, Anlagen, Katalog (AP 3.2 / 3.3) ----

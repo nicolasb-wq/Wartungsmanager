@@ -256,6 +256,11 @@ export function createHttpTasks(): TasksApi {
       apiFetch<{ items: BulkScheduleOutcome[] }>('/tasks/bulk-schedule',
         { method: 'POST', body: { items, overrideConflicts: false } })
         .then((r) => r.items),
+    // Umterminieren per Klick (ADR-0026): EIN Slot pro Aufruf; der Server liefert
+    // einen einzelnen Outcome (Erfolg oder Konflikt + Kollisionen), kein Report-Array.
+    reschedule: ({ taskId, technicianId, start, end }: BulkScheduleItem) =>
+      apiFetch<BulkScheduleOutcome>(`/tasks/${taskId}/reschedule`,
+        { method: 'POST', body: { technicianId, start, end } }),
   }
 }
 

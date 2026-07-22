@@ -4,7 +4,7 @@
 // Terminkonflikte beim Techniker BLOCKIEREN hart (Migration 017 verbietet
 // Doppelbuchung physisch — kein Override); der Report zeigt die Kollision.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { protocolsApi, tasksApi } from '../api'
 import { useAuth } from '../auth/AuthContext'
@@ -13,7 +13,7 @@ import type {
   BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, MaintenanceTask,
 } from '../api/types'
 import { ampelClass, ampelFor, statusLabel, type TaskStatus } from '../lib/ampel'
-import { localDay, slotIso } from '../lib/plan'
+import { localDay, localTime, slotIso } from '../lib/plan'
 
 const OFFEN: TaskStatus[] = ['due', 'scheduled', 'confirmed', 'in_progress', 'postponed']
 
@@ -56,6 +56,12 @@ export default function Aufgaben() {
   const [startzeit, setStartzeit] = useState('08:00')
   const [dauer, setDauer] = useState(60)
   const [schedReport, setSchedReport] = useState<BulkScheduleOutcome[] | null>(null)
+
+  // Umterminieren per Klick (ADR-0026): genau EINE bereits terminierte Aufgabe.
+  const [umtermin, setUmtermin] = useState<null | {
+    taskId: string; datum: string; zeit: string; dauer: number; technicianId: string
+  }>(null)
+  const [umterminFehler, setUmterminFehler] = useState<string | null>(null)
 
   const monate = useMemo(
     () => [...new Set((tasks ?? []).map((t) => t.dueFrom.slice(0, 7)))].sort(),
@@ -108,6 +114,42 @@ export default function Aufgaben() {
       qc.invalidateQueries({ queryKey: ['tasks'] })
     },
     onError: fehlschlag,
+  })
+
+  // Editor aus dem aktuellen Termin der Aufgabe vorbelegen (Datum/Zeit/Dauer/Techniker).
+  function umterminOeffnen(t: MaintenanceTask) {
+    setUmterminFehler(null)
+    const s = t.scheduledStart ? new Date(t.scheduledStart) : new Date()
+    const dauerMin = t.scheduledStart && t.scheduledEnd
+      ? Math.round((new Date(t.scheduledEnd).getTime() - new Date(t.scheduledStart).getTime()) / 60000)
+      : 60
+    setUmtermin({
+      taskId: t.id, datum: localDay(s), zeit: localTime(s),
+      dauer: [60, 90, 120].includes(dauerMin) ? dauerMin : 60,
+      technicianId: t.technicianId ?? '',
+    })
+  }
+
+  const umterminieren = useMutation({
+    mutationFn: async () => {
+      const u = umtermin!
+      const { start, end } = slotIso(u.datum, u.zeit, 0, u.dauer)
+      return tasksApi.reschedule({ taskId: u.taskId, technicianId: u.technicianId, start, end })
+    },
+    onSuccess: (outcome) => {
+      if (!outcome.success) {
+        // Harter Terminkonflikt (Migration 017): der alte Slot bleibt, Editor offen.
+        const kollision = outcome.conflicts
+          .map((c) => (tasks ?? []).find((t) => t.id === c.existingTaskId)?.assetLabel ?? c.existingTaskId)
+          .join(', ')
+        setUmterminFehler((outcome.error ?? 'Terminkonflikt beim Techniker.')
+          + (kollision ? ` (kollidiert mit: ${kollision})` : ''))
+        return
+      }
+      setUmtermin(null); setUmterminFehler(null)
+      qc.invalidateQueries({ queryKey: ['tasks'] })
+    },
+    onError: () => setUmterminFehler('Umterminieren fehlgeschlagen (Verbindungsproblem).'),
   })
 
   const toggle = (id: string) => {
@@ -264,8 +306,10 @@ export default function Aufgaben() {
             )}
             {gefiltert.map((t) => {
               const a = ampelFor(t.status, t.dueUntil, t.dueFrom, TODAY)
+              const terminiert = t.scheduledStart != null && t.status !== 'completed' && t.status !== 'cancelled'
               return (
-                <tr key={t.id} className="border-b border-(--color-line) last:border-0">
+                <Fragment key={t.id}>
+                <tr className="border-b border-(--color-line) last:border-0">
                   <td className="p-3">
                     {isOffice && (
                       <input type="checkbox" checked={selected.has(t.id)}
@@ -294,6 +338,14 @@ export default function Aufgaben() {
                     )}
                   </td>
                   <td className="p-3 text-right whitespace-nowrap">
+                    {isOffice && terminiert && (
+                      <button
+                        onClick={() => umtermin?.taskId === t.id ? setUmtermin(null) : umterminOeffnen(t)}
+                        aria-expanded={umtermin?.taskId === t.id}
+                        className="mr-2 rounded border border-(--color-line) px-3 py-1.5 text-xs font-medium">
+                        Umterminieren
+                      </button>
+                    )}
                     {t.status !== 'completed' && (
                       <button disabled={starting === t.id} onClick={() => starten(t)}
                         className="rounded bg-(--color-accent) px-3 py-1.5 text-xs font-semibold text-(--color-accent-ink) disabled:opacity-40">
@@ -302,6 +354,47 @@ export default function Aufgaben() {
                     )}
                   </td>
                 </tr>
+                {umtermin?.taskId === t.id && (
+                  <tr className="border-b border-(--color-line) bg-(--color-surface)">
+                    <td />
+                    <td colSpan={6} className="p-3">
+                      <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="text-(--color-ink-muted)">Neuer Termin:</span>
+                        <input type="date" className={sel} value={umtermin.datum}
+                          onChange={(e) => setUmtermin({ ...umtermin, datum: e.target.value })}
+                          aria-label="Neues Datum" />
+                        <input type="time" className={sel} value={umtermin.zeit}
+                          onChange={(e) => setUmtermin({ ...umtermin, zeit: e.target.value })}
+                          aria-label="Neue Startzeit" />
+                        <select className={sel} value={umtermin.dauer}
+                          onChange={(e) => setUmtermin({ ...umtermin, dauer: Number(e.target.value) })}
+                          aria-label="Dauer">
+                          <option value={60}>60 Min</option>
+                          <option value={90}>90 Min</option>
+                          <option value={120}>120 Min</option>
+                        </select>
+                        <select className={sel} value={umtermin.technicianId}
+                          onChange={(e) => setUmtermin({ ...umtermin, technicianId: e.target.value })}
+                          aria-label="Techniker">
+                          <option value="">Techniker wählen …</option>
+                          {techniker?.map((tech) => <option key={tech.id} value={tech.id}>{tech.name}</option>)}
+                        </select>
+                        <button
+                          disabled={umtermin.technicianId === '' || umterminieren.isPending}
+                          onClick={() => umterminieren.mutate()}
+                          className="rounded bg-(--color-accent) px-3 py-2 font-medium text-(--color-accent-ink) disabled:opacity-40">
+                          {umterminieren.isPending ? 'Speichere …' : 'Speichern'}
+                        </button>
+                        <button onClick={() => { setUmtermin(null); setUmterminFehler(null) }}
+                          className="rounded border border-(--color-line) px-3 py-2">Abbrechen</button>
+                      </div>
+                      {umterminFehler && (
+                        <p role="alert" className="mt-2 text-(--color-overdue)">{umterminFehler}</p>
+                      )}
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               )
             })}
           </tbody>

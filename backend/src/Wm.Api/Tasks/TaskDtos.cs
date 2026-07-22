@@ -34,3 +34,8 @@ public sealed record BulkScheduleRequest(List<BulkScheduleItem>? Items, bool? Ov
 public sealed record ConflictDto(Guid ExistingTaskId, DateTimeOffset OverlapStart, DateTimeOffset OverlapEnd);
 public sealed record BulkOutcomeDto(Guid TaskId, bool Success, string? Error, IReadOnlyList<ConflictDto> Conflicts);
 public sealed record BulkReportDto(IReadOnlyList<BulkOutcomeDto> Items);
+
+// ---- §5 Umterminieren per Klick (Einzelaufgabe) — nutzt denselben Scheduler wie
+// bulk-schedule, nur mit genau EINER Position. Techniker ist wählbar (Wechsel
+// möglich); ein Terminkonflikt blockiert hart (kein Override, wie der Batch). ----
+public sealed record RescheduleRequest(Guid TechnicianId, DateTimeOffset Start, DateTimeOffset End);

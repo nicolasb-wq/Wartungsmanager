@@ -77,5 +77,21 @@ public static class TaskEndpoints
                 i.Conflicts.Select(c => new ConflictDto(c.ExistingTaskId, c.OverlapStart, c.OverlapEnd)).ToList()
             )).ToList()));
         }).RequireAuthorization("office");
+
+        // POST /tasks/{id}/reschedule  — Umterminieren per Klick (ADR-0026): eine
+        // einzelne Aufgabe auf einen neuen Slot legen (Techniker wählbar). Nutzt
+        // denselben BulkSchedulingService mit genau EINER Position; ein Konflikt
+        // blockiert hart (kein Override — das DB-Netz aus Migration 017 verböte ihn
+        // ohnehin). Ergebnis als Einzel-Outcome (Erfolg oder Konflikt + Kollisionen).
+        api.MapPost("/tasks/{id:guid}/reschedule", async (
+            Guid id, RescheduleRequest req, BulkSchedulingService service, CancellationToken ct) =>
+        {
+            var request = new BulkScheduler.Request(id, req.TechnicianId, req.Start, req.End);
+            var report = await service.ScheduleAsync([request], overrideConflicts: false, ct);
+            var i = report.Items[0];
+            var outcome = new BulkOutcomeDto(i.TaskId, i.Success, i.Error,
+                i.Conflicts.Select(c => new ConflictDto(c.ExistingTaskId, c.OverlapStart, c.OverlapEnd)).ToList());
+            return Results.Ok(outcome);
+        }).RequireAuthorization("office");
     }
 }
