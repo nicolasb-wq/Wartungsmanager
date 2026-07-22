@@ -4,6 +4,7 @@
 import { NavLink, Route, Routes } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useAuth } from './auth/AuthContext'
+import { useOfflineStatus } from './api/offline'
 import Anmelden from './pages/Anmelden'
 import Dashboard from './pages/Dashboard'
 import Kunden from './pages/Kunden'
@@ -33,6 +34,9 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
   }, [dark])
+  // Aggregierter Offline-/Sync-Zustand für den app-weiten Indikator (ADR-0039).
+  // MUSS vor den frühen Returns stehen (Regeln der Hooks).
+  const offline = useOfflineStatus()
 
   // Auth-Gate: solange die Sitzung geprüft wird, ein schlichter Ladezustand;
   // ohne Sitzung die Anmeldeseite; erst mit Sitzung die geschützte Shell.
@@ -81,6 +85,13 @@ export default function App() {
       </aside>
 
       <main id="hauptinhalt" tabIndex={-1} className="p-4 pb-20 md:p-8 md:pb-8 focus:outline-none">
+        {offline.text && (
+          <div role="status"
+            className={`mb-4 rounded-lg border px-3 py-2 text-sm bg-(--color-surface-raised) ${
+              offline.online ? 'border-(--color-accent)' : 'border-(--color-warn)'}`}>
+            <span aria-hidden="true">{offline.online ? '↑ ' : '📴 '}</span>{offline.text}
+          </div>
+        )}
         {me?.externalMailTestMode && (
           <div role="status"
             className="mb-4 rounded-lg border border-(--color-warn) bg-(--color-surface-raised) px-4 py-2 text-sm">

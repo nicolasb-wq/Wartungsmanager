@@ -3,6 +3,17 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Globaler Offline-/Sync-Indikator im App-Shell** (2026-07-22, ADR-0039): ein
+  persistenter `role="status"`-Hinweis ganz oben im `<main>` — also auf JEDER Seite
+  hinter Auth — zeigt den app-weiten Zustand statt nur der drei Insel-Banner auf
+  Aufgaben/Protokoll/Kundenakte. `useOfflineStatus()` summiert die `pending`-Zahlen ALLER
+  drei Outboxen (Protokolle ADR-0018, Anlagen ADR-0023, Tasks ADR-0033) und liest den
+  Online-Zustand; der Text („Offline — N Änderungen warten auf Verbindung" / „N
+  Änderungen werden synchronisiert …" / „Offline — zwischengespeicherter Stand") steckt
+  in der reinen, testbaren Funktion `offlineStatusText`; online+leer ⇒ ausgeblendet.
+  **Bewiesen:** 4 Vitest (`offlineStatusText`: null bei online+leer; Sync-Text; Offline
+  mit/ohne ausstehende; Singular/Plural inkl. „wird"/„wartet"), 136 Vitest gesamt, tsc +
+  Build grün, gesammelte E2E-Suite **12 grün** (Shell-Änderung ohne Regression).
 - ✅ **Retention-Reminder auf der Übersicht** (2026-07-22, ADR-0038, schließt die
   ADR-0035-Grenze „nie hingeschaut"): ein admin-only Hinweis auf der Landeseite zeigt
   fällige Datenaufbewahrungs-Kandidaten („N Kunden … zur Datenaufbewahrung fällig →

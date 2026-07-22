@@ -4,7 +4,7 @@
 // findDraft bleiben online (Heute/Aufgaben).
 import { useEffect, useState } from 'react'
 import { assetsApi, protocolsApi, tasksApi } from './index'
-import { createCachedRead } from './offlineReads'
+import { createCachedRead, useOnline } from './offlineReads'
 import { createOfflineProtocols, type SyncStatus } from '../lib/offlineProtocol'
 import { createOfflineAssets } from '../lib/offlineAssets'
 import { createOfflineTasks } from '../lib/offlineTasks'
@@ -71,4 +71,24 @@ export function useTaskSync(): SyncStatus {
   const [status, setStatus] = useState<SyncStatus>(() => offlineTasks.getStatus())
   useEffect(() => offlineTasks.subscribe(setStatus), [])
   return status
+}
+
+/** Reiner Text für den globalen Shell-Indikator (ADR-0039) — unit-getestet.
+ *  null ⇒ online und nichts ausstehend ⇒ Indikator ausblenden. */
+export function offlineStatusText(online: boolean, pending: number): string | null {
+  const aend = (n: number) => `${n} Änderung${n === 1 ? '' : 'en'}`
+  if (!online)
+    return pending > 0
+      ? `Offline — ${aend(pending)} ${pending === 1 ? 'wartet' : 'warten'} auf Verbindung`
+      : 'Offline — zwischengespeicherter Stand'
+  if (pending > 0) return `${aend(pending)} ${pending === 1 ? 'wird' : 'werden'} synchronisiert …`
+  return null
+}
+
+/** Aggregierter Offline-/Sync-Zustand über ALLE Outboxen (Protokolle + Anlagen +
+ *  Tasks) für den app-weiten Shell-Indikator. */
+export function useOfflineStatus(): { online: boolean; pending: number; text: string | null } {
+  const online = useOnline()
+  const pending = useProtocolSync().pending + useAssetSync().pending + useTaskSync().pending
+  return { online, pending, text: offlineStatusText(online, pending) }
 }
