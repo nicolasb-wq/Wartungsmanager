@@ -6,7 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fragment, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { protocolsApi, tasksApi } from '../api'
+import { protocolsApi } from '../api'
 import { offlineTasks, useTaskSync } from '../api/offline'
 import { cachedTaskList, cachedTechnicians, useOnline } from '../api/offlineReads'
 import { useAuth } from '../auth/AuthContext'
@@ -106,9 +106,10 @@ export default function Aufgaben() {
     setAktionsFehler(e instanceof ApiError ? e.message : 'Aktion fehlgeschlagen (Verbindungsproblem).')
 
   const zuweisen = useMutation({
+    networkMode: 'always',   // offline: die Zuweisungen wandern in die Task-Outbox (ADR-0044)
     // Dieselbe Menge wie „Terminieren": nur die aktuell sichtbaren Ausgewählten
     // (sonst betrifft „Zuweisen" auch ausgeblendete Aufgaben — divergenter Umfang).
-    mutationFn: () => tasksApi.bulkAssign(ausgewaehlt.map((t) => t.id), zielTechniker),
+    mutationFn: () => offlineTasks.bulkAssign(ausgewaehlt.map((t) => t.id), zielTechniker),
     onSuccess: (r) => {
       setSchedReport(null); setAktionsFehler(null)
       setReport(r)
@@ -194,12 +195,12 @@ export default function Aufgaben() {
 
       {!online && (
         <p className="mt-2 rounded-lg border border-(--color-line) bg-(--color-surface-raised) px-3 py-2 text-sm text-(--color-ink-muted)">
-          📴 Offline — zwischengespeicherter Stand. Umterminierungen werden bei Verbindung synchronisiert.
+          📴 Offline — zwischengespeicherter Stand. Terminierungen und Zuweisungen werden bei Verbindung synchronisiert.
         </p>
       )}
       {taskSync.pending > 0 && (
         <p role="status" className="mt-2 rounded-lg border border-(--color-accent) bg-(--color-surface-raised) px-3 py-2 text-sm">
-          {taskSync.pending} Umterminierung{taskSync.pending === 1 ? '' : 'en'} warten auf Synchronisierung.
+          {taskSync.pending} Aufgaben-Änderung{taskSync.pending === 1 ? '' : 'en'} warten auf Synchronisierung.
         </p>
       )}
       {taskSync.error && (

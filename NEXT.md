@@ -3,6 +3,16 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Bulk-Zuweisen („Nur zuweisen") offline-fähig** (2026-07-22, ADR-0044, schließt die
+  letzte Online-only-Aktion der Aufgaben-Batch-Leiste): die Task-Outbox trägt jetzt zwei
+  kinds — `reschedule` (Slot+Techniker) und `assign` (nur Techniker) — mit EINEM Schlüssel
+  je Aufgabe (LWW kind-übergreifend). `offlineTasks.bulkAssign` schreibt offline je Aufgabe
+  einen assign-Eintrag; der Auto-Sync spielt sie nach. Das Overlay spiegelt die
+  Server-Semantik exakt (due/postponed → scheduled OHNE Slot). **Bewiesen:** 4 Vitest
+  (Overlay due→scheduled; offline→Outbox→Reconnect; LWW erst-zuweisen-dann-terminieren;
+  online direkt), 143 Vitest gesamt, tsc+Build grün, Browser-E2E `offline-assign-e2e` (2
+  fällige Aufgaben offline zuweisen → 2 durable Outbox-Einträge → Reconnect → beide
+  scheduled+Techniker ohne Slot → Outbox leer), in die gesammelte Suite aufgenommen.
 - ✅ **Wochen-Digest-Vorschau für Admins** (2026-07-22, ADR-0043): `POST
   /jobs/weekly-digest/preview` (admin, RLS) rendert den internen Montags-Digest der eigenen
   Org — Kennzahlen (überfällig/fällig/unbestätigt/Retention) + Betreff + Text — OHNE zu

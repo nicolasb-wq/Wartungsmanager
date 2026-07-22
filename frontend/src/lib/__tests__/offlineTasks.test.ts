@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import {
-  createOfflineTasks, overlayReschedules, pendingTaskIds, type TaskRescheduleEntry,
+  createOfflineTasks, overlayTaskOutbox, pendingTaskIds, type TaskOutboxEntry,
 } from '../offlineTasks'
 import { ApiError } from '../../api/http/client'
 import { MemoryStore } from '../idb'
-import type { BulkScheduleItem, BulkScheduleOutcome, MaintenanceTask, TasksApi } from '../../api/types'
+import type {
+  BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, MaintenanceTask, TasksApi,
+} from '../../api/types'
 
 const task = (over: Partial<MaintenanceTask> = {}): MaintenanceTask => ({
   id: 't1', assetLabel: 'Therme', customerName: 'K', postalCode: '20095', city: 'HH',
@@ -18,31 +20,45 @@ const item = (over: Partial<BulkScheduleItem> = {}): BulkScheduleItem => ({
   start: '2026-07-20T08:00:00Z', end: '2026-07-20T09:00:00Z', ...over,
 })
 
-// „Server" = frei steuerbares reschedule/bulkSchedule + Netz-Schalter (offline ⇒ ApiError(0)).
-function makeBase(impl: (i: BulkScheduleItem) => Promise<BulkScheduleOutcome>) {
+// „Server" = frei steuerbares reschedule/bulkSchedule/bulkAssign + Netz-Schalter (offline ⇒ ApiError(0)).
+function makeBase(
+  impl: (i: BulkScheduleItem) => Promise<BulkScheduleOutcome>,
+  assignImpl?: (ids: string[], tech: string) => Promise<BulkItemOutcome[]>,
+) {
   let offline = false
   const base = {
     reschedule: (i: BulkScheduleItem) =>
       offline ? Promise.reject(new ApiError(0, 'net')) : impl(i),
     bulkSchedule: (items: BulkScheduleItem[]) =>
       offline ? Promise.reject(new ApiError(0, 'net')) : Promise.all(items.map(impl)),
+    bulkAssign: (ids: string[], tech: string) =>
+      offline ? Promise.reject(new ApiError(0, 'net'))
+        : (assignImpl?.(ids, tech)
+          ?? Promise.resolve(ids.map((taskId) => ({ taskId, success: true, error: null })))),
   } as unknown as TasksApi
   return { base, setOffline: (v: boolean) => { offline = v } }
 }
 const ok = (i: BulkScheduleItem): Promise<BulkScheduleOutcome> =>
   Promise.resolve({ taskId: i.taskId, success: true, error: null, conflicts: [] })
 
-describe('overlayReschedules / pendingTaskIds (rein)', () => {
-  it('legt Slot + Techniker + Status über die betroffene Aufgabe', () => {
-    const entries: TaskRescheduleEntry[] = [
-      { taskId: 't1', technicianId: 'tech-9', start: 'S', end: 'E', ts: 1 },
+describe('overlayTaskOutbox / pendingTaskIds (rein)', () => {
+  it('reschedule: legt Slot + Techniker + Status über die betroffene Aufgabe', () => {
+    const entries: TaskOutboxEntry[] = [
+      { kind: 'reschedule', taskId: 't1', technicianId: 'tech-9', start: 'S', end: 'E', ts: 1 },
     ]
-    const [t] = overlayReschedules([task()], entries)
+    const [t] = overlayTaskOutbox([task()], entries)
     expect(t).toMatchObject({ technicianId: 'tech-9', scheduledStart: 'S', scheduledEnd: 'E', status: 'scheduled' })
     expect(pendingTaskIds(entries).has('t1')).toBe(true)
   })
+  it('assign: setzt Techniker + hebt due→scheduled (ohne Slot), wie der Server', () => {
+    const [t] = overlayTaskOutbox([task()],   // task() ist 'due'
+      [{ kind: 'assign', taskId: 't1', technicianId: 'tech-9', ts: 1 }])
+    expect(t).toMatchObject({ technicianId: 'tech-9', status: 'scheduled' })
+    expect(t.scheduledStart).toBeNull()       // Zuweisung ohne Slot
+  })
   it('lässt unbeteiligte Aufgaben unverändert', () => {
-    const [t] = overlayReschedules([task({ id: 't2' })], [{ taskId: 't1', technicianId: 'x', start: 'S', end: 'E', ts: 1 }])
+    const [t] = overlayTaskOutbox([task({ id: 't2' })],
+      [{ kind: 'reschedule', taskId: 't1', technicianId: 'x', start: 'S', end: 'E', ts: 1 }])
     expect(t.scheduledStart).toBeNull()
   })
 })
@@ -114,6 +130,60 @@ describe('createOfflineTasks (Outbox + Sync, ADR-0033)', () => {
     expect(outcomes.map((o) => o.taskId)).toEqual(['t1', 't2'])
     expect(seen).toEqual(['t1', 't2'])                                    // sofort am Server
     expect(off.getStatus().pending).toBe(0)                              // nichts in der Outbox
+  })
+
+  it('bulkAssign offline: Zuweisungen in die Outbox (nur Techniker), Reconnect spielt sie nach (ADR-0044)', async () => {
+    const assigned: Array<[string[], string]> = []
+    const { base, setOffline } = makeBase(ok, (ids, tech) => {
+      assigned.push([ids, tech]); return Promise.resolve(ids.map((taskId) => ({ taskId, success: true, error: null })))
+    })
+    const off = createOfflineTasks(base, new MemoryStore())
+
+    setOffline(true)
+    const outcomes = await off.bulkAssign(['t1', 't2'], 'tech-7')
+    expect(outcomes.map((o) => o.success)).toEqual([true, true])   // optimistisch
+    expect(assigned).toEqual([])                                    // nichts am Server
+    expect(off.getStatus().pending).toBe(2)
+    // Overlay spiegelt den Server: due → scheduled (Techniker gesetzt, KEIN Slot).
+    const [t] = await off.overlay([task({ id: 't1' })])
+    expect(t).toMatchObject({ technicianId: 'tech-7', status: 'scheduled' })
+    expect(t.scheduledStart).toBeNull()
+
+    setOffline(false)
+    await off.flush()
+    expect(assigned.map(([ids]) => ids).flat().sort()).toEqual(['t1', 't2'])   // je Aufgabe nachgespielt
+    expect(off.getStatus().pending).toBe(0)
+    expect(off.getStatus().error).toBeNull()
+  })
+
+  it('LWW über kinds: erst zuweisen, dann terminieren VOR dem Sync ⇒ nur die Terminierung reist', async () => {
+    const scheduled: string[] = []
+    const assigned: string[] = []
+    const { base, setOffline } = makeBase(
+      (i) => { scheduled.push(i.taskId); return ok(i) },
+      (ids, _t) => { assigned.push(...ids); return Promise.resolve(ids.map((taskId) => ({ taskId, success: true, error: null }))) },
+    )
+    const off = createOfflineTasks(base, new MemoryStore())
+    setOffline(true)
+    await off.bulkAssign(['t1'], 'tech-1')                 // zuerst zuweisen
+    await off.reschedule(item({ taskId: 't1' }))           // dann terminieren (überschreibt, gleicher Schlüssel)
+    expect(off.getStatus().pending).toBe(1)                // EIN Eintrag je Aufgabe
+    setOffline(false)
+    await off.flush()
+    expect(scheduled).toEqual(['t1'])                      // nur die letzte Aktion reist …
+    expect(assigned).toEqual([])                           // … die Zuweisung nicht
+  })
+
+  it('bulkAssign online: reicht direkt an den Server durch (kein Outbox-Umweg)', async () => {
+    const assigned: string[] = []
+    const { base } = makeBase(ok, (ids, _t) => {
+      assigned.push(...ids); return Promise.resolve(ids.map((taskId) => ({ taskId, success: true, error: null })))
+    })
+    const off = createOfflineTasks(base, new MemoryStore())
+    const outcomes = await off.bulkAssign(['t1', 't2'], 'tech-1')
+    expect(outcomes.map((o) => o.taskId)).toEqual(['t1', 't2'])
+    expect(assigned).toEqual(['t1', 't2'])
+    expect(off.getStatus().pending).toBe(0)
   })
 
   it('Konflikt beim Sync: Outbox geleert + Nachlauf im Status gemeldet', async () => {
