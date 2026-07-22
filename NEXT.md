@@ -3,6 +3,12 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Top-Level-Testrunner** (2026-07-22, ADR-0032, `run-all-tests.sh`): EIN Kommando
+  fährt ALLE Ebenen seriell (SQL-Suite, .NET-Integration, .NET-Unit, tsc, Vitest,
+  gesammelte E2E) und meldet eine Gesamt-Übersicht. Seriell ist erzwungen — SQL-Suite,
+  Integration und E2E legen je die DB `wartungsmanager` neu an. `SKIP_E2E=1` für
+  schnelle Läufe. **Bewiesen:** voller Durchlauf **GRÜN** über alle Ebenen (SQL,
+  Integration 163, Unit 197, tsc, Vitest 119, E2E 10/10).
 - ✅ **Security-Review neue Flächen** (2026-07-22, ADR-0031): gezielte Durchsicht der
   neuen Endpoints (anonymize/export/reschedule) + Rate-Limit-Config + Audit-Redaktion.
   - **Hauptbefund behoben:** `reschedule` (neu) UND `bulk-schedule` (Altbestand)
