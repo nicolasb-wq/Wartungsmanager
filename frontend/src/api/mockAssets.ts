@@ -37,10 +37,19 @@ export function normalizeForSearch(s: string): string {
 }
 
 export function createMockAssets(seedProperties: Property[] = []): AssetsApi {
+  // Streng monoton steigender Zeitstempel: im synchronen In-Memory-Mock liegen
+  // aufeinanderfolgende Schreibvorgänge sonst in derselben Millisekunde ⇒ gleicher
+  // updatedAt ⇒ Löschkonflikt-/LWW-Vergleiche (ADR-0023) wären nicht unterscheidbar.
+  let lastMs = 0
+  const nextStamp = (): string => {
+    lastMs = Math.max(Date.now(), lastMs + 1)
+    return new Date(lastMs).toISOString()
+  }
   const categories: AssetCategory[] = SYSTEM_CATEGORIES.map((c) => ({ id: crypto.randomUUID(), ...c }))
   const properties: Property[] = [...seedProperties]
   const rooms: Room[] = []
   const assets: Asset[] = []
+  const deleted = new Set<string>()   // ADR-0023: Tombstones (Soft-Delete)
   const plans: MaintenancePlan[] = []
 
   return {
@@ -78,18 +87,48 @@ export function createMockAssets(seedProperties: Property[] = []): AssetsApi {
     },
 
     async assetsByProperty(propertyId) {
-      return assets.filter((a) => a.propertyId === propertyId)
+      // Soft-Delete (ADR-0023): getombstonete Anlagen nicht listen.
+      return assets.filter((a) => a.propertyId === propertyId && !deleted.has(a.id))
     },
     async createAsset(input) {
-      const a: Asset = { id: crypto.randomUUID(), ...input }
+      const a: Asset = { id: crypto.randomUUID(), updatedAt: nextStamp(), ...input }
       assets.push(a)
       return a
     },
     async updateAsset(id, input) {
       const idx = assets.findIndex((a) => a.id === id)
-      if (idx < 0) throw new Error('Anlage nicht gefunden.')
-      assets[idx] = { id, ...input }
+      if (idx < 0 || deleted.has(id)) throw new Error('Anlage nicht gefunden.')
+      assets[idx] = { id, updatedAt: nextStamp(), ...input }
       return assets[idx]
+    },
+    // ADR-0023: feldweiser Merge, spiegelt das Backend. aktuell==base ⇒ sauber
+    // übernehmen; aktuell!=base ⇒ LWW (editedAt vs updatedAt) + Feld melden.
+    async updateAssetMerge(id, spec) {
+      const idx = assets.findIndex((a) => a.id === id)
+      if (idx < 0 || deleted.has(id)) throw new Error('Anlage nicht gefunden.')
+      const cur = assets[idx]
+      const next = { ...cur }
+      const conflicts: string[] = []
+      const serverNewer = cur.updatedAt > spec.editedAt
+      const keys = ['label', 'roomId', 'categoryId', 'manufacturer', 'model', 'serialNumber', 'installedOn'] as const
+      for (const k of keys) {
+        if (!spec.changedFields.includes(k)) continue
+        const curV = (cur as Record<string, unknown>)[k]
+        if (curV !== (spec.base as Record<string, unknown>)[k]) {
+          conflicts.push(k)
+          if (serverNewer) continue   // Server gewinnt ⇒ Feld unverändert
+        }
+        ;(next as Record<string, unknown>)[k] = (spec.patch as Record<string, unknown>)[k]
+      }
+      next.updatedAt = nextStamp()
+      assets[idx] = next
+      return { asset: next, conflicts }
+    },
+    async deleteAsset(id, baseUpdatedAt) {
+      const cur = assets.find((a) => a.id === id)
+      if (!cur || deleted.has(id)) throw new Error('Anlage nicht gefunden.')
+      if (cur.updatedAt > baseUpdatedAt) throw new Error('Löschkonflikt: Anlage wurde zwischenzeitlich geändert.')
+      deleted.add(id)
     },
 
     // ---- Wartungspläne (AP 4.1): höchstens EIN aktiver Plan je Anlage ----

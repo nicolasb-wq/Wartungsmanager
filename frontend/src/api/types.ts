@@ -248,8 +248,31 @@ export interface Asset {
   model: string | null
   serialNumber: string | null
   installedOn: string | null   // ISO-Datum
+  updatedAt: string            // ISO; ADR-0023: Base-Referenz für feldweisen Merge/Delete
 }
-export type AssetInput = Omit<Asset, 'id'>
+export type AssetInput = Omit<Asset, 'id' | 'updatedAt'>
+
+/** Feldwerte für den Merge (ADR-0023). Bei base/patch zählen nur die in
+ *  changedFields genannten Schlüssel. */
+export interface AssetFieldValues {
+  roomId?: string | null
+  categoryId?: string | null
+  label?: string
+  manufacturer?: string | null
+  model?: string | null
+  serialNumber?: string | null
+  installedOn?: string | null
+}
+/** Merge-Patch: nur geänderte Felder, je Feld Ausgangswert (base) + neuer Wert
+ *  (patch), plus editedAt (LWW-Tiebreak). */
+export interface AssetMergeSpec {
+  changedFields: string[]
+  base: AssetFieldValues
+  patch: AssetFieldValues
+  editedAt: string
+}
+/** Antwort des Merge: zusammengeführte Anlage + Felder mit aufgelöstem Konflikt. */
+export interface AssetMergeOutcome { asset: Asset; conflicts: string[] }
 
 export interface AssetsApi extends PlanOps {
   categories(): Promise<AssetCategory[]>
@@ -266,6 +289,29 @@ export interface AssetsApi extends PlanOps {
   assetsByProperty(propertyId: string): Promise<Asset[]>
   createAsset(input: AssetInput): Promise<Asset>
   updateAsset(id: string, input: AssetInput): Promise<Asset>
+  /** ADR-0023: offline-/mergefähiger Schreibweg — nur geänderte Felder, feldweiser
+   *  Merge mit LWW; die Antwort meldet aufgelöste Konflikte. */
+  updateAssetMerge(id: string, spec: AssetMergeSpec): Promise<AssetMergeOutcome>
+  /** ADR-0023: Tombstone-Löschung; baseUpdatedAt = zuletzt gesehener Stand
+   *  (409 bei zwischenzeitlicher Server-Änderung). */
+  deleteAsset(id: string, baseUpdatedAt: string): Promise<void>
+}
+
+/** Diff zweier Anlagen-Stände zu einem Merge-Patch (ADR-0023): welche Stammfelder
+ *  hat der Nutzer geändert, mit Ausgangs- und Neuwert. editedAt = jetzt. */
+export function diffAssetToMerge(current: Asset, next: AssetInput, editedAt: string): AssetMergeSpec {
+  const keys = ['label', 'roomId', 'categoryId', 'manufacturer', 'model', 'serialNumber', 'installedOn'] as const
+  const changedFields: string[] = []
+  const base: AssetFieldValues = {}
+  const patch: AssetFieldValues = {}
+  for (const k of keys) {
+    if (current[k] !== next[k]) {
+      changedFields.push(k)
+      ;(base as Record<string, unknown>)[k] = current[k]
+      ;(patch as Record<string, unknown>)[k] = next[k]
+    }
+  }
+  return { changedFields, base, patch, editedAt }
 }
 
 // ---- Protokolle (AP 7.2/7.3) & Verkaufschancen (AP 7.4) ----

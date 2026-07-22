@@ -120,3 +120,51 @@ describe('Anlagen (AP 3.3)', () => {
       label: 'X', manufacturer: null, model: null, serialNumber: null, installedOn: null })).rejects.toThrow()
   })
 })
+
+describe('Anlagen — feldweiser Merge + Tombstone (ADR-0023)', () => {
+  async function seedAsset() {
+    const api = createMockAssets()
+    const p = await api.createProperty({ customerId: 'k1', label: 'A', street: null,
+      postalCode: null, city: null, accessNotes: null })
+    const a = await api.createAsset({ propertyId: p.id, roomId: null, categoryId: null,
+      label: 'Therme', manufacturer: null, model: null, serialNumber: 'S0', installedOn: null })
+    return { api, p, a }
+  }
+
+  it('disjunkte Feld-Edits mergen konfliktfrei', async () => {
+    const { api, a } = await seedAsset()
+    // Server ändert serial S0 → S1
+    await api.updateAssetMerge(a.id, { changedFields: ['serialNumber'],
+      base: { serialNumber: 'S0' }, patch: { serialNumber: 'S1' }, editedAt: new Date().toISOString() })
+    // Client ändert ANDERES Feld (label), Base = alt
+    const r = await api.updateAssetMerge(a.id, { changedFields: ['label'],
+      base: { label: 'Therme' }, patch: { label: 'Therme Keller' }, editedAt: new Date().toISOString() })
+    expect(r.conflicts).toEqual([])
+    expect(r.asset.label).toBe('Therme Keller')
+    expect(r.asset.serialNumber).toBe('S1')   // überlebt
+  })
+
+  it('gleiches Feld: älterer Client verliert per LWW, Konflikt gemeldet', async () => {
+    const { api, a } = await seedAsset()
+    await api.updateAssetMerge(a.id, { changedFields: ['serialNumber'],
+      base: { serialNumber: 'S0' }, patch: { serialNumber: 'S1' }, editedAt: new Date().toISOString() })
+    const stale = await api.updateAssetMerge(a.id, { changedFields: ['serialNumber'],
+      base: { serialNumber: 'S0' }, patch: { serialNumber: 'S2' },
+      editedAt: new Date(Date.now() - 600_000).toISOString() })
+    expect(stale.conflicts).toContain('serialNumber')
+    expect(stale.asset.serialNumber).toBe('S1')   // Server (neuer) gewinnt
+  })
+
+  it('deleteAsset tombstoned (aus Liste weg); Löschkonflikt bei altem Stand', async () => {
+    const { api, p, a } = await seedAsset()
+    // Server ändert die Anlage → updatedAt wandert nach vorn
+    const upd = await api.updateAssetMerge(a.id, { changedFields: ['label'],
+      base: { label: 'Therme' }, patch: { label: 'Neu' }, editedAt: new Date().toISOString() })
+    // Löschen auf ALTEM Stand ⇒ Konflikt
+    await expect(api.deleteAsset(a.id, a.updatedAt)).rejects.toThrow(/Löschkonflikt/)
+    // Löschen auf aktuellem Stand ⇒ ok, danach weg
+    await api.deleteAsset(a.id, upd.asset.updatedAt)
+    expect(await api.assetsByProperty(p.id)).toEqual([])
+    await expect(api.deleteAsset(a.id, upd.asset.updatedAt)).rejects.toThrow()
+  })
+})

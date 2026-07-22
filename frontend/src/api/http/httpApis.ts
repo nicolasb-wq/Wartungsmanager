@@ -4,7 +4,7 @@
 import { ApiError, apiFetch, apiFetchBlob, apiFetchOrNull, apiPostForm, setAuthToken } from './client'
 import { memoryRefreshTokenStore, type RefreshTokenStore } from '../refreshStore'
 import type {
-  Asset, AssetCategory, AssetInput, AssetsApi, AuditApi, AuditEntry, AuthApi, AuthSession,
+  Asset, AssetCategory, AssetInput, AssetMergeOutcome, AssetsApi, AuditApi, AuditEntry, AuthApi, AuthSession,
   ChecklistItemTemplate,
   BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, Customer, CustomerInput, CustomersApi,
   DefectRow, DefectStatus, FeedApi, ImportResult, MaintenancePlan, MaintenancePlanInput,
@@ -188,6 +188,10 @@ export function createHttpAssets(): AssetsApi {
       apiFetch<Asset>(`/properties/${input.propertyId}/assets`, { method: 'POST', body: input }),
     updateAsset: (id, input: AssetInput) =>
       apiFetch<Asset>(`/assets/${id}`, { method: 'PUT', body: input }),
+    updateAssetMerge: (id, spec) =>
+      apiFetch<AssetMergeOutcome>(`/assets/${id}`, { method: 'PATCH', body: spec }),
+    deleteAsset: (id, baseUpdatedAt) =>
+      apiFetch<void>(`/assets/${id}`, { method: 'DELETE', query: { baseUpdatedAt } }),
 
     // §4 PlanOps
     planByAsset: (assetId) =>
