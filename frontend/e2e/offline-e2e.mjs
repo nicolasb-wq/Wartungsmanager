@@ -65,7 +65,9 @@ try {
 
   // 5) Durabilität: die offline erfassten Änderungen liegen in IndexedDB
   const outbox = await page.evaluate(() => new Promise((res) => {
-    const r = indexedDB.open('wm-offline', 1)
+    // OHNE feste Version öffnen: die Offline-DB wuchs über die Ausbaustufen (idb v5);
+    // ein hartkodiertes 'open(name, 1)' löst sonst einen VersionError aus (⇒ -1).
+    const r = indexedDB.open('wm-offline')
     r.onsuccess = () => { const t = r.result.transaction('outbox', 'readonly').objectStore('outbox').getAll(); t.onsuccess = () => res(t.result.length); t.onerror = () => res(-1) }
     r.onerror = () => res(-1)
   }))

@@ -98,7 +98,17 @@ try {
   await page.getByRole('heading', { name: 'Wartungsprotokoll' }).waitFor()
 
   // 7) Checkliste ausfüllen (jeden prüfbaren Punkt auf OK) ---------------------
+  // Mess-Punkte zuerst: „✓ OK" ist dort GESPERRT, bis ein gültiger Messwert steht
+  // (Protokoll-UX: kein grüner Haken ohne Beleg). Also erst alle Messwert-Felder
+  // füllen (+ blur ⇒ Autosave), dann die Haken setzen.
   step('Checkliste ausfüllen')
+  const messFelder = page.getByPlaceholder('Messwert')
+  const messAnzahl = await messFelder.count()
+  for (let i = 0; i < messAnzahl; i++) {
+    await messFelder.nth(i).fill('1,8')
+    await messFelder.nth(i).blur()
+    await page.waitForLoadState('networkidle')
+  }
   const okButtons = page.getByRole('button', { name: '✓ OK' })
   const anzahl = await okButtons.count()
   if (anzahl === 0) throw new Error('Protokoll hat keine prüfbaren Punkte — Checkliste fehlt.')

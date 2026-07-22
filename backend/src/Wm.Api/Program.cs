@@ -154,6 +154,12 @@ static bool IsAuthPath(HttpContext c) =>
 static string ClientIp(HttpContext c) =>
     c.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
+// Permit-Limits aus Config (Defaults = Produktionswerte). So kann z. B. die
+// gesammelte E2E-Suite (viele Registrierungen/Logins von EINER Quell-IP) sie
+// gezielt hochsetzen (RateLimiting__AuthIpPermitLimit=…), ohne die Prod-Defaults
+// zu berühren. NICHT nach oben ins Prod-Deployment durchreichen.
+var authIpPermit = builder.Configuration.GetValue<int?>("RateLimiting:AuthIpPermitLimit") ?? 30;
+var authEmailPermit = builder.Configuration.GetValue<int?>("RateLimiting:AuthEmailPermitLimit") ?? 8;
 builder.Services.AddRateLimiter(limiter =>
 {
     limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -164,7 +170,7 @@ builder.Services.AddRateLimiter(limiter =>
                 ? RateLimitPartition.GetFixedWindowLimiter("ip:" + ClientIp(c),
                     _ => new FixedWindowRateLimiterOptions
                     {
-                        PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
+                        PermitLimit = authIpPermit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
                     })
                 : RateLimitPartition.GetNoLimiter("open")),
         // (2) eng pro Konto — nur wenn die Peek-Middleware eine E-Mail hinterlegt hat
@@ -174,7 +180,7 @@ builder.Services.AddRateLimiter(limiter =>
                 ? RateLimitPartition.GetFixedWindowLimiter("email:" + email,
                     _ => new FixedWindowRateLimiterOptions
                     {
-                        PermitLimit = 8, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
+                        PermitLimit = authEmailPermit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
                     })
                 : RateLimitPartition.GetNoLimiter("open")));
 });

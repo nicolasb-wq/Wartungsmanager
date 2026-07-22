@@ -63,18 +63,14 @@ try {
   await page.waitForSelector('nav', { timeout: 15000 })
   await page.evaluate(() => { window.history.pushState({}, '', '/heute'); window.dispatchEvent(new PopStateEvent('popstate')) })
   await page.waitForSelector('text=Heute', { timeout: 15000 })
-  await page.waitForFunction(async () => await new Promise((res) => {
-    const q = indexedDB.open('wm-offline')
-    q.onsuccess = () => {
-      const db = q.result
-      if (!db.objectStoreNames.contains('reads')) { res(false); return }
-      const t = db.transaction('reads', 'readonly').objectStore('reads').get('tasks')
-      t.onsuccess = () => res(Array.isArray(t.result) && t.result.length >= 1)
-      t.onerror = () => res(false)
-    }
-    q.onerror = () => res(false)
-  }), null, { timeout: 10000 })
-  const cachedOnline = await readsTasks(page)
+  // Robust pollen statt Einzel-Schnappschuss: der Read-Through-Cache schreibt
+  // ASYNCHRON (fire-and-forget nach dem Fetch) — ein einzelner Read direkt nach der
+  // Navigation kann das Schreibfenster verpassen (⇒ 'tasks' noch nicht da ⇒ -1).
+  let cachedOnline = -1
+  for (let i = 0; i < 40 && cachedOnline < 1; i++) {
+    cachedOnline = await readsTasks(page)
+    if (cachedOnline < 1) await page.waitForTimeout(250)
+  }
   check(cachedOnline >= 1, `Aufgabenliste online in IndexedDB gecacht (${cachedOnline} Einträge, überlebt App-Schließen)`)
 
   // 3) OFFLINE + client-seitig wegnavigieren und zurück → Liste kommt aus dem Cache

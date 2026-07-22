@@ -3,6 +3,23 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Gesammelte E2E-Regressions-Suite** (2026-07-22, ADR-0028,
+  `frontend/e2e/run-all-e2e.sh`): EIN Runner fährt ALLE 10 Browser-E2E in drei
+  Server-Profilen gegen eine frische DB + API und meldet eine Übersicht.
+  - **Profile:** A) Vite-Dev :5173 real-Modus (Kernpfad + 7 Online/Offline-Slices),
+    B) Vite-Preview :4173 real-Build **mit Service Worker** (Web-Offline-Reload),
+    C) Vite-Preview :4173 Mock-Build (axe-core-Scan). `FILTER=` grenzt ein.
+  - **Dabei 4 echte Fehler behoben (kein Skip):** (1) `offline-e2e` öffnete IndexedDB
+    mit hartkodierter Version 1 → VersionError (DB ist v5) → OHNE Version öffnen;
+    (2) `offline-browse` Race gegen den asynchronen Read-Cache → Poll statt Einzel-
+    Read; (3) `kernpfad` Mess-Punkt-Gate (✓ OK gesperrt ohne Messwert) → Felder erst
+    füllen; (4) **429 im Batch** — die Suite feuert ~10 Registrierungen/Logins von
+    EINER IP und lief ins Auth-Rate-Limit (30/min, Item-3). Permit-Limits jetzt
+    konfigurierbar (`RateLimiting:AuthIpPermitLimit`/`:AuthEmailPermitLimit`),
+    **Defaults = Prod-Werte unverändert**, nur die Test-Instanz hebt sie an.
+  - **Bewiesen:** voller Lauf **GRÜN — 10/10 E2E** (kernpfad, offline-e2e, offline-
+    start, offline-browse, offline-kunden, offline-asset, offline-photo, photo,
+    offline-reload, a11y); Rate-Limit-Integrationstests weiter grün (Defaults intakt).
 - ✅ **Accessibility-Pass** (2026-07-22, ADR-0027, WCAG 2.1 AA, axe-core-geprüft):
   systematische Barrierefreiheits-Runde mit objektivem Maßstab.
   - **Fixes:** globaler `:focus-visible`-Ring (nur Tastatur), Skip-Link →
