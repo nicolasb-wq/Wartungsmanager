@@ -32,7 +32,9 @@
   als PDF" + „als JSON". **Bewiesen:** Backend-Unit (HTML: Sektionen/PII, Foto als ZAHL,
   Escaping, keine externen Ressourcen), Integration (`export.pdf` → echtes `%PDF` gegen
   Chromium, fremde Org 404, Techniker 403), 173 Integrationstests grün; Frontend
-  Mock-Parität + 139 Vitest, tsc + Build grün.
+  Mock-Parität + 139 Vitest, tsc + Build grün. **Nachgereicht (2026-07-22):** Browser-E2E
+  `gdpr-pdf-e2e` beweist den UI-Download-Flow (Admin → Kundenakte → „Auskunft als PDF" →
+  200/application/pdf/attachment + echte `%PDF`-Bytes), in die gesammelte Suite aufgenommen.
 - ✅ **Wochen-Digest mit Datenaufbewahrungs-Zeile** (2026-07-22, ADR-0041, macht die
   Retention-Pflicht aus ADR-0035 zum Push): der montägliche interne Digest zeigt jetzt
   „🗂 N gelöschte Kunden zur Datenaufbewahrung fällig (Anonymisierung ausstehend)", sobald
