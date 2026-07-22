@@ -13,16 +13,17 @@ import { createMockMe, createMockOrgSettings, createMockUsers } from './mockUser
 import { createMockAudit } from './mockAudit'
 import { createMockJobs } from './mockJobs'
 import { createMockReschedule } from './mockReschedule'
+import { createMockTechnicians } from './mockTechnicians'
 import {
   createHttpAuth, createHttpCustomers, createHttpTasks, createHttpAssets, createHttpProtocols,
   createHttpFeed, createHttpMe, createHttpUsers, createHttpOrgSettings, createHttpAudit,
-  createHttpJobs, createHttpReschedule,
+  createHttpJobs, createHttpReschedule, createHttpTechnicians,
 } from './http/httpApis'
 import { isNativePlatform } from './platform'
 import { capacitorSecureStore, webSessionStore } from './refreshStore'
 import type {
   AssetsApi, AuditApi, AuthApi, CustomersApi, FeedApi, JobsApi, MeApi, OrgSettingsApi, ProtocolsApi,
-  RescheduleApi, TasksApi, UsersApi,
+  RescheduleApi, TasksApi, TechniciansApi, UsersApi,
 } from './types'
 
 const useReal = import.meta.env.VITE_API_MODE === 'real'
@@ -39,6 +40,7 @@ let orgSettingsApi: OrgSettingsApi
 let auditApi: AuditApi
 let jobsApi: JobsApi
 let rescheduleApi: RescheduleApi
+let techniciansApi: TechniciansApi
 
 if (useReal) {
   // Stufe-2.2: In der nativen App (Capacitor) reist der Refresh-Token im Body und
@@ -59,6 +61,7 @@ if (useReal) {
   auditApi = createHttpAudit()
   jobsApi = createHttpJobs()
   rescheduleApi = createHttpReschedule()
+  techniciansApi = createHttpTechnicians()
 } else {
   authApi = createMockAuth()
   feedApi = createMockFeed()
@@ -68,6 +71,7 @@ if (useReal) {
   auditApi = createMockAudit()
   jobsApi = createMockJobs()
   rescheduleApi = createMockReschedule()
+  techniciansApi = createMockTechnicians()
   customersApi = createMockStore()
   const mockTasks = createMockTasks()
   tasksApi = mockTasks
@@ -82,5 +86,5 @@ if (useReal) {
 
 export {
   authApi, customersApi, tasksApi, assetsApi, protocolsApi, feedApi, meApi, usersApi,
-  orgSettingsApi, auditApi, jobsApi, rescheduleApi,
+  orgSettingsApi, auditApi, jobsApi, rescheduleApi, techniciansApi,
 }

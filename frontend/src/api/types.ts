@@ -83,6 +83,32 @@ export interface FeedApi {
   rotate(): Promise<string>
 }
 
+// ---- ADR-0051 (④a): Büro-Sicht „Techniker" (Auslastung + Termine) ----
+export interface TechnicianAppointment {
+  taskId: string
+  start: string   // ISO-Zeitstempel mit Offset
+  customerName: string
+  assetLabel: string
+  city: string
+  status: TaskStatus
+}
+
+export interface TechnicianOverview {
+  id: string
+  name: string
+  upcomingCount: number
+  next7Count: number
+  openCount: number
+  customers: string[]
+  upcoming: TechnicianAppointment[]
+  recentPast: TechnicianAppointment[]
+}
+
+export interface TechniciansApi {
+  /** Büro/Admin: Übersicht aller aktiven Techniker (office-only). */
+  overview(): Promise<TechnicianOverview[]>
+}
+
 // ---- ADR-0049: Login-loses Verschieben (Kunde öffnet einen Mail-Link) ----
 /** Was der Kunde auf der öffentlichen Verschiebe-Seite sieht — nur eigene Daten. */
 export interface RescheduleView {

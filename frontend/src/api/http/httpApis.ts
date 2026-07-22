@@ -10,7 +10,7 @@ import type {
   DefectRow, DefectStatus, FeedApi, ImportResult, MaintenancePlan, MaintenancePlanInput,
   JobsApi, MaintenanceTask, Me, MeApi, OrgSettings, OrgSettingsApi, Paged, Property, PropertyInput,
   DigestPreview, Protocol, ProtocolItem, ProtocolsApi, ReminderRun, RescheduleApi, RescheduleView,
-  RetentionInfo, Room, TasksApi, Technician,
+  RetentionInfo, Room, TasksApi, Technician, TechnicianOverview, TechniciansApi,
   UserInput, UserRole, UsersApi, UserRow,
 } from '../types'
 
@@ -354,5 +354,12 @@ export function createHttpReschedule(): RescheduleApi {
       if (!res.ok) throw new ApiError(res.status, 'Termin nicht gefunden oder Link abgelaufen.')
       return (await res.json()) as { requestedDate: string }
     },
+  }
+}
+
+// ---- ADR-0051 (④a): Büro-Sicht „Techniker" (office-only) ----
+export function createHttpTechnicians(): TechniciansApi {
+  return {
+    overview: () => apiFetch<TechnicianOverview[]>('/technicians/overview'),
   }
 }

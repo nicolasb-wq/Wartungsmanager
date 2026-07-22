@@ -66,6 +66,7 @@ public static class DependencyInjection
         services.AddScoped<Repositories.AssetsRepository>();
         services.AddScoped<Repositories.PlanRepository>();
         services.AddScoped<Repositories.TaskQueryRepository>();
+        services.AddScoped<Repositories.TechnicianOverviewRepository>();   // ADR-0051 (④a)
         services.AddScoped<Repositories.ProtocolRepository>();
         services.AddScoped<Repositories.DefectQueryRepository>();
         services.AddScoped<Repositories.MeRepository>();

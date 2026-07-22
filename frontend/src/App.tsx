@@ -15,19 +15,22 @@ import Heute from './pages/Heute'
 import Protokoll from './pages/Protokoll'
 import Verkaufschancen from './pages/Verkaufschancen'
 import Einstellungen from './pages/Einstellungen'
+import Techniker from './pages/Techniker'
 
-const nav = [
+// `office: true` ⇒ nur fürs Büro/Admin (ADR-0051: Techniker-Übersicht).
+const nav: { to: string; label: string; office?: boolean }[] = [
   { to: '/', label: 'Übersicht' },
   { to: '/heute', label: 'Heute' },
   { to: '/kunden', label: 'Kunden' },
   { to: '/aufgaben', label: 'Aufgaben' },
   { to: '/plan', label: 'Plan' },
+  { to: '/techniker', label: 'Techniker', office: true },
   { to: '/chancen', label: 'Chancen' },
   { to: '/einstellungen', label: 'Einstellungen' },
 ]
 
 export default function App() {
-  const { status, logout, me } = useAuth()
+  const { status, logout, me, isOffice } = useAuth()
   const [dark, setDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
   )
@@ -44,6 +47,9 @@ export default function App() {
     return <div role="status" className="flex min-h-dvh items-center justify-center text-(--color-ink-muted)">Lädt …</div>
   if (status === 'anonymous')
     return <Anmelden />
+
+  // Office-gated Einträge nur fürs Büro/Admin (Techniker-Übersicht ist office-only).
+  const visibleNav = nav.filter((n) => !n.office || isOffice)
 
   const linkStyle = ({ isActive }: { isActive: boolean }) =>
     `block rounded px-3 py-2 text-sm ${
@@ -63,7 +69,7 @@ export default function App() {
           <span className="font-semibold">Wartungsmanager</span>
         </div>
         <nav className="space-y-1" aria-label="Hauptnavigation">
-          {nav.map((n) => (
+          {visibleNav.map((n) => (
             <NavLink key={n.to} to={n.to} end className={linkStyle}>
               {n.label}
             </NavLink>
@@ -111,6 +117,7 @@ export default function App() {
           <Route path="kunden/:id" element={<KundenDetail />} />
           <Route path="aufgaben" element={<Aufgaben />} />
           <Route path="plan" element={<Plan />} />
+          <Route path="techniker" element={<Techniker />} />
           <Route path="heute" element={<Heute />} />
           <Route path="protokoll/:protocolId" element={<Protokoll />} />
           <Route path="chancen" element={<Verkaufschancen />} />
@@ -121,13 +128,15 @@ export default function App() {
       {/* Bottom-Tabs (Mobil) */}
       <nav aria-label="Hauptnavigation (mobil)"
         className="shell-tabs fixed inset-x-0 bottom-0 flex border-t border-(--color-line) bg-(--color-surface-raised) md:hidden">
-        {nav.map((n) => (
+        {visibleNav.map((n) => (
           <NavLink
             key={n.to}
             to={n.to}
             end
             className={({ isActive }) =>
-              `flex-1 py-3 text-center text-sm ${
+              // min-w-0: Tabs dürfen unter ihre Wortbreite schrumpfen (Text bricht um),
+              // sonst überliefe die Leiste bei vielen Einträgen horizontal (ADR-0051).
+              `min-w-0 flex-1 px-0.5 py-3 text-center text-xs ${
                 isActive ? 'font-semibold text-(--color-accent)' : 'text-(--color-ink-muted)'
               }`
             }

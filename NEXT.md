@@ -3,6 +3,18 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Techniker-Übersicht fürs Büro (Etappe ④a)** (2026-07-22, ADR-0051): neuer office-only
+   „Techniker"-Bereich — je aktivem Techniker Auslastung, zugeordnete Kunden und vergangene/
+   kommende Termine. Read-only Aggregation OHNE Schema-Änderung; die Zählregeln liegen zentral
+   in `TechnicianWorkload.Compute` (wie WeeklyDigest), das SQL ist ein org-gescopeter Grobfilter.
+   Auslastung bewusst **relativ** (Balken = upcoming/max über alle Techniker) statt einer
+   erfundenen Kapazitätszahl. Nav-Eintrag nur fürs Büro/Admin (`isOffice`); Bottom-Tabs
+   `min-w-0`, damit der 8. Eintrag auf dem Handy nicht überläuft. **Bewiesen:** 4 Unit
+   (`TechnicianWorkload`) → 214 Unit; 3 Integration (Aggregation über HTTP, strikt org-scoped,
+   401 ohne Auth) → 191 Integration; 1 Vitest (Mock) + Playwright-Smoke der Seite +
+   responsive-E2E grün, 161 Vitest, tsc+Build grün.
+   - **Nächste Teil-Etappe:** ④b Techniker-Nachrichten („Rechnung mitnehmen") — braucht die
+     erste neue Tabelle dieser Vision (`technician_message`), vorab angekündigt.
 - ✅ **PLZ-Nähe-Vorschläge beim Verschieben (Etappe ③)** (2026-07-22, ADR-0050): der Kunde
    bekommt im Verschiebe-Portal nur noch Tage vorgeschlagen, an denen ohnehin schon ein
    Techniker in **seiner PLZ-Region** (erste 2 PLZ-Stellen, „Leitregion") einen terminierten
@@ -41,8 +53,8 @@
    **Bewiesen:** 7 Unit (Token/Fenster) → 209 Unit; 4+3 Integration (Endpoint + Adapter-
    Direkttest) → 183 Integration; 4 Frontend-Vitest (HTTP-Client-Ursprung/422 + Mock-Parität)
    → 160 Vitest; E2E `reschedule-portal-e2e` (login-los, wählen+absenden+Bestätigung); tsc+Build grün.
-   - **Nächste Etappen (offen):** ④ Techniker-Übersicht mit Auslastung + Nachrichten
-     („Rechnung mitnehmen"), ⑤ Foto→Teil/Wartung zuordnen, ⑥ Sprache→Text (Web Speech API).
+   - **Nächste Etappen (offen):** ④b Techniker-Nachrichten („Rechnung mitnehmen"),
+     ⑤ Foto→Teil/Wartung zuordnen, ⑥ Sprache→Text (Web Speech API).
 - ✅ **Staffel-Erinnerungen (einstellbar, Standard 7/2/1)** (2026-07-22, ADR-0048, Etappe ①
    der großen Kunden-Vision): statt EINER Erinnerungsmail jetzt mehrere Stufen je Betrieb
    frei wählbar (Migration 028, `reminder_lead_days_list int[]`). Der Planer feuert je Stufe

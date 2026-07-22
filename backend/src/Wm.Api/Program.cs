@@ -21,6 +21,7 @@ using Wm.Api.Jobs;
 using Wm.Api.Protocols;
 using Wm.Api.Reschedule;
 using Wm.Api.Tasks;
+using Wm.Api.Technicians;
 using Wm.Api.Users;
 using Wm.Domain.Maintenance.Application;
 using Wm.Infrastructure;
@@ -329,6 +330,7 @@ app.MapCustomerEndpoints();
 app.MapAssetEndpoints();
 app.MapPlanEndpoints();
 app.MapTaskEndpoints();
+app.MapTechnicianOverviewEndpoints();   // ADR-0051 (④a): Büro-Sicht „Techniker"
 app.MapProtocolEndpoints();
 app.MapPdfEndpoint();
 app.MapDefectEndpoints();
