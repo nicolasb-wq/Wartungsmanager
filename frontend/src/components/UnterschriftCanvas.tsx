@@ -67,6 +67,10 @@ export default function UnterschriftCanvas(props: {
     <div>
       <canvas
         ref={canvasRef}
+        role="img"
+        aria-label={leer
+          ? 'Unterschriftfeld — mit Maus, Finger oder Stift zeichnen'
+          : 'Unterschriftfeld — Unterschrift erfasst'}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         style={{ touchAction: 'none' }}
         className="h-36 w-full rounded border border-(--color-line) bg-white"

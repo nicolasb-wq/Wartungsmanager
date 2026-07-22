@@ -171,7 +171,7 @@ export default function Aufgaben() {
       <h1 className="text-xl font-semibold">Aufgaben</h1>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <select className={sel} value={statusFilter}
+        <select className={sel} value={statusFilter} aria-label="Nach Status filtern"
           onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}>
           <option value="offen">Status: offen</option>
           <option value="alle">Status: alle</option>
@@ -179,12 +179,13 @@ export default function Aufgaben() {
             <option key={s} value={s}>{statusLabel[s]}</option>
           ))}
         </select>
-        <select className={sel} value={monatFilter} onChange={(e) => setMonatFilter(e.target.value)}>
+        <select className={sel} value={monatFilter} aria-label="Nach Monat filtern"
+          onChange={(e) => setMonatFilter(e.target.value)}>
           <option value="alle">Monat: alle</option>
           {monate.map((m) => <option key={m} value={m}>{m}</option>)}
         </select>
         <input className={sel} placeholder="PLZ beginnt mit …" value={plzFilter}
-          onChange={(e) => setPlzFilter(e.target.value)} />
+          aria-label="Nach PLZ filtern" onChange={(e) => setPlzFilter(e.target.value)} />
       </div>
 
       {isOffice && ausgewaehlt.length > 0 && (
@@ -192,7 +193,7 @@ export default function Aufgaben() {
           <div className="flex flex-wrap items-center gap-2">
             {/* Zähler = sichtbare Ausgewählte (= worauf beide Aktionen wirken). */}
             <span className="font-medium">{ausgewaehlt.length} ausgewählt</span>
-            <select className={sel} value={zielTechniker}
+            <select className={sel} value={zielTechniker} aria-label="Techniker für die Auswahl"
               onChange={(e) => setZielTechniker(e.target.value)}>
               <option value="">Techniker wählen …</option>
               {techniker?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}

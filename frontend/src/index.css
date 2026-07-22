@@ -16,12 +16,15 @@
   --color-ink-muted: #5b6672;
   --color-line: #d8dde2;
 
-  --color-accent: #e8611c;        /* Signal-Orange */
+  /* A11y (ADR-0027): auf Weiß WCAG-AA-tauglich (≥4.5:1). Der Akzent trägt Text
+     (Badge) UND weiße Schrift (Button/aktiver Tab) — beide Richtungen teilen dasselbe
+     Kontrastverhältnis, #c2410c hält 5.18:1. */
+  --color-accent: #c2410c;        /* Signal-Orange (dunkler, AA-tauglich) */
   --color-accent-ink: #ffffff;
 
-  /* Ampel-Semantik */
-  --color-ok: #2e8b46;
-  --color-warn: #c98a06;
+  /* Ampel-Semantik (auf Weiß AA-tauglich als kleiner Plaketten-Text) */
+  --color-ok: #217a3b;
+  --color-warn: #8a6a00;
   --color-overdue: #c23b2e;
 
   --font-sans: system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -33,10 +36,14 @@
   --color-ink: #e8eaec;
   --color-ink-muted: #98a2ac;
   --color-line: #313840;
+  /* Im Dunkelmodus ist der Akzent HELLER (gut als Text auf dunklem Grund) — daher
+     trägt eine gefüllte Akzentfläche (Button/aktiver Tab) DUNKLE Schrift, nicht weiß:
+     weiß auf #f0742f wäre nur 2.89:1, dunkel darauf ~6.5:1 (A11y, ADR-0027). */
   --color-accent: #f0742f;
+  --color-accent-ink: #1a1205;
   --color-ok: #4caf6a;
   --color-warn: #e0a82e;
-  --color-overdue: #e05a4c;
+  --color-overdue: #f0685a;   /* heller für ≥4.5:1 auf der dunklen Fläche (A11y) */
 }
 
 body {
@@ -58,6 +65,30 @@ body {
   font-weight: 700;
   letter-spacing: 0.02em;
 }
+
+/* A11y (ADR-0027): durchgängig sichtbarer Tastatur-Fokus. Nur :focus-visible ⇒
+   Mausklicks lösen keinen Ring aus, Tastatur/AT dagegen immer — mit hohem Kontrast
+   (Akzent-Ring + heller Offset), damit er auch auf farbigen Flächen sichtbar ist. */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* Skip-Link: erste Tab-Station jeder Seite, springt zum Hauptinhalt. Optisch weg,
+   bis er den Fokus bekommt (kein display:none — sonst nicht fokussierbar). */
+.skip-link {
+  position: absolute;
+  left: 0.5rem;
+  top: -3rem;
+  z-index: 50;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.375rem;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  transition: top 0.15s ease;
+}
+.skip-link:focus { top: 0.5rem; }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }

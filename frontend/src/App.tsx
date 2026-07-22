@@ -50,13 +50,15 @@ export default function App() {
 
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[13rem_1fr]">
+      {/* Skip-Link (A11y): erste Tab-Station, springt an den Hauptinhalt. */}
+      <a href="#hauptinhalt" className="skip-link">Zum Inhalt springen</a>
       {/* Sidebar (Desktop) */}
       <aside className="hidden border-r border-(--color-line) bg-(--color-surface-raised) p-3 md:block">
         <div className="mb-6 flex items-center gap-2 px-1">
-          <span className="plakette text-(--color-accent)">WM</span>
+          <span className="plakette text-(--color-accent)" aria-hidden="true">WM</span>
           <span className="font-semibold">Wartungsmanager</span>
         </div>
-        <nav className="space-y-1">
+        <nav className="space-y-1" aria-label="Hauptnavigation">
           {nav.map((n) => (
             <NavLink key={n.to} to={n.to} end className={linkStyle}>
               {n.label}
@@ -65,6 +67,7 @@ export default function App() {
         </nav>
         <button
           onClick={() => setDark(!dark)}
+          aria-pressed={dark}
           className="mt-8 w-full rounded border border-(--color-line) px-3 py-2 text-sm text-(--color-ink-muted) hover:text-(--color-ink)"
         >
           {dark ? 'Helles Design' : 'Dunkles Design'}
@@ -77,7 +80,7 @@ export default function App() {
         </button>
       </aside>
 
-      <main className="p-4 pb-20 md:p-8 md:pb-8">
+      <main id="hauptinhalt" tabIndex={-1} className="p-4 pb-20 md:p-8 md:pb-8 focus:outline-none">
         {me?.externalMailTestMode && (
           <div role="status"
             className="mb-4 rounded-lg border border-(--color-warn) bg-(--color-surface-raised) px-4 py-2 text-sm">
@@ -102,7 +105,8 @@ export default function App() {
       </main>
 
       {/* Bottom-Tabs (Mobil) */}
-      <nav className="fixed inset-x-0 bottom-0 flex border-t border-(--color-line) bg-(--color-surface-raised) md:hidden">
+      <nav aria-label="Hauptnavigation (mobil)"
+        className="fixed inset-x-0 bottom-0 flex border-t border-(--color-line) bg-(--color-surface-raised) md:hidden">
         {nav.map((n) => (
           <NavLink
             key={n.to}

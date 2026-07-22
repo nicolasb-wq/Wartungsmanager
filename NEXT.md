@@ -3,6 +3,25 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Accessibility-Pass** (2026-07-22, ADR-0027, WCAG 2.1 AA, axe-core-geprüft):
+  systematische Barrierefreiheits-Runde mit objektivem Maßstab.
+  - **Fixes:** globaler `:focus-visible`-Ring (nur Tastatur), Skip-Link →
+    `#hauptinhalt` (`main` als Landmark, `tabIndex=-1`), benannte Navigations-
+    Landmarks (aria-label), `aria-pressed` am Theme-Umschalter, zugängliche Namen für
+    alle Bedienelemente (Filter-Selects/-Input in Aufgaben, Rollen-Select in
+    Einstellungen, Status-Select in Chancen), Signatur-Canvas als `role="img"` +
+    aria-label. **Kontrast ≥4.5:1** durch angepasste Tokens in BEIDEN Modi: hell
+    Akzent `#c2410c`/Warn `#8a6a00`/OK `#217a3b`; dunkel — gefüllte Akzentfläche
+    trägt DUNKLE Schrift (`--color-accent-ink`), Überfällig `#f0685a` (ein Akzent
+    kann im Dunkelmodus nicht zugleich weiße Schrift tragen UND als Text auf Dunkel
+    lesbar sein — daher die Ink-Umkehr).
+  - **Bewiesen:** neues **`e2e/a11y-e2e.mjs`** (axe-core im echten Chromium gegen den
+    Mock-Build) — **9 Ansichten × 2 Farbschemata (hell + dunkel) = 0 serious/critical
+    WCAG-Verstöße**; 117 Vitest, tsc + Build grün. Lauf: Mock-Build → `vite preview
+    :4173` → `node e2e/a11y-e2e.mjs`. Neue devDependency: `axe-core`.
+  - **Grenze (bewusst):** axe deckt ~30–50 % der WCAG-Punkte automatisch — kein
+    Ersatz für einen Screenreader-Test; Protokoll-Seite nur manuell (aria-label),
+    nicht im Scan; Einbindung in die gesammelte Suite folgt in Seq-8.
 - ✅ **Umterminieren per Klick** (2026-07-22, ADR-0026, Nutzerwahl „Datum/Zeit +
   Techniker wechselbar, Konflikt blockiert hart"): eine EINZELNE terminierte Aufgabe
   schnell verschieben, ohne den Batch-Umweg.

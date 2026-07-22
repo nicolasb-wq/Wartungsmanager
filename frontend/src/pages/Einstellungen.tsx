@@ -256,6 +256,7 @@ function Benutzerverwaltung() {
                   <td className="p-2">
                     <select
                       value={u.role} disabled={self || update.isPending}
+                      aria-label={`Rolle von ${u.displayName}`}
                       onChange={(e) => update.mutate({
                         id: u.id, displayName: u.displayName,
                         role: e.target.value as UserRole, isActive: u.isActive,
