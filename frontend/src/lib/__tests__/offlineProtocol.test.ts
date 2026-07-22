@@ -43,6 +43,10 @@ class FakeBase {
     })
   start = async () => proto()
   findDraftByTask = async () => null
+  photoUploads: { itemId: string; size: number }[] = []
+  uploadPhoto = async (_id: string, itemId: string, photo: Blob) =>
+    this.net(() => { this.photoUploads.push({ itemId, size: photo.size }) })
+  getPhoto = async () => this.net(() => null)
   listDefects = async () => []
   setDefectStatus = async () => ({} as never)
   downloadPdf = async () => new Blob()
@@ -123,6 +127,22 @@ describe('offlineProtocol — Dekorator', () => {
     expect(off.getStatus().pending).toBe(0)                 // Eintrag raus (nie erfolgreich)
     expect(off.getStatus().error).toMatch(/abgeschlossen/i)
   })
+
+  it('offline-Foto: lokal gehalten (getPhoto), bei Reconnect hochgeladen (ADR-0022)', async () => {
+    const { base, off } = mk()
+    await off.get('p1')
+    base.offline = true
+    const blob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' })
+    await off.uploadPhoto('p1', 'a', blob)
+    expect(off.getStatus().pending).toBe(1)
+    expect(base.photoUploads).toHaveLength(0)          // offline ⇒ nichts hoch
+    expect(await off.getPhoto('p1', 'a')).toBe(blob)   // offline ⇒ lokaler Blob
+
+    base.offline = false
+    await off.flush()
+    expect(base.photoUploads).toEqual([{ itemId: 'a', size: 4 }])
+    expect(off.getStatus().pending).toBe(0)
+  })
 })
 
 // ---- Offline-Start (Ansatz A): Positions-Reconciliation ----
@@ -156,6 +176,10 @@ class StartServer {
     p.items = p.items.map((it) => (it.id === itemId ? { ...it, ...patch } : it))
     return p.items.find((i) => i.id === itemId)!
   })
+  photoUploads: { itemId: string; size: number }[] = []
+  uploadPhoto = async (_id: string, itemId: string, photo: Blob) =>
+    this.net(() => { this.photoUploads.push({ itemId, size: photo.size }) })
+  getPhoto = async () => this.net(() => null)
   findDraftByTask = async () => this.net(() => null)
   getChecklist = async () => []
   complete = async () => { throw new Error('n/a') }
@@ -208,5 +232,21 @@ describe('offlineProtocol — Offline-Start + Reconciliation', () => {
     const off = createOfflineProtocols(base as unknown as ProtocolsApi, store)
     base.offline = true
     await expect(off.startOrResume('task1', [])).rejects.toBeInstanceOf(OfflineChecklistMissingError)
+  })
+
+  it('offline-Start + Foto: Reconnect lädt das Foto auf die ECHTE Server-Item-Id', async () => {
+    const base = new StartServer(); const store = new MemoryStore()
+    const off = createOfflineProtocols(base as unknown as ProtocolsApi, store)
+    base.offline = true
+    const local = await off.startOrResume('task1', CHECKLIST)          // im Funkloch starten
+    const localItem20 = local.items.find((i) => i.position === 20)!
+    await off.uploadPhoto(local.id, localItem20.id, new Blob([new Uint8Array([9, 9, 9])], { type: 'image/jpeg' }))
+
+    base.offline = false
+    await off.flush()
+    // Start adoptiert das Protokoll (echte Item-Ids), das Foto wird per POSITION
+    // von der lokalen auf die Server-Item-Id (srv-20) umgeschlüsselt und hochgeladen.
+    expect(base.photoUploads).toEqual([{ itemId: 'srv-20', size: 3 }])
+    expect(await store.all('outbox')).toHaveLength(0)
   })
 })

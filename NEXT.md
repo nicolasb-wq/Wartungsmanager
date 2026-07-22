@@ -3,6 +3,19 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Mangelfoto BINÄR statt Data-URL** (2026-07-22, ADR-0022, Nutzerwahl „Ansatz B",
+  kehrt ADR-0012 um) — in 3 bewiesenen Schichten:
+  - **L1 Backend:** `protocol_photo` (bytea, RLS wie protocol_pdf) + Upload/Serve-
+    Endpoints (Draft-only, Freeze→409, 5-MB-Deckel) + PDF liest Bytes (data_url-
+    Fallback). Bewiesen: **148 Integration** (+2), **197 Unit**, SQL-Suiten.
+  - **L2 Frontend online:** `compressPhoto`→Blob, `DefectView`(hasPhoto)/`DefectDraft`,
+    `uploadPhoto`(multipart)/`getPhoto`; MangelDialog erfasst Blob + lädt separat hoch.
+    Bewiesen: **98 Vitest** (+1), Browser-E2E `photo-e2e.mjs`.
+  - **L3 Offline:** IndexedDB-Store `photos` + Outbox-Art `photo`; Upload beim Sync,
+    Positions-Reconciliation schlüsselt auch Fotos auf echte Server-Item-Ids um.
+    Bewiesen: **100 Vitest** (+2), Browser-E2E `offline-photo-e2e.mjs` (Funkloch-Foto
+    durabel → Reconnect → Server hat es). ADDITIV: der data_url-Alt-Weg bleibt
+    funktionsfähig; Cleanup der data_url-Spalten offen (klein).
 - ✅ **Offline-Härtung: Kunden/Objekte offline einsehbar** (2026-07-22): generischer,
   je-Schlüssel memoisierter `cachedRead(key, fetcher)` (Read-Through über den
   `reads`-Store). KundenDetail (Kunde, Objekte, Räume, Anlagen, Kategorien) + die

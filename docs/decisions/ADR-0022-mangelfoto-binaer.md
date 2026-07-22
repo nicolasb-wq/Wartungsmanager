@@ -45,8 +45,18 @@ Spalten, wenn kein Client sie mehr schreibt.
   Auslieferung → `hasPhoto` am Mangel → Mangel entfernt ⇒ Foto-Ref weg ⇒ 404; sowie
   Upload nach Abschluss ⇒ 409). Volle Suite grün: **148 Integration, 197 Unit, SQL-
   Suiten**; `SchemaMappingTests` auf 19 Entities aktualisiert.
-- **Offen (Layer 2/3):** Frontend-Umstellung (Blob-Capture + Upload + URL-Anzeige)
-  und die Offline-Upload-Queue (Foto-Blob in IndexedDB, Upload beim Sync). Bis dahin
-  bleibt der Alt-Data-URL-Weg funktionsfähig.
+- **Layer 2 (Frontend online) — erledigt:** `compressPhoto` liefert einen JPEG-Blob;
+  `DefectView`(hasPhoto)/`DefectDraft`-Trennung; `uploadPhoto`(multipart)/`getPhoto`;
+  MangelDialog erfasst den Blob, lädt ihn separat hoch, zeigt Bestandsfotos via
+  Object-URL. Bewiesen: 98 Vitest (+1 Mock-Foto-Flow), Browser-E2E `photo-e2e.mjs`.
+- **Layer 3 (Offline) — erledigt:** IndexedDB-Store `photos` (Blob) + Outbox-Art
+  `photo`; `uploadPhoto` schreibt lokal + queued, Upload beim Sync; `getPhoto`
+  liefert offline den lokalen Blob. Der Start-Sync schlüsselt auch Foto-Einträge
+  per Position auf die echten Server-Item-Ids um (Reconciliation). Bewiesen:
+  100 Vitest (+2: Offline-Queue + Reconnect-Upload; Offline-Start lädt das Foto auf
+  `srv-20`), Browser-E2E `offline-photo-e2e.mjs` (Funkloch-Foto durabel → Reconnect
+  → Server hat es).
+- **Cleanup (offen, klein):** die data_url-Spalten (021) + `PhotoDataUrl`-DTO-Felder
+  entfernen, sobald keine Alt-Fotos mehr zu berücksichtigen sind.
 - **DSGVO:** unverändert zu ADR-0012/0009 — personenbezogene Bildinhalte über
   denselben Mandanten-/RLS-/Backup-Schutz; Verschlüsselung-at-rest bei Bedarf später.

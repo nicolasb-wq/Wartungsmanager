@@ -14,8 +14,8 @@ export interface KvStore {
 }
 
 const DB_NAME = 'wm-offline'
-const DB_VERSION = 2   // v2: Store 'reads' ergänzt (Offline-Einsicht)
-const STORES = ['protocols', 'outbox', 'reads'] as const
+const DB_VERSION = 3   // v3: Store 'photos' ergänzt (Offline-Mangelfoto-Blobs)
+const STORES = ['protocols', 'outbox', 'reads', 'photos'] as const
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
