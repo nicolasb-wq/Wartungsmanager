@@ -36,6 +36,14 @@
     Test-Auflagen, JDK-/SDK-Versionen) im Runbook als *prüfbedürftig* markiert.
   - **Stufe 2 damit vollständig** (2.1 Fundament · 2.2 Auth · 2.3 Runbook) — bereit
     zur Abnahme; danach erst Stufe 3 (iOS: `cap add ios`, Xcode, App Store).
+- ✅ **Security-Review App-Auth** (2026-07-21, `docs/SECURITY-REVIEW-auth-2026-07-21.md`):
+  adversarialer Review des Body-Transport-Auth. 2 Befunde behoben: (1) **CORS** eng
+  für Capacitor-Herkünfte OHNE Credentials (App käme sonst cross-origin nicht durch;
+  Cookie-Weg bleibt zu) — 2 Integrationstests; (2) Wächter lehnt jetzt Klartext-
+  `http://` ab (Refresh reist im Body) — 1 Unit-Test. Geprüft & ok: XSS-Exfil
+  geschlossen, CSRF (SameSite+kein-Credentials-CORS), Rotation/Diebstahl geerbt,
+  Rate-Limit gilt für Body-Endpoints, kein Token-Logging. **Bewiesen:** 144
+  Integration (+2), 89 Vitest (+1), tsc + Build grün. Rest-Risiken dokumentiert.
   - **Offen 2.3:** Signing-Runbook (⚠️ Play App Signing als Rettungsanker),
     Icon/Splash aus dem echten Logo, End-to-end-Nachweis auf der Dev-Maschine.
 - 🚧 **Multi-Plattform Stufe 1 (Web app-tauglich machen)** (2026-07-21):

@@ -149,6 +149,17 @@ builder.Services.AddRateLimiter(limiter =>
         }));
 });
 
+// Stufe-2 (CORS für die native App): Der Capacitor-WebView lädt Assets von
+// https://localhost (Android) bzw. capacitor://localhost (iOS) und ruft die API
+// cross-origin. Nur DIESE festen App-Herkünfte werden freigegeben — und BEWUSST
+// OHNE AllowCredentials: die App authentifiziert per Bearer + Body-Refresh, nie
+// per Cookie. Der Browser läuft same-origin hinter Caddy und ist davon unberührt;
+// der HttpOnly-Cookie-Weg wird durch das Fehlen von Credentials NICHT geöffnet.
+builder.Services.AddCors(o => o.AddPolicy("app", p => p
+    .WithOrigins("https://localhost", "capacitor://localhost")
+    .WithMethods("GET", "POST", "PUT", "DELETE")
+    .WithHeaders("Authorization", "Content-Type", "X-Auth-Transport", "X-Client-Version", "Idempotency-Key")));
+
 var app = builder.Build();
 
 app.UseForwardedHeaders();   // ZUERST: korrigiert Scheme/Host/RemoteIp aus den Proxy-Headern
@@ -204,6 +215,7 @@ app.Use(async (ctx, next) =>
 });
 
 app.UseRouting();   // explizit NACH dem Alias/Gate — Routing matcht den umgeschriebenen Pfad
+app.UseCors("app");   // NACH Routing, VOR Auth — Preflight/ACAO für die App-Herkünfte
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<TenantClaimMiddleware>();   // org-Claim → RLS-Kontext, NACH der Token-Validierung

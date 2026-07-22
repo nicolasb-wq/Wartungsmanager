@@ -17,4 +17,8 @@ describe('nativeApiBaseWarning', () => {
     expect(nativeApiBaseWarning(true, '/api/v1')).toContain('ABSOLUTE')
     expect(nativeApiBaseWarning(true, undefined)).toContain('nicht gesetzt')
   })
+
+  it('nativ + Klartext-http warnt (Refresh-Token reist im Body)', () => {
+    expect(nativeApiBaseWarning(true, 'http://server.example/api/v1')).toContain('KLARTEXT')
+  })
 })

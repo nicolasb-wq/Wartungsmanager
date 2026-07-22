@@ -19,5 +19,9 @@ export function nativeApiBaseWarning(isNative: boolean, base: string | undefined
   if (!base || base.startsWith('/'))
     return 'Native App braucht eine ABSOLUTE VITE_API_BASE (z. B. https://SERVER/api/v1) — '
       + `sonst zeigt „${base ?? '(nicht gesetzt)'}" auf https://localhost statt auf den Server.`
+  // Refresh-Token reisen in der App im Klartext-Body — die Basis MUSS TLS sein.
+  if (base.startsWith('http://'))
+    return `Native App: VITE_API_BASE „${base}" ist KLARTEXT (http://). Der Refresh-Token `
+      + 'reist im Body — das muss https:// sein, sonst ist die Sitzung abhörbar.'
   return null
 }
