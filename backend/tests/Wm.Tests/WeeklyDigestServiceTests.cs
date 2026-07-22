@@ -118,6 +118,19 @@ public static class WeeklyDigestServiceTests
             Assert.True(mail.LastBody!.Contains("Sanitär Berg GmbH"), "Org-Name muss im Text stehen");
         }),
 
+        ("Vorschau (ADR-0043): rendert Betreff + Text, sendet aber NICHT", () =>
+        {
+            var mail = new CapturingMail();
+            var svc = new WeeklyDigestService(new FakeDigestData(Buero, [], retentionDue: 2), mail, new FixedClock(Today), Pol);
+            var result = svc.PreviewAsync().GetAwaiter().GetResult();
+            Assert.False(result.Sent);                       // Vorschau sendet nie
+            Assert.Equal(0, mail.Count);
+            Assert.True(result.SkippedReason is null);       // Empfänger vorhanden ⇒ kein Skip
+            Assert.True(result.Body is not null);
+            Assert.True(result.Body!.Contains("Datenaufbewahrung"));   // Retention-Zeile in der Vorschau
+            Assert.Equal(2, result.Digest.RetentionDue);
+        }),
+
         ("Fällige Datenaufbewahrung ⇒ eigene Zeile im Digest; leerer Task-Digest gilt NICHT als grün (ADR-0041)", () =>
         {
             var mail = new CapturingMail();

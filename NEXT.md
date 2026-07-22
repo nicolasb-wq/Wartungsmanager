@@ -3,6 +3,16 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Wochen-Digest-Vorschau für Admins** (2026-07-22, ADR-0043): `POST
+  /jobs/weekly-digest/preview` (admin, RLS) rendert den internen Montags-Digest der eigenen
+  Org — Kennzahlen (überfällig/fällig/unbestätigt/Retention) + Betreff + Text — OHNE zu
+  senden. `WeeklyDigestService.PreviewAsync` teilt sich `ExecuteAsync(send)` mit `RunAsync`
+  (ein Renderpfad, kann nicht divergieren); `DigestResult` trägt jetzt Subject+Body. In
+  „Einstellungen → Versand" ein Knopf „Wochen-Digest-Vorschau" (zeigt Betreff+Text, „es
+  wird nichts gesendet"). Read-only ⇒ nicht auditiert. **Bewiesen:** Unit (Preview rendert
+  Text inkl. Retention-Zeile, sendet NICHT), 199 Unit; Integration (Admin: Zahlen+Body mit
+  überfälliger Aufgabe + Retention-Kandidat, Techniker 403), 175 Integration; Frontend
+  Mock-Parität + durchstich-Assertion, 139 Vitest, tsc+Build grün, axe-Pass grün.
 - ✅ **DSGVO-Auskunft (Art. 15) auch als PDF** (2026-07-22, ADR-0042, ergänzt ADR-0029):
   `GET /customers/{id}/export.pdf` (admin, auditiert) liefert denselben personenbezogenen
   Datenbestand wie der JSON-Export, aber als menschenlesbares, ausdruckbares A4-PDF —

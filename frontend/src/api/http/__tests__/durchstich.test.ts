@@ -324,6 +324,17 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
     expect(log.items.some((e) => e.action === 'reminders.run_manually')).toBe(true)
   })
 
+  it('ADR-0043 Digest-Vorschau: Admin bekommt Kennzahlen + Text, ohne Versand', async () => {
+    const p = await jobs.previewDigest()
+    expect(p).toMatchObject({
+      overdue: expect.any(Number), dueThisMonth: expect.any(Number),
+      unconfirmedNext7Days: expect.any(Number), retentionDue: expect.any(Number),
+    })
+    // Empfänger = Org-Adresse (bei Registrierung gesetzt) ⇒ kein Skip, Text vorhanden.
+    expect(p.skippedReason).toBeNull()
+    expect(typeof p.body).toBe('string')
+  })
+
   it('C4 CSV: Import zählt korrekt, Export enthält BOM und die importierte Zeile', async () => {
     const marker = `CSV-Import ${Date.now()}`
     // Eine valide Zeile, eine namenlose (Fehler ⇒ skipped).

@@ -7,6 +7,12 @@ namespace Wm.Api.Jobs;
 /// <summary>{geplant, gesendet, umgeleitet, blockiert} eines Erinnerungslaufs.</summary>
 public sealed record ReminderRunDto(int Planned, int Sent, int Redirected, int Blocked);
 
+/// <summary>Vorschau des Wochen-Digests (ADR-0043): Kennzahlen + Betreff + Text, NICHTS
+/// gesendet. skippedReason gesetzt, wenn keine Digest-Adresse hinterlegt ist.</summary>
+public sealed record DigestPreviewDto(
+    int Overdue, int DueThisMonth, int UnconfirmedNext7Days, int RetentionDue,
+    string? Subject, string? Body, string? SkippedReason);
+
 /// <summary>
 /// Block-3 — Erinnerungen auf Knopfdruck (admin-only). Der nächtliche Hangfire-Job
 /// (send-reminders, 03:00) läuft org-übergreifend; dieser Endpunkt fährt Plan→Send
@@ -35,6 +41,18 @@ public static class JobEndpoints
 
             return Results.Ok(new ReminderRunDto(
                 planned, report.Sent, report.Redirected, report.Blocked));
+        });
+
+        // Wochen-Digest-Vorschau (ADR-0043): rendert den Digest DIESER Org, ohne zu
+        // senden — der Betrieb prüft Inhalt (inkl. Retention-Zeile) auf Knopfdruck statt
+        // erst montags. Read-only, org-gebunden (RLS); daher nicht auditiert.
+        api.MapPost("/weekly-digest/preview", async (
+            WeeklyDigestService digest, CancellationToken ct) =>
+        {
+            var r = await digest.PreviewAsync(ct);
+            return Results.Ok(new DigestPreviewDto(
+                r.Digest.Overdue, r.Digest.DueThisMonth, r.Digest.UnconfirmedNext7Days,
+                r.Digest.RetentionDue, r.Subject, r.Body, r.SkippedReason));
         });
     }
 }

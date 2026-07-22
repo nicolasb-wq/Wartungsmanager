@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import { auditApi, customersApi, feedApi, jobsApi, orgSettingsApi, usersApi } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
-import type { OrgSettings, ReminderRun, UserRole } from '../api/types'
+import type { DigestPreview, OrgSettings, ReminderRun, UserRole } from '../api/types'
 
 const PROTOKOLL_SEITE = 20
 
@@ -157,6 +157,11 @@ function VersandEinstellungen() {
     mutationFn: () => jobsApi.runReminders(),
     onSuccess: (r) => setLauf(r),
   })
+  const [vorschau, setVorschau] = useState<DigestPreview | null>(null)
+  const digest = useMutation({
+    mutationFn: () => jobsApi.previewDigest(),
+    onSuccess: (r) => setVorschau(r),
+  })
 
   if (isPending || !form) {
     return (
@@ -253,6 +258,35 @@ function VersandEinstellungen() {
           <p className="mt-1 text-xs text-(--color-ink-muted)">
             Externe Erinnerungen sind deaktiviert — zum Senden oben aktivieren und speichern.
           </p>
+        )}
+      </div>
+
+      {/* Wochen-Digest-Vorschau (ADR-0043): zeigt den internen Montags-Überblick der
+          eigenen Org auf Knopfdruck — OHNE zu senden. */}
+      <div className="mt-5 border-t border-(--color-line) pt-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            disabled={digest.isPending}
+            onClick={() => { setVorschau(null); digest.mutate() }}
+            className="rounded border border-(--color-line) px-3 py-2 text-sm font-medium disabled:opacity-40">
+            {digest.isPending ? 'Erstelle Vorschau …' : 'Wochen-Digest-Vorschau'}
+          </button>
+          <span className="text-xs text-(--color-ink-muted)">Nur Vorschau — es wird nichts gesendet.</span>
+          {digest.isError && (
+            <span role="alert" className="text-sm text-(--color-overdue)">
+              {digest.error instanceof ApiError ? digest.error.message : 'Vorschau fehlgeschlagen.'}
+            </span>
+          )}
+        </div>
+        {vorschau && (
+          vorschau.skippedReason
+            ? <p role="status" className="mt-2 text-sm text-(--color-ink-muted)">{vorschau.skippedReason}</p>
+            : (
+              <div role="status" className="mt-2 rounded-lg border border-(--color-line) bg-(--color-surface) p-3 text-sm">
+                <p className="font-medium">{vorschau.subject}</p>
+                <pre className="mt-1 whitespace-pre-wrap font-sans text-(--color-ink-muted)">{vorschau.body}</pre>
+              </div>
+            )
         )}
       </div>
     </div>

@@ -9,7 +9,7 @@ import type {
   BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, Customer, CustomerInput, CustomersApi,
   DefectRow, DefectStatus, FeedApi, ImportResult, MaintenancePlan, MaintenancePlanInput,
   JobsApi, MaintenanceTask, Me, MeApi, OrgSettings, OrgSettingsApi, Paged, Property, PropertyInput,
-  Protocol, ProtocolItem, ProtocolsApi, ReminderRun, RetentionInfo, Room, TasksApi, Technician,
+  DigestPreview, Protocol, ProtocolItem, ProtocolsApi, ReminderRun, RetentionInfo, Room, TasksApi, Technician,
   UserInput, UserRole, UsersApi, UserRow,
 } from '../types'
 
@@ -25,6 +25,7 @@ export function createHttpOrgSettings(): OrgSettingsApi {
 export function createHttpJobs(): JobsApi {
   return {
     runReminders: () => apiFetch<ReminderRun>('/jobs/run-reminders', { method: 'POST' }),
+    previewDigest: () => apiFetch<DigestPreview>('/jobs/weekly-digest/preview', { method: 'POST' }),
   }
 }
 

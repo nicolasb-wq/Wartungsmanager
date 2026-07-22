@@ -102,14 +102,25 @@ public sealed class WeeklyDigestService(
 {
     public const string SubjectPrefix = "Ihr Wartungs-Wochenüberblick";
 
-    public sealed record DigestResult(bool Sent, WeeklyDigest.Digest Digest, string? SkippedReason)
+    public sealed record DigestResult(
+        bool Sent, WeeklyDigest.Digest Digest, string? SkippedReason,
+        string? Subject = null, string? Body = null)
     {
         public static DigestResult Skipped(string reason)
             => new(false, new WeeklyDigest.Digest(0, 0, 0), reason);
     }
 
-    /// <summary>Erstellt und versendet den Wochen-Digest der aktuellen Org.</summary>
-    public async Task<DigestResult> RunAsync(CancellationToken ct = default)
+    /// <summary>Erstellt und VERSENDET den Wochen-Digest der aktuellen Org.</summary>
+    public Task<DigestResult> RunAsync(CancellationToken ct = default)
+        => ExecuteAsync(send: true, ct);
+
+    /// <summary>Erstellt den Wochen-Digest, VERSENDET aber NICHT — für die Admin-Vorschau
+    /// (ADR-0043): der Betrieb sieht Betreff + Text (inkl. Retention-Zeile), ohne dass
+    /// eine Mail rausgeht. Read-only, keine Nebenwirkung.</summary>
+    public Task<DigestResult> PreviewAsync(CancellationToken ct = default)
+        => ExecuteAsync(send: false, ct);
+
+    private async Task<DigestResult> ExecuteAsync(bool send, CancellationToken ct)
     {
         var recipient = await data.GetRecipientAsync(ct);
         if (recipient is null)
@@ -127,7 +138,7 @@ public sealed class WeeklyDigestService(
             ? $"{SubjectPrefix}: {digest.Overdue} überfällig, {digest.DueThisMonth} fällig"
             : $"{SubjectPrefix}: alles im grünen Bereich";
 
-        await mail.SendAsync(recipient.Email, subject, body, ct);
-        return new DigestResult(true, digest, null);
+        if (send) await mail.SendAsync(recipient.Email, subject, body, ct);
+        return new DigestResult(send, digest, null, subject, body);
     }
 }

@@ -145,8 +145,21 @@ export interface ReminderRun {
   blocked: number       // vom SendGate blockiert (Consent/Limit/Kill-Switch)
 }
 
+/** Vorschau des Wochen-Digests (ADR-0043): Kennzahlen + Betreff + Text, nichts gesendet. */
+export interface DigestPreview {
+  overdue: number
+  dueThisMonth: number
+  unconfirmedNext7Days: number
+  retentionDue: number
+  subject: string | null
+  body: string | null
+  skippedReason: string | null
+}
+
 export interface JobsApi {
   runReminders(): Promise<ReminderRun>
+  /** Wochen-Digest der eigenen Org rendern OHNE zu senden (Admin-Vorschau, ADR-0043). */
+  previewDigest(): Promise<DigestPreview>
 }
 
 // ---- Aktivitätsprotokoll (append-only, admin-only) ----
