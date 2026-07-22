@@ -10,6 +10,7 @@ import { offlineProtocols, useProtocolSync } from '../api/offline'
 import type { SyncStatus } from '../lib/offlineProtocol'
 import type { DefectDraft, DefectSeverity, ItemResult, Protocol, ProtocolItem } from '../api/types'
 import { compressPhoto, computeProgress, parseMeasurementInput } from '../lib/protokoll'
+import { useModalA11y } from '../lib/useModalA11y'
 import UnterschriftCanvas from '../components/UnterschriftCanvas'
 
 export default function Protokoll() {
@@ -265,6 +266,7 @@ function MangelDialog(props: {
     return () => { cancelled = true; urlsRef.current.forEach((p) => URL.revokeObjectURL(p.url)) }
   }, [props.protocolId, props.item.id])
 
+  const dialogRef = useModalA11y<HTMLDivElement>(props.onClose)
   const invalidate = () => qc.invalidateQueries({ queryKey: ['protocol', props.protocolId] })
 
   const addPhoto = async (file: File) => {
@@ -289,9 +291,10 @@ function MangelDialog(props: {
   return (
     <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/40 sm:items-center"
       onClick={props.onClose}>
-      <div className="w-full max-w-md rounded-t-lg bg-(--color-surface-raised) p-4 sm:rounded-lg"
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="mangel-dialog-title"
+        className="w-full max-w-md rounded-t-lg bg-(--color-surface-raised) p-4 sm:rounded-lg"
         onClick={(e) => e.stopPropagation()}>
-        <h2 className="font-semibold">Mangel: {props.item.label}</h2>
+        <h2 id="mangel-dialog-title" className="font-semibold">Mangel: {props.item.label}</h2>
         <textarea autoFocus value={description} onChange={(e) => setDescription(e.target.value)}
           placeholder="Was wurde festgestellt? *" rows={3}
           className="mt-2 w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm" />
@@ -372,13 +375,15 @@ function AbschlussDialog(props: { protokoll: Protocol; onClose: () => void }) {
     networkMode: 'always',   // offline: Abschluss wandert in die Outbox, kein Pausieren
   })
   const bereit = absent || (signature !== null && signerName.trim() !== '')
+  const dialogRef = useModalA11y<HTMLDivElement>(props.onClose)
 
   return (
     <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/40 sm:items-center"
       onClick={props.onClose}>
-      <div className="w-full max-w-md rounded-t-lg bg-(--color-surface-raised) p-4 sm:rounded-lg"
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="abschluss-dialog-title"
+        className="w-full max-w-md rounded-t-lg bg-(--color-surface-raised) p-4 sm:rounded-lg"
         onClick={(e) => e.stopPropagation()}>
-        <h2 className="font-semibold">Wartung abschließen</h2>
+        <h2 id="abschluss-dialog-title" className="font-semibold">Wartung abschließen</h2>
         {maengel.length > 0 ? (
           <div className="mt-2 rounded border border-(--color-overdue) bg-(--color-surface) p-2 text-sm">
             <p className="font-medium text-(--color-overdue)">{maengel.length} Mangel/Mängel:</p>

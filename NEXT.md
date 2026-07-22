@@ -3,6 +3,14 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Accessibility vertieft** (2026-07-22, ADR-0027 Nachtrag): die offenen a11y-
+  Punkte geschlossen. Protokoll-Seite jetzt im axe-Scan (Mock-Build startet über
+  „Aufgaben → Wartung starten" ein Protokoll). Modale Dialoge (`MangelDialog`,
+  `AbschlussDialog`) bekommen echte Semantik über einen wiederverwendbaren Hook
+  `useModalA11y`: `role=dialog` + `aria-modal` + `aria-labelledby`, **Fokus-Falle**,
+  **Escape** schließt, **Fokus-Rückgabe** an den Auslöser. **Bewiesen:** a11y-e2e
+  jetzt **11 Ansichten × hell + dunkel** (inkl. Protokoll + Mangel-Dialog) = 0
+  serious/critical; 119 Vitest, tsc + Build grün.
 - ✅ **Audit-PII-Restrisiko geschlossen** (2026-07-22, ADR-0030, Migration 027 —
   schließt den offenen Punkt aus ADR-0025). Zweigleisig:
   - **Präventiv:** keine PII mehr in neue Audit-Summaries — `protocol.completed`

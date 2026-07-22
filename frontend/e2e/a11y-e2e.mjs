@@ -77,6 +77,21 @@ async function scanScheme(browser, colorScheme) {
   await page.getByRole('heading', { level: 1 }).waitFor()
   blocking += await scan(page, 'Kundenakte')
 
+  // Protokoll-Seite (Checkliste) — über „Aufgaben → Wartung starten".
+  step('Scanne Protokoll (Checkliste)')
+  await page.goto(BASE + '/aufgaben')
+  await page.locator('#hauptinhalt').waitFor()
+  await page.getByRole('button', { name: 'Wartung starten' }).first().click()
+  await page.getByRole('heading', { name: 'Wartungsprotokoll' }).waitFor()
+  await page.waitForLoadState('networkidle')
+  blocking += await scan(page, 'Protokoll')
+
+  // Mangel-Dialog (modaler Fokus-Dialog) — „! Mangel" am ersten Prüfpunkt öffnet ihn.
+  step('Scanne Mangel-Dialog (Modal)')
+  await page.getByRole('button', { name: '! Mangel' }).first().click()
+  await page.getByRole('dialog').waitFor()
+  blocking += await scan(page, 'Mangel-Dialog')
+
   // Anmeldeseite — nach Abmelden.
   step('Scanne Anmeldeseite')
   await page.goto(BASE + '/einstellungen')

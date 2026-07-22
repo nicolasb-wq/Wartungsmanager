@@ -60,3 +60,15 @@ und das Ergebnis gegen einen objektiven Maßstab absichern statt „sieht gut au
 - `axe-core` ist als devDependency deklariert; der Scan läuft über den Mock-Build
   (`e2e/a11y-e2e.mjs`), nicht im CI-Pflichtpfad — die Einbindung in die gesammelte
   Regressions-Suite erfolgt in Seq-8.
+
+## Nachtrag (Seq-11): Protokoll-Seite + modale Dialoge
+Die in den Grenzen genannten offenen Punkte sind jetzt geschlossen:
+- **Protokoll-Seite im Scan:** `e2e/a11y-e2e.mjs` startet im Mock-Build über
+  „Aufgaben → Wartung starten" ein Protokoll und scannt die Checkliste — 0
+  serious/critical (hell + dunkel).
+- **Modale Dialoge zugänglich:** ein wiederverwendbarer Hook `useModalA11y`
+  (`src/lib/useModalA11y.ts`) gibt `MangelDialog` und `AbschlussDialog` eine echte
+  Dialog-Semantik: `role="dialog"` + `aria-modal` + `aria-labelledby`, eine
+  **Fokus-Falle** (Tab bleibt im Dialog), **Escape** schließt, und der Fokus **kehrt
+  beim Schließen zum auslösenden Element zurück**. Der Mangel-Dialog wird im
+  Scan mitgeprüft (über „! Mangel") — 0 serious/critical.
