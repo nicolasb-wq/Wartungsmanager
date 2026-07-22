@@ -85,6 +85,71 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
             (await client.GetAsync($"/api/tasks/{Guid.NewGuid()}/checklist")).StatusCode);
     }
 
+    private static MultipartFormDataContent PhotoForm(byte[] bytes, string mime = "image/jpeg")
+    {
+        var form = new MultipartFormDataContent();
+        var fc = new ByteArrayContent(bytes);
+        fc.Headers.ContentType = new(mime);
+        form.Add(fc, "file", "mangel.jpg");
+        return form;
+    }
+
+    [Fact]
+    public async Task Foto_binaer_hochladen_ausliefern_und_am_Mangel_anzeigen()
+    {
+        var (client, taskId) = await SeedGasthermeTask();
+        var pid = Guid.NewGuid();
+        var start = await (await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol",
+            new { clientProtocolId = pid })).Content.ReadFromJsonAsync<JsonElement>();
+        var itemId = start.GetProperty("items")[0].GetProperty("id").GetGuid();
+
+        // Mangel setzen (sonst kein DefectDto ⇒ hasPhoto nicht sichtbar).
+        await client.PatchAsync($"/api/protocols/{pid}/items/{itemId}", JsonContent.Create(new
+        {
+            result = "defect",
+            defect = new { description = "Riss", severity = "high", repairRecommended = true },
+        }));
+
+        // BINÄR hochladen (multipart).
+        var bytes = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+        using var up = await client.PostAsync($"/api/protocols/{pid}/items/{itemId}/photo", PhotoForm(bytes));
+        Assert.Equal(HttpStatusCode.OK, up.StatusCode);
+        Assert.True((await up.Content.ReadFromJsonAsync<JsonElement>()).TryGetProperty("photoId", out _));
+
+        // Ausliefern: exakt die Bytes zurück.
+        var img = await client.GetAsync($"/api/protocols/{pid}/items/{itemId}/photo");
+        Assert.Equal(HttpStatusCode.OK, img.StatusCode);
+        Assert.Equal("image/jpeg", img.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(bytes, await img.Content.ReadAsByteArrayAsync());
+
+        // DTO: hasPhoto == true am Mangel.
+        var proto = await client.GetFromJsonAsync<JsonElement>($"/api/protocols/{pid}");
+        Assert.True(proto.GetProperty("items")[0].GetProperty("defect").GetProperty("hasPhoto").GetBoolean());
+
+        // Mangel entfernen ⇒ Foto-Ref weg ⇒ 404.
+        await client.PatchAsync($"/api/protocols/{pid}/items/{itemId}",
+            JsonContent.Create(new { result = "ok", defect = (object?)null }));
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/protocols/{pid}/items/{itemId}/photo")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Foto_nach_Abschluss_ist_409_eingefroren()
+    {
+        var (client, taskId) = await SeedGasthermeTask();
+        var pid = Guid.NewGuid();
+        var start = await (await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol",
+            new { clientProtocolId = pid })).Content.ReadFromJsonAsync<JsonElement>();
+        var itemId = start.GetProperty("items")[0].GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/protocols/{pid}/complete",
+            new { signerName = "K", customerAbsent = false, completedOn = Today })).StatusCode);
+
+        // Nach dem Freeze blockt der Trigger das protocol_item-UPDATE ⇒ 409.
+        using var resp = await client.PostAsync($"/api/protocols/{pid}/items/{itemId}/photo",
+            PhotoForm(new byte[] { 1, 2, 3 }));
+        Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
+    }
+
     [Fact]
     public async Task Start_instanziiert_Template_und_ist_idempotent()
     {

@@ -48,7 +48,8 @@ public class ProtocolItem : ITenantEntity
     public string? DefectDescription { get; set; }
     public DefectSeverity? DefectSeverity { get; set; }
     public bool DefectRepairRecommended { get; set; }
-    public string? DefectPhotoDataUrl { get; set; }   // Foto-Data-URL (021), Entwurf
+    public string? DefectPhotoDataUrl { get; set; }   // Foto-Data-URL (021, Alt-Weg), Entwurf
+    public Guid? DefectPhotoId { get; set; }           // Foto BINÄR (022, ADR-0022), Entwurf
 
     /// <summary>Brücke zur Hash-Kanonisierung (AP 7.3) — eine Wahrheit, kein Mapping-Drift.</summary>
     public ProtocolHash.ProtocolItemContent ToContent() => new(
@@ -72,6 +73,17 @@ public class ProtocolPdf : ITenantEntity
     public DateTimeOffset CreatedAt { get; set; }
 }
 
+/// <summary>ADR-0022: binär abgelegtes Mangelfoto (eigene Tabelle wie ProtocolPdf).
+/// Vom Prüfpunkt (Entwurf) bzw. Defect (materialisiert) per FK referenziert.</summary>
+public class ProtocolPhoto : ITenantEntity
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public required byte[] Bytes { get; set; }
+    public string ContentType { get; set; } = "image/jpeg";
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
 public class Defect : ITenantEntity
 {
     public Guid Id { get; set; }
@@ -81,7 +93,8 @@ public class Defect : ITenantEntity
     public required string Description { get; set; }
     public DefectSeverity Severity { get; set; } = DefectSeverity.Medium;
     public bool RepairRecommended { get; set; }
-    public string? PhotoDataUrl { get; set; }   // aus dem Entwurf materialisiert (021)
+    public string? PhotoDataUrl { get; set; }   // aus dem Entwurf materialisiert (021, Alt-Weg)
+    public Guid? PhotoId { get; set; }           // Foto BINÄR, materialisiert (022, ADR-0022)
     public DefectStatus Status { get; set; } = DefectStatus.Open;
     public DateTimeOffset CreatedAt { get; set; }
 }

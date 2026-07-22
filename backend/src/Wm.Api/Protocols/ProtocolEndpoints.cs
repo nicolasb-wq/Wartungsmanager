@@ -65,6 +65,36 @@ public static class ProtocolEndpoints
             return item is null ? NotFound("Prüfpunkt nicht gefunden.") : Results.Ok(ProtocolItemDto.From(item));
         });
 
+        // POST /protocols/{id}/items/{itemId}/photo (multipart) → {photoId} (ADR-0022).
+        // Mangelfoto BINÄR. Feldarbeit (kein Büro-Gate). Draft-only: nach Abschluss
+        // wirft der Freeze-Trigger ⇒ 409 (wie beim Patch). Größendeckel statt Riesenblob.
+        api.MapPost("/protocols/{id:guid}/items/{itemId:guid}/photo", async (
+            Guid id, Guid itemId, IFormFile file, ProtocolRepository repo, CancellationToken ct) =>
+        {
+            if (file.Length == 0)
+                return Validator.Single("file", "Es wurde keine Bilddatei übertragen.");
+            if (file.Length > 5_000_000)
+                return Results.Problem(detail: "Das Foto ist zu groß (max. 5 MB).",
+                    statusCode: StatusCodes.Status413PayloadTooLarge, title: "Foto zu groß");
+            var ctype = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
+            if (!ctype.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                return Validator.Single("file", "Nur Bilddateien sind erlaubt.");
+            using var ms = new MemoryStream();
+            await file.CopyToAsync(ms, ct);
+            var photoId = await repo.SavePhotoAsync(id, itemId, ms.ToArray(), ctype, ct);
+            return photoId is { } pid
+                ? Results.Ok(new { photoId = pid })
+                : NotFound("Prüfpunkt nicht gefunden.");
+        }).DisableAntiforgery();
+
+        // GET /protocols/{id}/items/{itemId}/photo → Bild (bytes) / 404.
+        api.MapGet("/protocols/{id:guid}/items/{itemId:guid}/photo", async (
+            Guid id, Guid itemId, ProtocolRepository repo, CancellationToken ct) =>
+        {
+            var photo = await repo.GetPhotoAsync(id, itemId, ct);
+            return photo is null ? NotFound("Kein Foto vorhanden.") : Results.File(photo.Bytes, photo.ContentType);
+        });
+
         // POST /protocols/{id}/complete → 200 (Protokoll); NotFound/Incomplete via Handler
         api.MapPost("/protocols/{id:guid}/complete", async (
             Guid id, CompleteRequest req, ProtocolCompletionService service,

@@ -54,6 +54,7 @@ internal static class WmModelConfig
         [typeof(Protocol)] = "protocol",
         [typeof(ProtocolItem)] = "protocol_item",
         [typeof(ProtocolPdf)] = "protocol_pdf",
+        [typeof(ProtocolPhoto)] = "protocol_photo",
         [typeof(Defect)] = "defect",
     };
 
@@ -122,7 +123,8 @@ internal static class WmModelConfig
         // nullable Org für System-Katalog/-Vorlagen.)
         Org<AppUser>(b); Org<RefreshToken>(b); Org<Customer>(b); Org<Property>(b); Org<Room>(b);
         Org<Asset>(b); Org<MaintenancePlan>(b); Org<MaintenanceTask>(b);
-        Org<Notification>(b); Org<Protocol>(b); Org<ProtocolItem>(b); Org<ProtocolPdf>(b); Org<Defect>(b);
+        Org<Notification>(b); Org<Protocol>(b); Org<ProtocolItem>(b); Org<ProtocolPdf>(b);
+        Org<ProtocolPhoto>(b); Org<Defect>(b);
         Org<AssetCategory>(b); Org<ChecklistTemplate>(b); Org<ChecklistItemTemplate>(b);
 
         b.Entity<RefreshToken>().HasOne<AppUser>().WithMany()

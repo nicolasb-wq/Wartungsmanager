@@ -58,6 +58,13 @@ public sealed class ProtocolPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
                 .Where(i => i.ProtocolId == protocolId).OrderBy(i => i.Position).ToListAsync(ct);
             var defects = await ctx.Defects.AsNoTracking()
                 .Where(d => d.ProtocolId == protocolId).ToListAsync(ct);
+            // ADR-0022: Binärfotos der Mängel laden (photo_id → bytes). Bevorzugt vor
+            // dem Alt-Weg (PhotoDataUrl); ein Defect hat höchstens eines von beiden.
+            var photoIds = defects.Where(d => d.PhotoId is not null).Select(d => d.PhotoId!.Value).ToList();
+            var photos = photoIds.Count == 0
+                ? new Dictionary<Guid, ProtocolPhoto>()
+                : await ctx.ProtocolPhotos.AsNoTracking().Where(p => photoIds.Contains(p.Id))
+                    .ToDictionaryAsync(p => p.Id, ct);
 
             var model = new ProtocolHtmlDocument.Model(
                 OrgName: head.OrgName,
@@ -71,7 +78,7 @@ public sealed class ProtocolPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
                 Items: items.Select(i => i.ToContent()).ToList(),
                 Defects: defects.Select(d => new ProtocolHtmlDocument.DefectView(
                     d.Description, d.Severity, d.RepairRecommended,
-                    ParseDataUri(d.PhotoDataUrl) is { } img ? [img] : [])).ToList(),
+                    PhotoOf(d, photos) is { } img ? [img] : [])).ToList(),
                 Signature: head.CustomerAbsent ? null : ParseDataUri(head.SignatureDataUrl),
                 SignerName: head.SignerName,
                 CustomerAbsent: head.CustomerAbsent,
@@ -94,6 +101,15 @@ public sealed class ProtocolPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
         var cityLine = string.Join(" ", new[] { plz, city }.Where(s => !string.IsNullOrWhiteSpace(s)));
         var parts = new[] { street, cityLine }.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
         return parts.Length == 0 ? null : string.Join(", ", parts);
+    }
+
+    /// <summary>ADR-0022: Bild eines Mangels für den Renderer — BINÄR bevorzugt
+    /// (photo_id → bytes), sonst der Alt-Weg (Data-URL). Kein Bild ⇒ null.</summary>
+    private static ProtocolHtmlDocument.ImageRef? PhotoOf(Defect d, IReadOnlyDictionary<Guid, ProtocolPhoto> photos)
+    {
+        if (d.PhotoId is { } pid && photos.TryGetValue(pid, out var p))
+            return new ProtocolHtmlDocument.ImageRef(p.ContentType, p.Bytes);
+        return ParseDataUri(d.PhotoDataUrl);
     }
 
     /// <summary>Zerlegt eine Data-URL („data:image/png;base64,…") in den ImageRef,

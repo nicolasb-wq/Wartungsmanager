@@ -148,12 +148,52 @@ public sealed class ProtocolRepository(WmDbContext ctx)
                 item.DefectDescription = patch.Defect?.Description;
                 item.DefectSeverity = patch.Defect?.Severity;
                 item.DefectRepairRecommended = patch.Defect?.RepairRecommended ?? false;
-                item.DefectPhotoDataUrl = patch.Defect?.PhotoDataUrl;   // Foto mit-patchen/löschen
+                item.DefectPhotoDataUrl = patch.Defect?.PhotoDataUrl;   // Alt-Weg: Foto mit-patchen/löschen
+                if (patch.Defect is null) item.DefectPhotoId = null;    // Mangel entfernt ⇒ Binär-Foto-Ref weg
             }
             // Freeze-Trigger (008/009) wirft bei abgeschlossenem Protokoll P0001
             // ⇒ DbUpdateException ⇒ Handler ⇒ 409 (Parität zum Mock „eingefroren").
             await ctx.SaveChangesAsync(ct);
             return item;
+        }, ct);
+
+    public sealed record PhotoData(byte[] Bytes, string ContentType);
+
+    /// <summary>ADR-0022: Mangelfoto BINÄR am Prüfpunkt ablegen (eigene Zeile) und die
+    /// Ref am protocol_item setzen — beides in EINER Transaktion (frozen ⇒ der Trigger
+    /// wirft P0001 ⇒ 409, das Foto wird dann nicht verwaist). Aufgabe/Item unbekannt
+    /// ⇒ null (404). Gibt die neue Foto-Id zurück.</summary>
+    public Task<Guid?> SavePhotoAsync(
+        Guid protocolId, Guid itemId, byte[] bytes, string contentType, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var item = await ctx.ProtocolItems
+                .SingleOrDefaultAsync(i => i.Id == itemId && i.ProtocolId == protocolId, ct);
+            if (item is null)
+                return (Guid?)null;
+
+            var photo = new ProtocolPhoto { Id = Guid.NewGuid(), Bytes = bytes, ContentType = contentType };
+            ctx.ProtocolPhotos.Add(photo);
+            await ctx.SaveChangesAsync(ct);   // ZUERST das Foto (FK-Ziel) — die Relation
+                                              // ist in EF nicht modelliert, sonst würde die
+                                              // Item-UPDATE vor dem Foto-INSERT laufen (FK-Fehler).
+            item.DefectPhotoId = photo.Id;
+            await ctx.SaveChangesAsync(ct);   // dann die Ref; frozen ⇒ Trigger ⇒ 409 (rollt beides zurück)
+            return photo.Id;
+        }, ct);
+
+    /// <summary>Binärfoto eines Prüfpunkts (Entwurf-Ref am protocol_item). null ⇒ 404.</summary>
+    public Task<PhotoData?> GetPhotoAsync(Guid protocolId, Guid itemId, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var photoId = await ctx.ProtocolItems.AsNoTracking()
+                .Where(i => i.Id == itemId && i.ProtocolId == protocolId)
+                .Select(i => i.DefectPhotoId).SingleOrDefaultAsync(ct);
+            if (photoId is not { } pid)
+                return null;
+            return await ctx.ProtocolPhotos.AsNoTracking()
+                .Where(p => p.Id == pid)
+                .Select(p => new PhotoData(p.Bytes, p.ContentType)).SingleOrDefaultAsync(ct);
         }, ct);
 
     /// <summary>Lädt das Protokoll-Aggregat inkl. Items (nach Position sortiert).</summary>

@@ -38,6 +38,7 @@ public class WmDbContext(DbContextOptions<WmDbContext> options, ITenantContext t
     public DbSet<Protocol> Protocols => Set<Protocol>();
     public DbSet<ProtocolItem> ProtocolItems => Set<ProtocolItem>();
     public DbSet<ProtocolPdf> ProtocolPdfs => Set<ProtocolPdf>();
+    public DbSet<ProtocolPhoto> ProtocolPhotos => Set<ProtocolPhoto>();
     public DbSet<Defect> Defects => Set<Defect>();
     public DbSet<Wm.Domain.Audit.AuditLog> AuditLogs => Set<Wm.Domain.Audit.AuditLog>();
 
