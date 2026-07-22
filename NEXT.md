@@ -3,6 +3,21 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Umterminieren offline-fähig** (2026-07-22, ADR-0033, hebt ADR-0026-Grenze auf):
+  eine terminierte Aufgabe lässt sich im Funkloch umterminieren.
+  - **Aufgaben-Liste offline-lesbar:** jetzt über `cachedTaskList` + `networkMode:
+    'always'` (+ Offline-Hinweis) — war zuvor die einzige offline leere Kernliste.
+  - **Reschedule-Outbox** (`offlineTasks.ts`, idb-Store `taskOutbox`, DB v6): offline
+    queued (LWW je Aufgabe), optimistisches Overlay + „⏳ wird synchronisiert"; App-
+    weiter Auto-Sync (online-Event + 15 s) flusht mit. **Konflikt-Nachlauf:** lehnt
+    der Server beim Sync ab (DB-Netz 017), wird das im Aufgaben-Banner gemeldet
+    (offline gibt es keinen Sofort-Konflikt).
+  - **Grenze:** nur Umterminieren (Erst-Terminieren bleibt online); Konflikt beim Sync
+    = Offline-Umtermin verworfen, Nutzer entscheidet neu.
+  - **Bewiesen:** **124 Vitest** (+5: Overlay/LWW/Sync/Konflikt), Browser-E2E
+    `offline-reschedule-e2e` (offline umterminieren → durabel in `taskOutbox` →
+    Reconnect → Server hat den neuen Slot → Outbox leer), tsc grün. In die gesammelte
+    E2E-Suite aufgenommen.
 - ✅ **Top-Level-Testrunner** (2026-07-22, ADR-0032, `run-all-tests.sh`): EIN Kommando
   fährt ALLE Ebenen seriell (SQL-Suite, .NET-Integration, .NET-Unit, tsc, Vitest,
   gesammelte E2E) und meldet eine Gesamt-Übersicht. Seriell ist erzwungen — SQL-Suite,

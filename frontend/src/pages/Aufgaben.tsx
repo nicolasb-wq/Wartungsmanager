@@ -7,6 +7,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fragment, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { protocolsApi, tasksApi } from '../api'
+import { offlineTasks, useTaskSync } from '../api/offline'
+import { cachedTaskList, useOnline } from '../api/offlineReads'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
 import type {
@@ -26,8 +28,23 @@ export default function Aufgaben() {
   const qc = useQueryClient()
   const { isOffice } = useAuth()   // Zuweisen/Terminieren ist Büro/Dispo (ADR-0014); „Wartung starten" bleibt Feldarbeit
   const navigate = useNavigate()
-  const { data: tasks } = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
-  const { data: techniker } = useQuery({ queryKey: ['technicians'], queryFn: tasksApi.technicians })
+  const online = useOnline()
+  const taskSync = useTaskSync()
+  // Offline-fähig (ADR-0033): Liste aus dem Read-Cache + ausstehende Umterminierungen
+  // als Overlay, damit die Aufgaben im Funkloch sichtbar UND umterminierbar sind.
+  const { data: tasks } = useQuery({
+    queryKey: ['tasks'], networkMode: 'always',
+    queryFn: () => cachedTaskList().then(offlineTasks.overlay),
+  })
+  // Ids mit ausstehender Umterminierung (für die „wird synchronisiert"-Markierung).
+  const { data: pendingIds } = useQuery({
+    queryKey: ['taskPending', taskSync.pending], networkMode: 'always',
+    queryFn: () => offlineTasks.pendingIds(),
+  })
+  const { data: techniker } = useQuery({
+    queryKey: ['technicians'], networkMode: 'always',
+    queryFn: tasksApi.technicians,
+  })
   const [starting, setStarting] = useState<string | null>(null)
 
   // Direktstart (Ein-Personen-Betrieb): Wartung ohne Techniker-Umweg aus der
@@ -131,14 +148,16 @@ export default function Aufgaben() {
   }
 
   const umterminieren = useMutation({
+    networkMode: 'always',   // offline: der Reschedule wandert in die Task-Outbox (ADR-0033)
     mutationFn: async () => {
       const u = umtermin!
       const { start, end } = slotIso(u.datum, u.zeit, 0, u.dauer)
-      return tasksApi.reschedule({ taskId: u.taskId, technicianId: u.technicianId, start, end })
+      return offlineTasks.reschedule({ taskId: u.taskId, technicianId: u.technicianId, start, end })
     },
     onSuccess: (outcome) => {
       if (!outcome.success) {
         // Harter Terminkonflikt (Migration 017): der alte Slot bleibt, Editor offen.
+        // (Offline gibt es diesen Sofort-Konflikt nicht — der Nachlauf kommt beim Sync.)
         const kollision = outcome.conflicts
           .map((c) => (tasks ?? []).find((t) => t.id === c.existingTaskId)?.assetLabel ?? c.existingTaskId)
           .join(', ')
@@ -169,6 +188,22 @@ export default function Aufgaben() {
   return (
     <section>
       <h1 className="text-xl font-semibold">Aufgaben</h1>
+
+      {!online && (
+        <p className="mt-2 rounded-lg border border-(--color-line) bg-(--color-surface-raised) px-3 py-2 text-sm text-(--color-ink-muted)">
+          📴 Offline — zwischengespeicherter Stand. Umterminierungen werden bei Verbindung synchronisiert.
+        </p>
+      )}
+      {taskSync.pending > 0 && (
+        <p role="status" className="mt-2 rounded-lg border border-(--color-accent) bg-(--color-surface-raised) px-3 py-2 text-sm">
+          {taskSync.pending} Umterminierung{taskSync.pending === 1 ? '' : 'en'} warten auf Synchronisierung.
+        </p>
+      )}
+      {taskSync.error && (
+        <p role="alert" className="mt-2 rounded-lg border border-(--color-overdue) bg-(--color-surface-raised) px-3 py-2 text-sm text-(--color-overdue)">
+          {taskSync.error}
+        </p>
+      )}
 
       <div className="mt-4 flex flex-wrap gap-2">
         <select className={sel} value={statusFilter} aria-label="Nach Status filtern"
@@ -336,6 +371,9 @@ export default function Aufgaben() {
                     {techName(t.technicianId)}
                     {t.scheduledStart && (
                       <span className="block text-xs">{fmtSlot(t.scheduledStart)} Uhr</span>
+                    )}
+                    {pendingIds?.has(t.id) && (
+                      <span className="block text-xs text-(--color-accent)">⏳ wird synchronisiert</span>
                     )}
                   </td>
                   <td className="p-3 text-right whitespace-nowrap">

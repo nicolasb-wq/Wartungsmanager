@@ -16,8 +16,9 @@ export interface KvStore {
 }
 
 const DB_NAME = 'wm-offline'
-const DB_VERSION = 5   // v5: 'session' (persistierter Access-Token fürs Web-Offline-Reload, ADR-0024)
-const STORES = ['protocols', 'outbox', 'reads', 'photos', 'assets', 'assetOutbox', 'session'] as const
+const DB_VERSION = 6   // v6: 'taskOutbox' (ausstehende Umterminierungen, ADR-0033)
+const STORES =
+  ['protocols', 'outbox', 'reads', 'photos', 'assets', 'assetOutbox', 'session', 'taskOutbox'] as const
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
