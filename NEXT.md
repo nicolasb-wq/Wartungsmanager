@@ -3,6 +3,16 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Einzel-Terminieren offline** (2026-07-22, ADR-0037, schließt die ADR-0033-Grenze
+  „Erst-Terminieren bleibt online" für den Einzel-Pfad): eine FÄLLIGE Aufgabe lässt
+  sich per Klick terminieren — auch im Funkloch. Per-Zeile-Button jetzt auch für
+  `due`/`postponed` („Terminieren", sonst „Umterminieren"); Techniker-Liste
+  offline-lesbar (`cachedTechnicians`). Reuse: dieselbe `offlineTasks`-Outbox + der
+  Reschedule-Endpoint (der `due → scheduled` schon konnte) — kein neuer Endpoint, keine
+  Migration. **Bewiesen:** Backend via bestehende `TaskRescheduleTests`, 129 Vitest
+  (+1 Mock-Parität), Browser-E2E `offline-schedule-e2e` (fällige Aufgabe offline
+  terminieren → durabel in `taskOutbox` → Reconnect → Server `scheduled`); gesammelte
+  E2E-Suite **12 grün**.
 - ✅ **Globaler ErrorBoundary** (2026-07-22, ADR-0036): kein weißer Bildschirm mehr bei
   unerwartetem Render-Fehler. Klassischer Boundary (getDerivedStateFromError +
   componentDidCatch) umschließt in `main.tsx` den ganzen Baum; zeigt eine bedienbare

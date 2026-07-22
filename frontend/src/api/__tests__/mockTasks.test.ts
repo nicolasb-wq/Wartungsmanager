@@ -102,6 +102,15 @@ describe('Task-Mock: reschedule (Umterminieren per Klick, ADR-0026)', () => {
   const S = '2026-07-20T08:00:00Z', E = '2026-07-20T09:00:00Z'
   const N = '2026-07-20T10:00:00Z', NE = '2026-07-20T11:00:00Z'
 
+  it('terminiert per reschedule auch eine FÄLLIGE Aufgabe (Erst-Terminierung, ADR-0037)', async () => {
+    const t = mk('due')
+    const api = createMockTasks([t])
+    const r = await api.reschedule({ taskId: t.id, technicianId: 't-meyer', start: N, end: NE })
+    expect(r).toMatchObject({ taskId: t.id, success: true, error: null })
+    expect((await api.list())[0]).toMatchObject({
+      status: 'scheduled', technicianId: 't-meyer', scheduledStart: N, scheduledEnd: NE })
+  })
+
   it('verschiebt eine terminierte Aufgabe auf neuen Slot und wechselt den Techniker', async () => {
     const t = mk('scheduled', { tech: 't-meyer', start: S, end: E })
     const api = createMockTasks([t])

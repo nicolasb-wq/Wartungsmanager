@@ -8,7 +8,7 @@ import { Fragment, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { protocolsApi, tasksApi } from '../api'
 import { offlineTasks, useTaskSync } from '../api/offline'
-import { cachedTaskList, useOnline } from '../api/offlineReads'
+import { cachedTaskList, cachedTechnicians, useOnline } from '../api/offlineReads'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
 import type {
@@ -41,9 +41,11 @@ export default function Aufgaben() {
     queryKey: ['taskPending', taskSync.pending], networkMode: 'always',
     queryFn: () => offlineTasks.pendingIds(),
   })
+  // Offline-lesbar (ADR-0037): der Techniker-Auswahl muss auch im Funkloch stehen,
+  // sonst ist die Terminierung dort nicht bedienbar.
   const { data: techniker } = useQuery({
     queryKey: ['technicians'], networkMode: 'always',
-    queryFn: tasksApi.technicians,
+    queryFn: cachedTechnicians,
   })
   const [starting, setStarting] = useState<string | null>(null)
 
@@ -342,7 +344,11 @@ export default function Aufgaben() {
             )}
             {gefiltert.map((t) => {
               const a = ampelFor(t.status, t.dueUntil, t.dueFrom, TODAY)
-              const terminiert = t.scheduledStart != null && t.status !== 'completed' && t.status !== 'cancelled'
+              // Einzel-Terminieren (ADR-0037): terminierbar sind fällige/verschobene
+              // (noch ohne Slot) UND bereits terminierte (Slot ändern) Aufgaben — beides
+              // offline-fähig über dieselbe Task-Outbox.
+              const planbar = t.status !== 'completed' && t.status !== 'cancelled'
+                && (t.scheduledStart != null || t.status === 'due' || t.status === 'postponed')
               return (
                 <Fragment key={t.id}>
                 <tr className="border-b border-(--color-line) last:border-0">
@@ -377,12 +383,12 @@ export default function Aufgaben() {
                     )}
                   </td>
                   <td className="p-3 text-right whitespace-nowrap">
-                    {isOffice && terminiert && (
+                    {isOffice && planbar && (
                       <button
                         onClick={() => umtermin?.taskId === t.id ? setUmtermin(null) : umterminOeffnen(t)}
                         aria-expanded={umtermin?.taskId === t.id}
                         className="mr-2 rounded border border-(--color-line) px-3 py-1.5 text-xs font-medium">
-                        Umterminieren
+                        {t.scheduledStart != null ? 'Umterminieren' : 'Terminieren'}
                       </button>
                     )}
                     {t.status !== 'completed' && (
