@@ -3,6 +3,15 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Globaler ErrorBoundary** (2026-07-22, ADR-0036): kein weißer Bildschirm mehr bei
+  unerwartetem Render-Fehler. Klassischer Boundary (getDerivedStateFromError +
+  componentDidCatch) umschließt in `main.tsx` den ganzen Baum; zeigt eine bedienbare
+  Ausweichansicht (`role="alert"`, „Erneut versuchen"/„Neu laden") + die (durch die
+  Offline-Outboxen gedeckte) Zusicherung, dass unsynchronisierte Daten lokal bleiben.
+  Fängt bewusst nur Render-/Lifecycle-Fehler (Event/async decken die Query-Zustände).
+  **Bewiesen:** 3 Vitest via ECHTEM Client-Render (neue devDependency `jsdom`, weil
+  renderToStaticMarkup Boundaries nicht anwendet) — Render-Throw → Ausweichansicht;
+  128 Vitest gesamt, tsc + Build grün.
 - ✅ **Datenaufbewahrung / Retention** (2026-07-22, ADR-0035, Nutzerwahl „soft-gelöscht
   nach 10 J., Bericht + Admin-Bestätigung"): Art. 5(1)(e) Speicherbegrenzung.
   `GET /customers/retention-candidates` (admin, RLS) listet soft-gelöschte Kunden mit
