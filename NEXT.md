@@ -3,6 +3,17 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Sammel-/Batch-Terminierung offline-fähig** (2026-07-22, ADR-0040, schließt die
+  letzte Online-only-Lücke der Terminierung): mehrere fällige Aufgaben lassen sich im
+  Funkloch in EINEM Rutsch einem Techniker als lückenlose Anschlusstermine zuweisen.
+  `offlineTasks.bulkSchedule` reicht online direkt an den Server durch; offline füllt es
+  die BESTEHENDE Task-Outbox (ADR-0033) mit je einer Position pro Aufgabe, zeigt sie
+  optimistisch als terminiert und spielt sie beim Reconnect einzeln nach — kein neuer
+  Endpoint, keine Migration, keine zweite Outbox. **Bewiesen:** 2 Vitest (offline →
+  Outbox+optimistisch+Reconnect; online → direkt), 138 Vitest gesamt, tsc + Build grün,
+  Browser-E2E `offline-batch-schedule-e2e` (3 fällige Aufgaben offline → „3 terminiert" +
+  3 durable Outbox-Einträge → Reconnect → alle `scheduled` mit Slots 08:00/09:00/10:00 →
+  Outbox leer), in die gesammelte Suite aufgenommen.
 - ✅ **Globaler Offline-/Sync-Indikator im App-Shell** (2026-07-22, ADR-0039): ein
   persistenter `role="status"`-Hinweis ganz oben im `<main>` — also auf JEDER Seite
   hinter Auth — zeigt den app-weiten Zustand statt nur der drei Insel-Banner auf

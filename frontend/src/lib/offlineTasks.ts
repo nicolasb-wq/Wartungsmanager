@@ -51,6 +51,10 @@ export const pendingTaskIds = (entries: TaskRescheduleEntry[]): Set<string> =>
 export interface OfflineTasks {
   /** Online: echter Endpoint (mit Konflikt-Report). Offline: in die Outbox + optimistisch. */
   reschedule(item: BulkScheduleItem): Promise<BulkScheduleOutcome>
+  /** Sammel-Terminierung (ADR-0040). Online: ein bulk-schedule-Aufruf (atomarer Konflikt-
+   *  Report). Offline: jede Position wandert einzeln in DIESELBE Task-Outbox wie das
+   *  Umterminieren; der Sync spielt sie Position für Position nach. */
+  bulkSchedule(items: BulkScheduleItem[]): Promise<BulkScheduleOutcome[]>
   /** Ausstehende Umterminierungen über eine Aufgabenliste legen (optimistische Sicht). */
   overlay(tasks: MaintenanceTask[]): Promise<MaintenanceTask[]>
   /** Ids der Aufgaben mit ausstehender Umterminierung (für die „wird synchronisiert"-Markierung). */
@@ -121,6 +125,25 @@ export function createOfflineTasks(base: TasksApi, store: KvStore = createKvStor
         // Optimistisch: als „erfolgreich" behandeln — der echte Konflikt (falls einer
         // entsteht) kommt beim Sync als Nachlauf. Kein Konflikt-Report offline möglich.
         return { taskId: item.taskId, success: true, error: null, conflicts: [] }
+      }
+    },
+
+    async bulkSchedule(items) {
+      try {
+        const outcomes = await base.bulkSchedule(items)
+        set({ online: true })
+        return outcomes
+      } catch (err) {
+        if (!isNetworkError(err)) throw err
+        set({ online: false })
+        // Jede Position in DIESELBE Outbox wie das Umterminieren (ein Schlüssel je
+        // Aufgabe). Der Sync spielt sie einzeln nach; kollidieren zwei Positionen des
+        // Batches, meldet der Server-Nachlauf den Konflikt (kein Sofort-Report offline).
+        for (const it of items)
+          await store.set(OUTBOX, rescheduleKey(it.taskId), { ...it, ts: Date.now() })
+        await refreshPending()
+        void flush()
+        return items.map((it) => ({ taskId: it.taskId, success: true, error: null, conflicts: [] }))
       }
     },
 

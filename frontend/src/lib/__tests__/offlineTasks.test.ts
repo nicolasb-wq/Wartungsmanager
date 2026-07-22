@@ -18,12 +18,14 @@ const item = (over: Partial<BulkScheduleItem> = {}): BulkScheduleItem => ({
   start: '2026-07-20T08:00:00Z', end: '2026-07-20T09:00:00Z', ...over,
 })
 
-// „Server" = frei steuerbares reschedule + Netz-Schalter (offline ⇒ ApiError(0)).
+// „Server" = frei steuerbares reschedule/bulkSchedule + Netz-Schalter (offline ⇒ ApiError(0)).
 function makeBase(impl: (i: BulkScheduleItem) => Promise<BulkScheduleOutcome>) {
   let offline = false
   const base = {
     reschedule: (i: BulkScheduleItem) =>
       offline ? Promise.reject(new ApiError(0, 'net')) : impl(i),
+    bulkSchedule: (items: BulkScheduleItem[]) =>
+      offline ? Promise.reject(new ApiError(0, 'net')) : Promise.all(items.map(impl)),
   } as unknown as TasksApi
   return { base, setOffline: (v: boolean) => { offline = v } }
 }
@@ -79,6 +81,39 @@ describe('createOfflineTasks (Outbox + Sync, ADR-0033)', () => {
     setOffline(false)
     await off.flush()
     expect(seen).toEqual(['2026-07-20T10:00:00Z'])   // nur der letzte Stand reist
+  })
+
+  it('bulkSchedule offline: alle Positionen in die Outbox + optimistisch, Reconnect spielt jede nach (ADR-0040)', async () => {
+    const seen: string[] = []
+    const { base, setOffline } = makeBase((i) => { seen.push(i.taskId); return ok(i) })
+    const off = createOfflineTasks(base, new MemoryStore())
+
+    setOffline(true)
+    const outcomes = await off.bulkSchedule([
+      item({ taskId: 't1' }), item({ taskId: 't2' }), item({ taskId: 't3' }),
+    ])
+    expect(outcomes.map((o) => o.success)).toEqual([true, true, true])   // optimistisch
+    expect(seen).toEqual([])                                              // nichts am Server
+    expect(off.getStatus().pending).toBe(3)                              // je Aufgabe ein Schlüssel
+    // Overlay zeigt alle drei als terminiert.
+    const overlaid = await off.overlay([task({ id: 't1' }), task({ id: 't2' }), task({ id: 't3' })])
+    expect(overlaid.every((t) => t.status === 'scheduled')).toBe(true)
+
+    setOffline(false)
+    await off.flush()
+    expect(seen.sort()).toEqual(['t1', 't2', 't3'])                       // jede Position nachgespielt
+    expect(off.getStatus().pending).toBe(0)
+    expect(off.getStatus().error).toBeNull()
+  })
+
+  it('bulkSchedule online: reicht direkt an den Server durch (kein Outbox-Umweg)', async () => {
+    const seen: string[] = []
+    const { base } = makeBase((i) => { seen.push(i.taskId); return ok(i) })
+    const off = createOfflineTasks(base, new MemoryStore())
+    const outcomes = await off.bulkSchedule([item({ taskId: 't1' }), item({ taskId: 't2' })])
+    expect(outcomes.map((o) => o.taskId)).toEqual(['t1', 't2'])
+    expect(seen).toEqual(['t1', 't2'])                                    // sofort am Server
+    expect(off.getStatus().pending).toBe(0)                              // nichts in der Outbox
   })
 
   it('Konflikt beim Sync: Outbox geleert + Nachlauf im Status gemeldet', async () => {

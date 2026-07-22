@@ -119,12 +119,13 @@ export default function Aufgaben() {
   })
 
   const terminieren = useMutation({
+    networkMode: 'always',   // offline: die Positionen wandern in die Task-Outbox (ADR-0040)
     mutationFn: () => {
       const items: BulkScheduleItem[] = ausgewaehlt.map((t, i) => {
         const { start, end } = slotIso(datum, startzeit, i * dauer, dauer)
         return { taskId: t.id, technicianId: zielTechniker, start, end }
       })
-      return tasksApi.bulkSchedule(items)
+      return offlineTasks.bulkSchedule(items)
     },
     onSuccess: (r) => {
       setReport(null); setAktionsFehler(null)
