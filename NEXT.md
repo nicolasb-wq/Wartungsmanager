@@ -3,6 +3,18 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Sprache → Text beim Protokollieren (Etappe ⑥, schließt die Vision ①–⑥ ab)**
+   (2026-07-22, ADR-0054): der Techniker spricht die Beschreibung ins Mikrofon (Web Speech
+   API, browser-nativ, kostenlos), der Text landet im Feld. „🎤 Diktieren"-Knopf an der
+   Mangelbeschreibung + der Bemerkung; fehlt die Browser-API, wird der Knopf ausgeblendet
+   (Graceful-Hide, kein Bruch). Dünner testbarer Vertrag `lib/speech.ts`
+   (`createDictation`/`isSpeechSupported`/`appendTranscript`, Factory injizierbar). **Ehrliche
+   Grenze:** Verfügbarkeit browserabhängig (Chrome/Edge/Android-WebView ja, Firefox nein,
+   iOS-Safari eingeschränkt); Chrome schickt die Audiodaten durch einen Google-Dienst
+   (Plattform-Verhalten) — datenschutzrechtlich im Produktivbetrieb prüfen (ich bin kein
+   Anwalt). Kein Server-seitiges STT (bewusst, frei/offline-Wahl). **Bewiesen:** 5 Vitest
+   (`speech.ts` via Fake-Recognizer, ohne echte API) → 169 Vitest; Playwright-Smoke (Knopf
+   sichtbar bei vorhandener API); tsc+Build grün.
 - ✅ **Fotos vor Ort der Wartung/dem Teil zuordnen (Etappe ⑤)** (2026-07-22, ADR-0053):
    Dokumentationsfotos je Wartung, zuordenbar zu einem **Prüfpunkt (Teil aus der Liste) ODER
    einem freien Teil ODER ohne Teil** (Kunde/Wartung ergeben sich aus dem Protokoll).
@@ -41,8 +53,8 @@
    (`TechnicianWorkload`) → 214 Unit; 3 Integration (Aggregation über HTTP, strikt org-scoped,
    401 ohne Auth) → 191 Integration; 1 Vitest (Mock) + Playwright-Smoke der Seite +
    responsive-E2E grün, 161 Vitest, tsc+Build grün.
-   - **Nächste Etappen (offen):** ⑥ Sprache→Text (Web Speech API) — Techniker spricht die
-     Beschreibung ins Mikrofon, sie landet als Text im Feld. (Optional ⑤b: Wartungs-Fotos offline.)
+   - **Große Vision ①–⑥ vollständig umgesetzt.** Optionale Folge-Etappen: ⑤b Wartungs-Fotos
+     offline-fähig; pro-Nutzer-Lesespur für Techniker-Nachrichten; absolute Techniker-Kapazität.
 - ✅ **PLZ-Nähe-Vorschläge beim Verschieben (Etappe ③)** (2026-07-22, ADR-0050): der Kunde
    bekommt im Verschiebe-Portal nur noch Tage vorgeschlagen, an denen ohnehin schon ein
    Techniker in **seiner PLZ-Region** (erste 2 PLZ-Stellen, „Leitregion") einen terminierten

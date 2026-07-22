@@ -13,6 +13,8 @@ import { compressPhoto, computeProgress, parseMeasurementInput } from '../lib/pr
 import { useModalA11y } from '../lib/useModalA11y'
 import UnterschriftCanvas from '../components/UnterschriftCanvas'
 import { WartungsFotos } from '../components/WartungsFotos'
+import { DiktierButton } from '../components/DiktierButton'
+import { appendTranscript } from '../lib/speech'
 
 export default function Protokoll() {
   const { protocolId = '' } = useParams()
@@ -169,6 +171,7 @@ function PruefpunktKarte(props: {
   onNote: (note: string) => void
 }) {
   const { item } = props
+  const noteRef = useRef<HTMLTextAreaElement>(null)   // ⑥: Ziel fürs Diktat der Bemerkung
   const [messEingabe, setMessEingabe] = useState(
     item.measuredValue?.replace('.', ',') ?? '')
   const messUngueltig = messEingabe !== '' && parseMeasurementInput(messEingabe) === null
@@ -191,12 +194,22 @@ function PruefpunktKarte(props: {
       <p className="font-medium">{item.label}</p>
 
       {item.itemType === 'note' ? (
-        <textarea
-          defaultValue={item.note ?? ''}
-          onBlur={(e) => props.onNote(e.target.value)}
-          placeholder="Optionale Bemerkungen …"
-          className="mt-2 w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm"
-          rows={2} />
+        <>
+          <textarea
+            ref={noteRef}
+            defaultValue={item.note ?? ''}
+            onBlur={(e) => props.onNote(e.target.value)}
+            placeholder="Optionale Bemerkungen …"
+            className="mt-2 w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm"
+            rows={2} />
+          {/* ADR-0054 (⑥): Bemerkung diktieren; hängt an und speichert (onNote). */}
+          <DiktierButton onText={(t) => {
+            const el = noteRef.current
+            if (!el) return
+            el.value = appendTranscript(el.value, t)
+            props.onNote(el.value)
+          }} />
+        </>
       ) : (
         <>
           {item.itemType === 'measurement' && (
@@ -308,6 +321,8 @@ function MangelDialog(props: {
           aria-label="Mangelbeschreibung"
           placeholder="Was wurde festgestellt? *" rows={3}
           className="mt-2 w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm" />
+        {/* ADR-0054 (⑥): Beschreibung diktieren statt tippen (Web Speech API). */}
+        <DiktierButton onText={(t) => setDescription((d) => appendTranscript(d, t))} />
         <div className="mt-2 flex gap-2" role="group" aria-label="Schweregrad">
           {(['low', 'medium', 'high'] as const).map((s) => (
             <button key={s} onClick={() => setSeverity(s)} aria-pressed={severity === s}
