@@ -3,6 +3,14 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Disaster-Recovery-Drill** (2026-07-22, `deploy/restore-drill.sh`,
+  `docs/DISASTER-RECOVERY.md`): der volle Round-Trip wurde REAL gegen PostgreSQL 16
+  durchgespielt — migrate → 2 Mandanten seeden → `backup.sh` → **`DROP DATABASE`** →
+  Recovery (leere DB → `migrate.sh` für Rollen/CONNECT → `restore.sh`) → Prüfung.
+  **7/7 Checks grün:** Datenintegrität (Orgs/Kunden zurück) UND — sicherheitskritisch
+  — die **Mandantentrennung (RLS) überlebt** den Restore (wm_app@A sieht nur A,
+  @B nur B). Runbook mit exakter Recovery-Reihenfolge. Offen dokumentiert: kein
+  Point-in-Time/WAL-Archiving (Datenverlustfenster bis ~24 h zum letzten Dump).
 - 🚧 **Multi-Plattform Stufe 2 (Android via Capacitor)** (2026-07-21) — Nutzerwahl „Capacitor 8":
   - **2.1 Capacitor-Fundament (ADR-0017):** Native Android-Hülle um DENSELBEN
     Web-Build (`frontend/capacitor.config.ts`, `webDir:'dist'`, `appId
