@@ -433,6 +433,15 @@ export function diffAssetToMerge(current: Asset, next: AssetInput, editedAt: str
 // ---- Protokolle (AP 7.2/7.3) & Verkaufschancen (AP 7.4) ----
 
 export type ItemResult = 'ok' | 'defect' | 'na'
+/** ADR-0053 (⑤): ein Wartungs-Dokumentationsfoto mit optionaler Teil-Zuordnung. */
+export interface WartungsPhoto {
+  id: string
+  itemId: string | null       // Prüfpunkt (Teil aus der Liste), falls zugeordnet
+  itemLabel: string | null
+  partLabel: string | null    // freies Teil, falls angegeben
+  createdAt: string
+}
+
 export type ChecklistItemType = 'check' | 'measurement' | 'note'
 export type DefectSeverity = 'low' | 'medium' | 'high'
 export type DefectStatus = 'open' | 'quoted' | 'done' | 'dismissed'
@@ -530,6 +539,16 @@ export interface ProtocolsApi {
   getPhoto(protocolId: string, itemId: string, photoId: string): Promise<Blob | null>
   /** EIN Mangelfoto löschen (Entwurf; nach Abschluss 409). */
   deletePhoto(protocolId: string, itemId: string, photoId: string): Promise<void>
+
+  // ---- ADR-0053 (⑤): Wartungs-Dokumentationsfotos, zuordenbar zu einem Teil ----
+  /** Alle Fotos der Wartung (mit Teil-Zuordnung). */
+  listWartungsPhotos(protocolId: string): Promise<WartungsPhoto[]>
+  /** Foto zur Wartung hochladen — optional an einen Prüfpunkt (itemId) ODER ein
+   *  freies Teil (partLabel) ODER ohne Teil. Gibt die Foto-Id zurück. */
+  uploadWartungsPhoto(
+    protocolId: string, photo: Blob, opts?: { itemId?: string; partLabel?: string }): Promise<string>
+  getWartungsPhoto(protocolId: string, photoId: string): Promise<Blob | null>
+  deleteWartungsPhoto(protocolId: string, photoId: string): Promise<void>
   /** LESEND idempotent (Designentscheidung aus NEXT.md): erster Aufruf friert ein
    *  und setzt Hash; jeder weitere liefert unverändert denselben Zustand. */
   complete(protocolId: string, abschluss: {

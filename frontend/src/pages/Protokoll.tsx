@@ -12,6 +12,7 @@ import type { DefectDraft, DefectSeverity, ItemResult, Protocol, ProtocolItem } 
 import { compressPhoto, computeProgress, parseMeasurementInput } from '../lib/protokoll'
 import { useModalA11y } from '../lib/useModalA11y'
 import UnterschriftCanvas from '../components/UnterschriftCanvas'
+import { WartungsFotos } from '../components/WartungsFotos'
 
 export default function Protokoll() {
   const { protocolId = '' } = useParams()
@@ -83,6 +84,9 @@ export default function Protokoll() {
           />
         ))}
       </div>
+
+      {/* ADR-0053 (⑤): Fotos zur Wartung, zuordenbar zu einem Teil. */}
+      <WartungsFotos protocolId={protokoll.id} items={protokoll.items} />
 
       <button
         disabled={done < total}

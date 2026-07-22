@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 using Wm.Api.Common;
 using Wm.Domain.Documents.Application;
 using Wm.Domain.Maintenance;
@@ -105,6 +106,51 @@ public static class ProtocolEndpoints
         api.MapDelete("/protocols/{id:guid}/items/{itemId:guid}/photos/{photoId:guid}", async (
             Guid id, Guid itemId, Guid photoId, ProtocolRepository repo, CancellationToken ct) =>
             await repo.DeletePhotoAsync(id, itemId, photoId, ct)
+                ? Results.NoContent()
+                : NotFound("Kein Foto vorhanden."));
+
+        // ---- ADR-0053 (⑤): Dokumentationsfotos der WARTUNG — optional an einen Prüfpunkt
+        //      (Teil aus der Liste) ODER ein freies Teil (partLabel) ODER ohne Teil. ----
+
+        // POST /protocols/{id}/photos (multipart: file, itemId?, partLabel?) → {photoId}.
+        // Feldarbeit (kein Büro-Gate). Draft-only (frozen ⇒ Foto-Trigger ⇒ 409). 5-MB-Deckel.
+        api.MapPost("/protocols/{id:guid}/photos", async (
+            Guid id, IFormFile file, [FromForm] Guid? itemId, [FromForm] string? partLabel,
+            ProtocolRepository repo, CancellationToken ct) =>
+        {
+            if (file.Length == 0)
+                return Validator.Single("file", "Es wurde keine Bilddatei übertragen.");
+            if (file.Length > 5_000_000)
+                return Results.Problem(detail: "Das Foto ist zu groß (max. 5 MB).",
+                    statusCode: StatusCodes.Status413PayloadTooLarge, title: "Foto zu groß");
+            var ctype = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
+            if (!ctype.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                return Validator.Single("file", "Nur Bilddateien sind erlaubt.");
+            using var ms = new MemoryStream();
+            await file.CopyToAsync(ms, ct);
+            var photoId = await repo.AddProtocolPhotoAsync(id, itemId, partLabel, ms.ToArray(), ctype, ct);
+            return photoId is { } pid
+                ? Results.Ok(new { photoId = pid })
+                : NotFound("Wartung oder Prüfpunkt nicht gefunden.");
+        }).DisableAntiforgery();
+
+        // GET /protocols/{id}/photos → [{ id, itemId, itemLabel, partLabel, createdAt }].
+        api.MapGet("/protocols/{id:guid}/photos", async (
+            Guid id, ProtocolRepository repo, CancellationToken ct) =>
+            Results.Ok(await repo.ListProtocolPhotosAsync(id, ct)));
+
+        // GET /protocols/{id}/photos/{photoId} → Bild (bytes) / 404.
+        api.MapGet("/protocols/{id:guid}/photos/{photoId:guid}", async (
+            Guid id, Guid photoId, ProtocolRepository repo, CancellationToken ct) =>
+        {
+            var photo = await repo.GetProtocolPhotoAsync(id, photoId, ct);
+            return photo is null ? NotFound("Kein Foto vorhanden.") : Results.File(photo.Bytes, photo.ContentType);
+        });
+
+        // DELETE /protocols/{id}/photos/{photoId} → 204 / 404 (frozen ⇒ Trigger ⇒ 409).
+        api.MapDelete("/protocols/{id:guid}/photos/{photoId:guid}", async (
+            Guid id, Guid photoId, ProtocolRepository repo, CancellationToken ct) =>
+            await repo.DeleteProtocolPhotoAsync(id, photoId, ct)
                 ? Results.NoContent()
                 : NotFound("Kein Foto vorhanden."));
 

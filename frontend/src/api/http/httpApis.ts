@@ -11,7 +11,7 @@ import type {
   JobsApi, MaintenanceTask, Me, MeApi, OrgSettings, OrgSettingsApi, Paged, Property, PropertyInput,
   DigestPreview, Protocol, ProtocolItem, ProtocolsApi, ReminderRun, RescheduleApi, RescheduleView,
   RetentionInfo, Room, TasksApi, Technician, TechnicianMessage, TechnicianOverview, TechniciansApi,
-  UserInput, UserRole, UsersApi, UserRow,
+  UserInput, UserRole, UsersApi, UserRow, WartungsPhoto,
 } from '../types'
 
 // ---- D4: Org-Versand-/Testmodus-Einstellungen (admin-only) ----
@@ -296,6 +296,23 @@ export function createHttpProtocols(): ProtocolsApi {
         .catch((e) => { if (e instanceof ApiError && (e.status === 404 || e.status === 0)) return null; throw e }),
     deletePhoto: (protocolId, itemId, photoId) =>
       apiFetch<void>(`/protocols/${protocolId}/items/${itemId}/photos/${photoId}`, { method: 'DELETE' }),
+
+    // ADR-0053 (⑤): Wartungs-Dokumentationsfotos (optionaler Teil-Bezug).
+    listWartungsPhotos: (protocolId) =>
+      apiFetch<WartungsPhoto[]>(`/protocols/${protocolId}/photos`),
+    uploadWartungsPhoto: async (protocolId, photo, opts) => {
+      const form = new FormData()
+      form.append('file', photo, 'foto.jpg')
+      if (opts?.itemId) form.append('itemId', opts.itemId)
+      if (opts?.partLabel) form.append('partLabel', opts.partLabel)
+      const r = await apiPostForm<{ photoId: string }>(`/protocols/${protocolId}/photos`, form)
+      return r.photoId
+    },
+    getWartungsPhoto: (protocolId, photoId) =>
+      apiFetchBlob(`/protocols/${protocolId}/photos/${photoId}`)
+        .catch((e) => { if (e instanceof ApiError && (e.status === 404 || e.status === 0)) return null; throw e }),
+    deleteWartungsPhoto: (protocolId, photoId) =>
+      apiFetch<void>(`/protocols/${protocolId}/photos/${photoId}`, { method: 'DELETE' }),
     complete: (protocolId, abschluss) =>
       // Vertrag §6: Body ist {signerName?, customerAbsent, completedOn}. Das
       // Unterschriftsbild reist separat (Upload), der completedOn-Wert kommt vom

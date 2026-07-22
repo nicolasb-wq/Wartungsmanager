@@ -178,6 +178,13 @@ den Batch NIE ab; Persistenz der Erfolge in EINER Transaktion.
 ---
 
 ## 6. Protokolle — Quelle: `ProtocolCompletionService` + `ProtocolsApi`
+
+**ADR-0053 (⑤) Wartungs-Dokumentationsfotos** (zusätzlich zu den Mangelfotos je Prüfpunkt):
+`POST /protocols/{id}/photos` (multipart: `file`, optional `itemId`, `partLabel`) → `{photoId}`
+(200/404/409-frozen/413/422) · `GET /protocols/{id}/photos` → `[{id,itemId,itemLabel,partLabel,createdAt}]`
+· `GET /protocols/{id}/photos/{photoId}` → Bild · `DELETE …/{photoId}` → 204/404/409. Ein Foto
+kann an einen Prüfpunkt (Teil), ein freies `partLabel` ODER an nichts (nur die Wartung) hängen.
+
 | Methode | Route | Body → Response | Service | Codes |
 |---|---|---|---|---|
 | POST | `/tasks/{taskId}/protocol` | `{clientProtocolId}` → `ProtocolDto` | `start` (idempotent per Client-UUID) | 201/200 |

@@ -221,3 +221,37 @@ describe('Review-Befund: Defect-Übergangsregeln (Parität zur Backend-DefectSta
     expect(back.status).toBe('open')
   })
 })
+
+describe('⑤ Wartungs-Dokumentationsfotos (Mock-Parität)', () => {
+  const blob = () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' })
+
+  it('ordnet Foto keinem/einem Prüfpunkt/freien Teil zu und liefert es aus', async () => {
+    const a = api()
+    const p = await a.start('t', crypto.randomUUID())
+    const item = p.items[0]
+
+    const pOhne = await a.uploadWartungsPhoto(p.id, blob())
+    const pItem = await a.uploadWartungsPhoto(p.id, blob(), { itemId: item.id })
+    const pFrei = await a.uploadWartungsPhoto(p.id, blob(), { partLabel: 'Umwälzpumpe UPS2' })
+
+    const list = await a.listWartungsPhotos(p.id)
+    expect(list.length).toBe(3)
+    const byId = Object.fromEntries(list.map((x) => [x.id, x]))
+    expect(byId[pOhne].itemId).toBeNull()
+    expect(byId[pOhne].partLabel).toBeNull()
+    expect(byId[pItem].itemId).toBe(item.id)
+    expect(byId[pItem].itemLabel).toBe(item.label)
+    expect(byId[pFrei].partLabel).toBe('Umwälzpumpe UPS2')
+
+    expect(await a.getWartungsPhoto(p.id, pOhne)).not.toBeNull()
+    await a.deleteWartungsPhoto(p.id, pItem)
+    expect((await a.listWartungsPhotos(p.id)).length).toBe(2)
+  })
+
+  it('nach Abschluss ist die Wartung eingefroren (Upload wirft)', async () => {
+    const a = api()
+    const p = await a.start('t', crypto.randomUUID())
+    await a.complete(p.id, { signerName: 'M', customerAbsent: false, signatureDataUrl: null })
+    await expect(a.uploadWartungsPhoto(p.id, blob())).rejects.toThrow()
+  })
+})

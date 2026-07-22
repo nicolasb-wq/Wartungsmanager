@@ -175,7 +175,8 @@ public sealed class ProtocolRepository(WmDbContext ctx)
                 return (Guid?)null;
             var photo = new ProtocolPhoto
             {
-                Id = Guid.NewGuid(), ProtocolItemId = itemId, Bytes = bytes, ContentType = contentType,
+                Id = Guid.NewGuid(), ProtocolId = protocolId, ProtocolItemId = itemId,
+                Bytes = bytes, ContentType = contentType,
             };
             ctx.ProtocolPhotos.Add(photo);
             await ctx.SaveChangesAsync(ct);   // frozen ⇒ Trigger ⇒ DbUpdateException ⇒ 409
@@ -215,6 +216,69 @@ public sealed class ProtocolRepository(WmDbContext ctx)
                 return false;
             var photo = await ctx.ProtocolPhotos
                 .SingleOrDefaultAsync(p => p.Id == photoId && p.ProtocolItemId == itemId, ct);
+            if (photo is null) return false;
+            ctx.ProtocolPhotos.Remove(photo);
+            await ctx.SaveChangesAsync(ct);   // frozen ⇒ Trigger ⇒ 409
+            return true;
+        }, ct);
+
+    // ---- ADR-0053 (⑤): Dokumentationsfotos der WARTUNG — optional an einen Prüfpunkt
+    //      (Teil aus der Liste) ODER ein freies Teil (partLabel) ODER ganz ohne Teil. ----
+
+    private Task<bool> ProtocolExistsAsync(Guid protocolId, CancellationToken ct)
+        => ctx.Protocols.AsNoTracking().AnyAsync(p => p.Id == protocolId, ct);
+
+    /// <summary>Legt ein Wartungs-Foto ab. protocolId unbekannt ⇒ null (404); itemId gesetzt,
+    /// aber fremd ⇒ null (422). Frozen ⇒ Trigger ⇒ 409. Gibt die neue Foto-Id zurück.</summary>
+    public Task<Guid?> AddProtocolPhotoAsync(
+        Guid protocolId, Guid? itemId, string? partLabel, byte[] bytes, string contentType,
+        CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            if (!await ProtocolExistsAsync(protocolId, ct)) return (Guid?)null;
+            if (itemId is { } iid && !await ItemBelongsAsync(protocolId, iid, ct)) return (Guid?)null;
+            var photo = new ProtocolPhoto
+            {
+                Id = Guid.NewGuid(), ProtocolId = protocolId, ProtocolItemId = itemId,
+                PartLabel = string.IsNullOrWhiteSpace(partLabel) ? null : partLabel.Trim(),
+                Bytes = bytes, ContentType = contentType,
+            };
+            ctx.ProtocolPhotos.Add(photo);
+            await ctx.SaveChangesAsync(ct);
+            return (Guid?)photo.Id;
+        }, ct);
+
+    public sealed record ProtocolPhotoInfo(
+        Guid Id, Guid? ItemId, string? ItemLabel, string? PartLabel, DateTimeOffset CreatedAt);
+
+    /// <summary>Alle Fotos der Wartung (Aufnahmereihenfolge), mit Prüfpunkt-Label (falls
+    /// zugeordnet) und freiem Teil. Leer, wenn das Protokoll nicht (mehr) sichtbar ist.</summary>
+    public Task<IReadOnlyList<ProtocolPhotoInfo>> ListProtocolPhotosAsync(
+        Guid protocolId, CancellationToken ct = default)
+        => ctx.InTxAsync<IReadOnlyList<ProtocolPhotoInfo>>(async () => await (
+                from ph in ctx.ProtocolPhotos.AsNoTracking()
+                where ph.ProtocolId == protocolId
+                join i in ctx.ProtocolItems.AsNoTracking() on ph.ProtocolItemId equals i.Id into gi
+                from i in gi.DefaultIfEmpty()
+                orderby ph.CreatedAt, ph.Id
+                select new ProtocolPhotoInfo(
+                    ph.Id, ph.ProtocolItemId, i != null ? i.Label : null, ph.PartLabel, ph.CreatedAt))
+            .ToListAsync(ct), ct);
+
+    /// <summary>EIN Wartungs-Foto (bytes) — verifiziert Foto↔Protokoll. null ⇒ 404.</summary>
+    public Task<PhotoData?> GetProtocolPhotoAsync(
+        Guid protocolId, Guid photoId, CancellationToken ct = default)
+        => ctx.InTxAsync(() => ctx.ProtocolPhotos.AsNoTracking()
+            .Where(p => p.Id == photoId && p.ProtocolId == protocolId)
+            .Select(p => new PhotoData(p.Bytes, p.ContentType)).SingleOrDefaultAsync(ct));
+
+    /// <summary>EIN Wartungs-Foto löschen (nur Entwurf; frozen ⇒ Trigger ⇒ 409). true = gelöscht.</summary>
+    public Task<bool> DeleteProtocolPhotoAsync(
+        Guid protocolId, Guid photoId, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var photo = await ctx.ProtocolPhotos
+                .SingleOrDefaultAsync(p => p.Id == photoId && p.ProtocolId == protocolId, ct);
             if (photo is null) return false;
             ctx.ProtocolPhotos.Remove(photo);
             await ctx.SaveChangesAsync(ct);   // frozen ⇒ Trigger ⇒ 409

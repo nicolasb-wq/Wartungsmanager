@@ -3,6 +3,21 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Fotos vor Ort der Wartung/dem Teil zuordnen (Etappe ⑤)** (2026-07-22, ADR-0053):
+   Dokumentationsfotos je Wartung, zuordenbar zu einem **Prüfpunkt (Teil aus der Liste) ODER
+   einem freien Teil ODER ohne Teil** (Kunde/Wartung ergeben sich aus dem Protokoll).
+   Erweitert die Foto-Pipeline (022/025) von „nur Mangelfoto am Prüfpunkt": Migration 031
+   `protocol_photo += protocol_id (NOT NULL, Backfill) + part_label`; Freeze-Trigger auf
+   `protocol_id` umgestellt (deckt jetzt item-lose Fotos ab, DSGVO-Bypass bleibt); die
+   Anonymisierung löscht Fotos jetzt je Wartung (auch ohne Teil — können PII enthalten),
+   Audit-Redaktion (027) unverändert. Neue Endpunkte `POST/GET/GET{id}/DELETE
+   /protocols/{id}/photos` (multipart file + itemId?/partLabel?, 5-MB-Deckel). Frontend:
+   „Fotos zur Wartung"-Sektion im Protokoll (Kamera, Teil-Auswahl/Freitext, Thumbnails).
+   **Ehrliche Grenze:** ONLINE-only in dieser Etappe (die Mangelfotos haben Offline-Outbox;
+   Offline-Sync der Dokumentationsfotos ist ⑤b). **Bewiesen:** +2 Integration (Zuordnung/
+   Auslieferung/Löschen/404, Freeze 409 item-los) + GDPR (Löschung je Wartung + Audit weiter
+   grün) → 198 Integration; 2 Vitest (Mock) → 164 Vitest; Playwright-Smoke der Sektion;
+   214 Unit, tsc+Build grün.
 - ✅ **Büro↔Techniker-Nachrichten (Etappe ④b)** (2026-07-22, ADR-0052, ERSTE neue Tabelle der
    Vision): Verlauf je Techniker, BEIDE Richtungen, optionaler Termin-Bezug. Migration 030
    `technician_message` (RLS/Tenant, GRANT ohne DELETE). Richtung + Lesestatus abgeleitet
@@ -26,7 +41,8 @@
    (`TechnicianWorkload`) → 214 Unit; 3 Integration (Aggregation über HTTP, strikt org-scoped,
    401 ohne Auth) → 191 Integration; 1 Vitest (Mock) + Playwright-Smoke der Seite +
    responsive-E2E grün, 161 Vitest, tsc+Build grün.
-   - **Nächste Etappen (offen):** ⑤ Foto→Teil/Wartung zuordnen, ⑥ Sprache→Text (Web Speech API).
+   - **Nächste Etappen (offen):** ⑥ Sprache→Text (Web Speech API) — Techniker spricht die
+     Beschreibung ins Mikrofon, sie landet als Text im Feld. (Optional ⑤b: Wartungs-Fotos offline.)
 - ✅ **PLZ-Nähe-Vorschläge beim Verschieben (Etappe ③)** (2026-07-22, ADR-0050): der Kunde
    bekommt im Verschiebe-Portal nur noch Tage vorgeschlagen, an denen ohnehin schon ein
    Techniker in **seiner PLZ-Region** (erste 2 PLZ-Stellen, „Leitregion") einen terminierten

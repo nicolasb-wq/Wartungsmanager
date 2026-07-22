@@ -82,9 +82,13 @@ public class ProtocolPhoto : ITenantEntity
 {
     public Guid Id { get; set; }
     public Guid OrganizationId { get; set; }
-    /// <summary>025 (1→N): der Prüfpunkt, zu dem dieses Foto gehört. Viele Fotos je
-    /// Prüfpunkt; der Defect teilt sich den Prüfpunkt (Defect.ProtocolItemId).</summary>
+    /// <summary>ADR-0053 (⑤): die Wartung, zu der das Foto gehört (auch ohne Prüfpunkt).</summary>
+    public Guid ProtocolId { get; set; }
+    /// <summary>025 (1→N): der Prüfpunkt (Teil aus der Liste), zu dem dieses Foto gehört —
+    /// optional. Viele Fotos je Prüfpunkt; der Defect teilt sich den Prüfpunkt.</summary>
     public Guid? ProtocolItemId { get; set; }
+    /// <summary>ADR-0053 (⑤): freie Teil-Bezeichnung, wenn kein Prüfpunkt passt. Optional.</summary>
+    public string? PartLabel { get; set; }
     public required byte[] Bytes { get; set; }
     public string ContentType { get; set; } = "image/jpeg";
     public DateTimeOffset CreatedAt { get; set; }

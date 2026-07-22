@@ -157,6 +157,76 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
     }
 
+    // ---- ADR-0053 (⑤): Wartungs-Dokumentationsfotos, zuordenbar zu Teil ----
+
+    private static MultipartFormDataContent PhotoForm(byte[] bytes, (string, string)[] fields)
+    {
+        var form = PhotoForm(bytes);
+        foreach (var (k, v) in fields) form.Add(new StringContent(v), k);
+        return form;
+    }
+
+    [Fact]
+    public async Task Wartungsfoto_ohne_Teil_mit_Pruefpunkt_und_mit_freiem_Teil()
+    {
+        var (client, taskId) = await SeedGasthermeTask();
+        var pid = Guid.NewGuid();
+        var start = await (await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol",
+            new { clientProtocolId = pid })).Content.ReadFromJsonAsync<JsonElement>();
+        var itemId = start.GetProperty("items")[0].GetProperty("id").GetGuid();
+        var itemLabel = start.GetProperty("items")[0].GetProperty("label").GetString();
+
+        async Task<Guid> Post(MultipartFormDataContent f) =>
+            (await (await client.PostAsync($"/api/v1/protocols/{pid}/photos", f))
+                .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("photoId").GetGuid();
+
+        var pOhne = await Post(PhotoForm(new byte[] { 1, 2, 3 }));                                   // ohne Teil
+        var pItem = await Post(PhotoForm(new byte[] { 4, 5 }, [("itemId", itemId.ToString())]));      // Prüfpunkt
+        var pFrei = await Post(PhotoForm(new byte[] { 6 }, [("partLabel", "Umwälzpumpe UPS2")]));     // freies Teil
+
+        var list = await client.GetFromJsonAsync<JsonElement>($"/api/v1/protocols/{pid}/photos");
+        Assert.Equal(3, list.GetArrayLength());
+        var byId = list.EnumerateArray().ToDictionary(e => e.GetProperty("id").GetGuid());
+
+        // ohne Teil: itemId + partLabel null.
+        Assert.True(byId[pOhne].GetProperty("itemId").ValueKind == JsonValueKind.Null);
+        Assert.True(byId[pOhne].GetProperty("partLabel").ValueKind == JsonValueKind.Null);
+        // an den Prüfpunkt: itemId + itemLabel gesetzt.
+        Assert.Equal(itemId, byId[pItem].GetProperty("itemId").GetGuid());
+        Assert.Equal(itemLabel, byId[pItem].GetProperty("itemLabel").GetString());
+        // freies Teil.
+        Assert.Equal("Umwälzpumpe UPS2", byId[pFrei].GetProperty("partLabel").GetString());
+
+        // Bytes ausliefern.
+        var img = await client.GetAsync($"/api/v1/protocols/{pid}/photos/{pOhne}");
+        Assert.Equal(new byte[] { 1, 2, 3 }, await img.Content.ReadAsByteArrayAsync());
+
+        // Löschen ⇒ 204, Liste nur noch zwei.
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.DeleteAsync($"/api/v1/protocols/{pid}/photos/{pItem}")).StatusCode);
+        Assert.Equal(2,
+            (await client.GetFromJsonAsync<JsonElement>($"/api/v1/protocols/{pid}/photos")).GetArrayLength());
+
+        // Fremder Prüfpunkt ⇒ 404.
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.PostAsync($"/api/v1/protocols/{pid}/photos",
+                PhotoForm(new byte[] { 7 }, [("itemId", Guid.NewGuid().ToString())]))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Wartungsfoto_nach_Abschluss_ist_409_eingefroren()
+    {
+        var (client, taskId) = await SeedGasthermeTask();
+        var pid = Guid.NewGuid();
+        await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol", new { clientProtocolId = pid });
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/v1/protocols/{pid}/complete",
+            new { signerName = "K", customerAbsent = false, completedOn = Today })).StatusCode);
+
+        // Wartungs-Foto (ohne Prüfpunkt) nach dem Freeze ⇒ Trigger via protocol_id ⇒ 409.
+        using var resp = await client.PostAsync($"/api/v1/protocols/{pid}/photos", PhotoForm(new byte[] { 1 }));
+        Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
+    }
+
     [Fact]
     public async Task Start_instanziiert_Template_und_ist_idempotent()
     {

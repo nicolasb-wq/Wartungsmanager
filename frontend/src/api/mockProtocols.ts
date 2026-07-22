@@ -57,6 +57,10 @@ export function createMockProtocols(
   const photoKey = (protocolId: string, itemId: string) => `${protocolId}:${itemId}`
   const photoIdsOf = (protocolId: string, itemId: string) =>
     (photos.get(photoKey(protocolId, itemId)) ?? []).map((p) => p.id)
+  // ADR-0053 (⑤): Wartungs-Dokumentationsfotos je Protokoll (optionaler Teil-Bezug).
+  const wphotos = new Map<string, {
+    id: string; blob: Blob; itemId: string | null; partLabel: string | null; createdAt: string
+  }[]>()
 
   const requireDraft = (p: Protocol) => {
     if (p.status === 'completed') throw new Error(FROZEN_ERROR)
@@ -150,6 +154,40 @@ export function createMockProtocols(
       photos.set(photoKey(protocolId, itemId), list)
       const item = p.items.find((i) => i.id === itemId)
       if (item?.defect) item.defect.photoIds = list.map((x) => x.id)
+    },
+
+    // ADR-0053 (⑤): Wartungs-Dokumentationsfotos.
+    async listWartungsPhotos(protocolId) {
+      const p = protocols.get(protocolId)
+      return (wphotos.get(protocolId) ?? []).map((x) => ({
+        id: x.id,
+        itemId: x.itemId,
+        itemLabel: x.itemId ? p?.items.find((i) => i.id === x.itemId)?.label ?? null : null,
+        partLabel: x.partLabel,
+        createdAt: x.createdAt,
+      }))
+    },
+    async uploadWartungsPhoto(protocolId, photo, opts) {
+      const p = protocols.get(protocolId)
+      if (!p) throw new Error('Protokoll nicht gefunden.')
+      requireDraft(p)
+      const id = crypto.randomUUID()
+      const list = wphotos.get(protocolId) ?? []
+      list.push({
+        id, blob: photo, itemId: opts?.itemId ?? null,
+        partLabel: opts?.partLabel?.trim() || null, createdAt: new Date().toISOString(),
+      })
+      wphotos.set(protocolId, list)
+      return id
+    },
+    async getWartungsPhoto(protocolId, photoId) {
+      return (wphotos.get(protocolId) ?? []).find((x) => x.id === photoId)?.blob ?? null
+    },
+    async deleteWartungsPhoto(protocolId, photoId) {
+      const p = protocols.get(protocolId)
+      if (!p) throw new Error('Protokoll nicht gefunden.')
+      requireDraft(p)
+      wphotos.set(protocolId, (wphotos.get(protocolId) ?? []).filter((x) => x.id !== photoId))
     },
 
     async complete(protocolId, abschluss) {
