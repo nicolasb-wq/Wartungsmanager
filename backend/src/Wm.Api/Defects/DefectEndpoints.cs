@@ -53,7 +53,9 @@ public static class DefectEndpoints
                     title: "Nicht gefunden", detail: "Mangel nicht gefunden.");
 
             await audit.AppendAsync(http.ActorUserId(), "defect.status_changed", "defect", id.ToString(),
-                $"Verkaufschance ({row.Description}) auf Status {Common.EnumWire.ToWire(row.Status)} gesetzt.", ct);
+                // Ohne Mangel-Freitext (ADR-0030): die Beschreibung kann PII enthalten
+                // ("… bei Familie X"); das Audit referenziert den Mangel über die entity_id.
+                $"Verkaufschance auf Status {Common.EnumWire.ToWire(row.Status)} gesetzt.", ct);
             return Results.Ok(DefectDto.From(row));
         }).RequireAuthorization("office");   // Verkaufschancen-Triage ist Büro/Dispo (ADR-0014)
     }

@@ -113,4 +113,38 @@ public sealed class GdprAnonymizeTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal(HttpStatusCode.NotFound,
             (await other.PostAsync($"/api/v1/customers/{customerId}/anonymize", null)).StatusCode);
     }
+
+    [Fact]
+    public async Task Anonymize_redigiert_kundenbezogene_Audit_Freitexte_und_bleibt_append_only()
+    {
+        var (client, customerId, taskId) = await Seed();
+        var pid = Guid.NewGuid();
+        await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol", new { clientProtocolId = pid });
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/v1/protocols/{pid}/complete",
+            new { signerName = "Max Mustermann", customerAbsent = false, completedOn = Today, signatureDataUrl = Sig })).StatusCode);
+
+        // Historische Audit-Zeile MIT PII im Freitext simulieren (vor ADR-0030 möglich):
+        // eine für DIESES Protokoll, eine für eine FREMDE Aufgabe (Kontrolle, gleiche Org).
+        var pii = (long)(await Fx.RawScalar(
+            "INSERT INTO audit_log (organization_id, entity, entity_id, action, summary) " +
+            "SELECT organization_id, 'protocol', id::text, 'update', 'unterschrieben von Max Mustermann' " +
+            "FROM protocol WHERE id=@p RETURNING id", ("p", pid)))!;
+        var kontrolle = (long)(await Fx.RawScalar(
+            "INSERT INTO audit_log (organization_id, entity, entity_id, action, summary) " +
+            "SELECT organization_id, 'protocol', @fremd, 'update', 'unbeteiligter Freitext' " +
+            "FROM protocol WHERE id=@p RETURNING id", ("p", pid), ("fremd", Guid.NewGuid().ToString())))!;
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.PostAsync($"/api/v1/customers/{customerId}/anonymize", null)).StatusCode);
+
+        // Kundenbezogene Zeile: Freitext redigiert; Kontrollzeile unangetastet.
+        Assert.Equal("(im Rahmen der DSGVO-Löschung entfernt)",
+            await Fx.RawScalar("SELECT summary FROM audit_log WHERE id=@i", ("i", pii)));
+        Assert.Equal("unbeteiligter Freitext",
+            await Fx.RawScalar("SELECT summary FROM audit_log WHERE id=@i", ("i", kontrolle)));
+        // Struktur der redigierten Zeile bleibt (wer/was/wann) — nur der Freitext ging.
+        Assert.Equal("protocol", await Fx.RawScalar("SELECT entity FROM audit_log WHERE id=@i", ("i", pii)));
+        // (Dass die App-Rolle wm_app das Audit-Log weiterhin NICHT ändern kann, prüft
+        //  der SQL-Test gdpr_anonymize_test.sql G5 direkt als wm_app.)
+    }
 }

@@ -3,6 +3,19 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Audit-PII-Restrisiko geschlossen** (2026-07-22, ADR-0030, Migration 027 —
+  schließt den offenen Punkt aus ADR-0025). Zweigleisig:
+  - **Präventiv:** keine PII mehr in neue Audit-Summaries — `protocol.completed`
+    ohne Unterzeichner-Namen, `defect.status_changed` ohne Mangel-Freitext (beide
+    referenzieren die Entität über die `entity_id`).
+  - **Reaktiv:** `anonymize_customer` redigiert zusätzlich die kundenbezogenen
+    Audit-Zeilen (Kunde/Protokolle/Mängel) — Freitext → Platzhalter — über eine neue
+    UPDATE-Policy, die NUR im Anonymisierungs-Fenster greift (`app.current_org` +
+    `anonymizing_bypass()`). Struktur der Zeile (wer/was/wann) bleibt.
+  - **Integrität gewahrt:** `wm_app` kann das Audit-Log weiterhin NICHT ändern (kein
+    Privileg, Policy trifft nie zu). **Bewiesen:** **162 Integration** (+1: Redaktion
+    kundenbezogener Freitexte, Kontrollzeile unberührt), 197 Unit, SQL-Suite mit neuem
+    G2 (Audit-Redaktion) + G5 (append-only bleibt).
 - ✅ **DSGVO-Auskunft / Datenexport (Art. 15)** (2026-07-22, ADR-0029): read-only
   Gegenstück zur Löschung. `GET /customers/{id}/export` (admin-gated, auditiert)
   liefert den vollständigen PII-Datenbestand als herunterladbares JSON — Stammdaten,

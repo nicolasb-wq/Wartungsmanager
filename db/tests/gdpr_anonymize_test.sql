@@ -67,11 +67,19 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- G2: Aufruf der DEFINER-Funktion in der EIGENEN Org ⇒ true + PII wirklich weg.
+-- G2: Aufruf der DEFINER-Funktion in der EIGENEN Org ⇒ true + PII wirklich weg,
+--     inkl. Redaktion kundenbezogener Audit-Freitexte (027/ADR-0030).
 BEGIN;
 SELECT set_config('app.current_org', '11111111-1111-1111-1111-111111111111', true);
+-- historische Audit-Zeile MIT PII im Freitext (als wm_app einfügbar, audit_insert=true):
+-- eine für DAS Protokoll (muss redigiert werden), eine für eine fremde Entität (Kontrolle).
+INSERT INTO audit_log (organization_id, entity, entity_id, action, summary) VALUES
+ ('11111111-1111-1111-1111-111111111111','protocol','caaaaaaa-0000-0000-0000-0000000000d1',
+  'update','unterschrieben von Erika Mustermann'),
+ ('11111111-1111-1111-1111-111111111111','organization','11111111-1111-1111-1111-111111111111',
+  'update','unbeteiligter Freitext');
 DO $$
-DECLARE ok boolean; sig text; snm text; acc text; mail text;
+DECLARE ok boolean; sig text; snm text; acc text; mail text; red text; ctl text;
 BEGIN
     ok := anonymize_customer('caaaaaaa-0000-0000-0000-000000000001');
     IF NOT ok THEN RAISE EXCEPTION 'FAIL G2: anonymize_customer lieferte false'; END IF;
@@ -88,9 +96,38 @@ BEGIN
     SELECT email INTO mail FROM customer WHERE id='caaaaaaa-0000-0000-0000-000000000001';
     IF mail IS NOT NULL THEN RAISE EXCEPTION 'FAIL G2: Kunden-E-Mail blieb erhalten!'; END IF;
 
-    RAISE NOTICE 'PASS G2: DEFINER-Funktion durchbricht den Freeze und entfernt die PII';
+    -- Audit-Redaktion: kundenbezogene Zeile ist entschärft, Kontrollzeile unangetastet.
+    SELECT summary INTO red FROM audit_log
+      WHERE entity='protocol' AND entity_id='caaaaaaa-0000-0000-0000-0000000000d1';
+    IF red LIKE '%Mustermann%' THEN
+        RAISE EXCEPTION 'FAIL G2: PII-Freitext im Audit-Log blieb erhalten (%)!', red;
+    END IF;
+    SELECT summary INTO ctl FROM audit_log
+      WHERE entity='organization' AND summary='unbeteiligter Freitext';
+    IF ctl IS NULL THEN
+        RAISE EXCEPTION 'FAIL G2: unbeteiligte Audit-Zeile wurde fälschlich verändert!';
+    END IF;
+
+    RAISE NOTICE 'PASS G2: DEFINER-Funktion entfernt die PII (inkl. Audit-Freitext), Kontrolle unberührt';
 END $$;
 COMMIT;
+
+-- G5: Das Audit-Log bleibt für die App-Rolle append-only — die Redaktion konnte NUR
+-- die DEFINER-Funktion, ein normaler wm_app-UPDATE scheitert weiterhin.
+BEGIN;
+SELECT set_config('app.current_org', '11111111-1111-1111-1111-111111111111', true);
+DO $$
+BEGIN
+    BEGIN
+        UPDATE audit_log SET summary='manipuliert'
+         WHERE entity='protocol' AND entity_id='caaaaaaa-0000-0000-0000-0000000000d1';
+        RAISE EXCEPTION 'FAIL G5: wm_app konnte das Audit-Log verändern!';
+    EXCEPTION
+        WHEN insufficient_privilege THEN
+            RAISE NOTICE 'PASS G5: Audit-Log bleibt append-only (kein UPDATE-Privileg für wm_app)';
+    END;
+END $$;
+ROLLBACK;
 
 -- G3: Nach der Anonymisierung ist das Bypass-Fenster zu ⇒ Freeze gilt wieder.
 BEGIN;

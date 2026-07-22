@@ -134,8 +134,11 @@ public static class ProtocolEndpoints
             if (!result.WasAlreadyComplete)
             {
                 var maengel = p.Items.Count(i => i.Result == ProtocolItemResult.Defect);
+                // Bewusst OHNE Unterzeichner-Namen (ADR-0030): der Name ist PII und
+                // steht bereits im Protokoll selbst; das Audit referenziert das Protokoll
+                // über die entity_id — der Freitext bleibt personenbezogen-frei.
                 var summary = "Wartungsprotokoll abgeschlossen — "
-                    + (p.CustomerAbsent ? "Kunde nicht anwesend" : $"unterschrieben von {p.SignerName}")
+                    + (p.CustomerAbsent ? "Kunde nicht anwesend" : "unterschrieben")
                     + (maengel > 0 ? $"; {maengel} Mangel/Mängel dokumentiert" : "") + ".";
                 await audit.AppendAsync(http.ActorUserId(), "protocol.completed", "protocol",
                     id.ToString(), summary, ct);
