@@ -11,7 +11,7 @@
 // Abschluss ein (ADR-0009) und antwortet auf spätere Schreibversuche mit 409 —
 // das ist die Konflikt-Autorität; die Outbox verwirft solche Einträge und meldet.
 import { ApiError } from '../api/http/client'
-import type { Protocol, ProtocolItem, ProtocolsApi } from '../api/types'
+import type { ChecklistItemTemplate, Protocol, ProtocolItem, ProtocolsApi } from '../api/types'
 import { createKvStore, type KvStore } from './idb'
 
 export type ItemPatch = Partial<Pick<ProtocolItem, 'result' | 'measuredValue' | 'note' | 'defect'>>
@@ -20,6 +20,15 @@ export type CompleteInput = { signerName: string | null; customerAbsent: boolean
 export type OutboxEntry =
   | { kind: 'patch'; protocolId: string; itemId: string; patch: ItemPatch; ts: number }
   | { kind: 'complete'; protocolId: string; abschluss: CompleteInput; ts: number }
+  // Offline-Start: ein lokal gemintetes Protokoll (Client-Id), das der Server beim
+  // Sync unter derselben Id adoptiert. Muss VOR den zugehörigen Patches syncen.
+  | { kind: 'start'; protocolId: string; taskId: string; ts: number }
+
+/** Fehlt die Checkliste im Cache (nie online geöffnet), kann offline kein Gerüst
+ *  gebaut werden — der Aufrufer zeigt dann einen klaren Hinweis. */
+export class OfflineChecklistMissingError extends Error {
+  constructor() { super('Checkliste ist offline nicht verfügbar — die Aufgabe einmal online öffnen.') }
+}
 
 export interface SyncStatus {
   online: boolean
@@ -34,7 +43,9 @@ export interface SyncStatus {
 export function outboxKey(e: { kind: string; protocolId: string; itemId?: string }): string {
   // patch je (Protokoll, Punkt): erneutes Bearbeiten VOR dem Sync überschreibt
   // denselben Schlüssel ⇒ nur der letzte Wert reist (lokales Last-Write-Wins).
-  return e.kind === 'patch' ? `patch:${e.protocolId}:${e.itemId}` : `complete:${e.protocolId}`
+  if (e.kind === 'patch') return `patch:${e.protocolId}:${e.itemId}`
+  if (e.kind === 'start') return `start:${e.protocolId}`
+  return `complete:${e.protocolId}`
 }
 
 export function applyPatch(p: Protocol, itemId: string, patch: ItemPatch): Protocol {
@@ -65,6 +76,10 @@ function conflictMessage(err: unknown): string {
 
 export interface OfflineProtocols {
   get(protocolId: string): Promise<Protocol | null>
+  /** Startet (oder setzt fort) das Protokoll einer Aufgabe. Online: echter Server-
+   *  Start/Resume. Offline: baut aus der (gecachten) Vorlage ein lokales Protokoll
+   *  und queued den Start — der Server adoptiert es beim Sync unter derselben Id. */
+  startOrResume(taskId: string, checklist: ChecklistItemTemplate[]): Promise<Protocol>
   patchItem(protocolId: string, itemId: string, patch: ItemPatch): Promise<ProtocolItem>
   complete(protocolId: string, abschluss: CompleteInput): Promise<Protocol>
   downloadPdf(protocolId: string): Promise<Blob>
@@ -87,13 +102,54 @@ export function createOfflineProtocols(base: ProtocolsApi, store: KvStore = crea
   const pendingFor = async (id: string) => (await outboxAll()).filter((e) => e.protocolId === id)
   const refreshPending = async () => set({ pending: (await outboxAll()).length })
 
+  // Beim Start-Sync vergibt der Server EIGENE Item-Ids. Die offline erfassten
+  // Patches tragen aber die LOKALEN Item-Ids ⇒ sie werden hier von der (stabilen)
+  // Position auf die echten Server-Item-Ids umgeschlüsselt, sonst liefen sie ins
+  // 404-Leere. Läuft VOR dem Patch-Pass, damit dieser die neuen Schlüssel sieht.
+  async function remapPatches(protocolId: string, real: Protocol): Promise<void> {
+    const localP = await store.get<Protocol>('protocols', protocolId)
+    if (!localP) return
+    const posByLocalItem = new Map(localP.items.map((it) => [it.id, it.position]))
+    const serverItemByPos = new Map(real.items.map((it) => [it.position, it.id]))
+    const patches = (await outboxAll()).filter(
+      (e): e is Extract<OutboxEntry, { kind: 'patch' }> => e.kind === 'patch' && e.protocolId === protocolId,
+    )
+    for (const e of patches) {
+      const pos = posByLocalItem.get(e.itemId)
+      const serverItemId = pos === undefined ? undefined : serverItemByPos.get(pos)
+      if (!serverItemId || serverItemId === e.itemId) continue
+      await store.delete('outbox', outboxKey(e))
+      const moved: OutboxEntry = { ...e, itemId: serverItemId }
+      await store.set('outbox', outboxKey(moved), moved)
+    }
+  }
+
   async function doFlush(): Promise<void> {
-    const all = (await outboxAll()).sort((a, b) => a.ts - b.ts)
-    for (const e of all) {
+    // Pass 1: STARTS zuerst — Server adoptiert die Client-Id, liefert echte Item-
+    // Ids; danach die Patches darauf umschlüsseln (remapPatches).
+    const starts = (await outboxAll())
+      .filter((e): e is Extract<OutboxEntry, { kind: 'start' }> => e.kind === 'start')
+      .sort((a, b) => a.ts - b.ts)
+    for (const e of starts) {
+      try {
+        const real = await base.start(e.taskId, e.protocolId)   // idempotent (Client-Id = Id)
+        await remapPatches(e.protocolId, real)
+        await store.set('protocols', real.id, real)
+        await store.delete('outbox', outboxKey(e))
+      } catch (err) {
+        if (isNetworkError(err)) { set({ online: false }); await refreshPending(); return }
+        await store.delete('outbox', outboxKey(e))   // z. B. Aufgabe weg: nie erfolgreich
+        set({ error: conflictMessage(err) })
+      }
+    }
+
+    // Pass 2: Patches + Abschlüsse (jetzt auf echte Item-Ids gemappt), ts-geordnet.
+    const rest = (await outboxAll()).filter((e) => e.kind !== 'start').sort((a, b) => a.ts - b.ts)
+    for (const e of rest) {
       try {
         if (e.kind === 'patch') {
           await base.patchItem(e.protocolId, e.itemId, e.patch)
-        } else {
+        } else if (e.kind === 'complete') {
           const done = await base.complete(e.protocolId, e.abschluss)
           await store.set('protocols', done.id, done)   // echten Abschluss (Hash/Freeze) übernehmen
         }
@@ -130,18 +186,53 @@ export function createOfflineProtocols(base: ProtocolsApi, store: KvStore = crea
 
     async get(protocolId) {
       let p: Protocol | null = null
+      let served = false
       try {
         p = await base.get(protocolId)
-        if (p) { await store.set('protocols', p.id, p); set({ online: true }) }
+        if (p) { await store.set('protocols', p.id, p); set({ online: true }); served = true }
       } catch (err) {
         if (!isNetworkError(err)) throw err
         set({ online: false })
-        p = (await store.get<Protocol>('protocols', protocolId)) ?? null
       }
+      // Server hat's (noch) nicht: offline ODER lokal gestartet, dessen Start noch
+      // nicht gesynct ist (base.get liefert dann null) ⇒ lokalen Stand nehmen.
+      if (!served) p = (await store.get<Protocol>('protocols', protocolId)) ?? null
       if (!p) return null
       const merged = mergePending(p, await pendingFor(protocolId))
       await store.set('protocols', merged.id, merged)
       return merged
+    },
+
+    async startOrResume(taskId, checklist) {
+      try {
+        const draft = await base.findDraftByTask(taskId)
+        if (draft) { await store.set('protocols', draft.id, draft); set({ online: true }); return draft }
+        const started = await base.start(taskId, crypto.randomUUID())
+        await store.set('protocols', started.id, started)
+        set({ online: true })
+        return started
+      } catch (err) {
+        if (!isNetworkError(err)) throw err
+        // Offline: aus der gecachten Vorlage ein lokales Protokoll bauen + Start queuen.
+        if (checklist.length === 0) throw new OfflineChecklistMissingError()
+        set({ online: false })
+        const protocolId = crypto.randomUUID()
+        const local: Protocol = {
+          id: protocolId, taskId, status: 'draft',
+          items: checklist.map((c) => ({
+            id: crypto.randomUUID(), position: c.position, label: c.label,
+            itemType: c.itemType, unit: c.unit,
+            result: null, measuredValue: null, note: null, defect: null,
+          })),
+          contentHash: null, signerName: null, customerAbsent: false, signatureDataUrl: null,
+        }
+        await store.set('protocols', protocolId, local)
+        const entry: OutboxEntry = { kind: 'start', protocolId, taskId, ts: Date.now() }
+        await store.set('outbox', outboxKey(entry), entry)
+        await refreshPending()
+        void flush()
+        return local
+      }
     },
 
     async patchItem(protocolId, itemId, patch) {

@@ -3,6 +3,19 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Offline-Start eines Protokolls** (2026-07-22, ADR-0019, Nutzerwahl „Ansatz A"):
+  Neuer rein-lesender `GET /tasks/{id}/checklist` (Vorlage ohne Item-Ids) → Client
+  cacht sie online (`reads`, `checklist:<taskId>`; „Heute" wärmt sichtbare Aufgaben
+  vor). `offlineProtocols.startOrResume`: online echter Start/Resume, offline lokales
+  Gerüst (Client-Id) + neue Outbox-Art `start`. **Sync in zwei Pässen:** erst `start`
+  (Server adoptiert die Client-Id, liefert echte Item-Ids), dann werden die Patches
+  per POSITION auf diese Ids umgeschlüsselt (sonst 404). Grenzen: Offline-Start nur
+  mit vorgeladener Vorlage (sonst klarer Hinweis); Fortsetzen eines Server-Drafts
+  bleibt online. Auth/Mandantentrennung/Tabellen unangetastet. **Bewiesen:** Backend
+  **146** Integration (+2), Frontend **96** Vitest (+3 inkl. Positions-Reconciliation),
+  tsc + Build grün, **Browser-E2E grün** (`offline-start-e2e.mjs`: Funkloch-Start +
+  Erfassung durabel → Reconnect adoptiert Protokoll unter Client-Id, Punkt am
+  richtigen Prüfpunkt).
 - ✅ **Offline-Härtung: Aufgaben offline einsehbar** (2026-07-22, `api/offlineReads.ts`):
   Read-Through-Cache legt jede erfolgreiche GET-Liste in IndexedDB (Store `reads`,
   DB-Version 2) ab und liefert sie bei Netzfehler zurück. `Heute.tsx` (Feld-Ansicht

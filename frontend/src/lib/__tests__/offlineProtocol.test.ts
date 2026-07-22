@@ -4,12 +4,14 @@ import { ApiError } from '../../api/http/client'
 import type { Protocol, ProtocolItem, ProtocolsApi } from '../../api/types'
 import { MemoryStore } from '../idb'
 import {
-  applyPatch, createOfflineProtocols, mergePending, outboxKey, type OutboxEntry,
+  applyPatch, createOfflineProtocols, mergePending, OfflineChecklistMissingError,
+  outboxKey, type OutboxEntry,
 } from '../offlineProtocol'
+import type { ChecklistItemTemplate } from '../../api/types'
 
 function proto(): Protocol {
   const item = (id: string): ProtocolItem => ({
-    id, label: id, itemType: 'boolean', unit: null,
+    id, label: id, itemType: 'check', unit: null,
     result: null, measuredValue: null, note: null, defect: null,
   } as unknown as ProtocolItem)
   return { id: 'p1', status: 'draft', items: [item('a'), item('b')] } as unknown as Protocol
@@ -120,5 +122,91 @@ describe('offlineProtocol — Dekorator', () => {
     await off.flush()
     expect(off.getStatus().pending).toBe(0)                 // Eintrag raus (nie erfolgreich)
     expect(off.getStatus().error).toMatch(/abgeschlossen/i)
+  })
+})
+
+// ---- Offline-Start (Ansatz A): Positions-Reconciliation ----
+// Der Fake-Server vergibt beim Start EIGENE Item-Ids (srv-<position>) — anders als
+// die offline lokal gebauten. Genau das muss die Reconciliation überbrücken.
+class StartServer {
+  offline = false
+  protocols = new Map<string, Protocol>()
+  patchedItemIds: string[] = []
+  startCalls = 0
+  private net<T>(fn: () => T): T { if (this.offline) throw new ApiError(0, 'net'); return fn() }
+  start = async (taskId: string, protocolId: string) => this.net(() => {
+    this.startCalls++
+    let p = this.protocols.get(protocolId)
+    if (!p) {
+      p = {
+        id: protocolId, taskId, status: 'draft',
+        items: [10, 20].map((pos) => ({
+          id: `srv-${pos}`, position: pos, label: `L${pos}`, itemType: 'check', unit: null,
+          result: null, measuredValue: null, note: null, defect: null,
+        })),
+      } as unknown as Protocol
+      this.protocols.set(protocolId, p)
+    }
+    return structuredClone(p)
+  })
+  get = async (id: string) => this.net(() => (this.protocols.has(id) ? structuredClone(this.protocols.get(id)!) : null))
+  patchItem = async (id: string, itemId: string, patch: Record<string, unknown>) => this.net(() => {
+    this.patchedItemIds.push(itemId)
+    const p = this.protocols.get(id)!
+    p.items = p.items.map((it) => (it.id === itemId ? { ...it, ...patch } : it))
+    return p.items.find((i) => i.id === itemId)!
+  })
+  findDraftByTask = async () => this.net(() => null)
+  getChecklist = async () => []
+  complete = async () => { throw new Error('n/a') }
+  listDefects = async () => []
+  setDefectStatus = async () => ({} as never)
+  downloadPdf = async () => new Blob()
+}
+
+const CHECKLIST: ChecklistItemTemplate[] = [
+  { position: 10, label: 'L10', itemType: 'check', unit: null },
+  { position: 20, label: 'L20', itemType: 'check', unit: null },
+]
+
+describe('offlineProtocol — Offline-Start + Reconciliation', () => {
+  it('online: startOrResume geht direkt an den Server, ohne Outbox', async () => {
+    const base = new StartServer(); const store = new MemoryStore()
+    const off = createOfflineProtocols(base as unknown as ProtocolsApi, store)
+    const p = await off.startOrResume('task1', CHECKLIST)
+    expect(base.startCalls).toBe(1)
+    expect(p.items).toHaveLength(2)
+    expect((await store.all('outbox'))).toHaveLength(0)   // nichts gequeued
+  })
+
+  it('offline: baut lokales Gerüst, Reconnect adoptiert es UND schlüsselt Patches auf echte Item-Ids um', async () => {
+    const base = new StartServer(); const store = new MemoryStore()
+    const off = createOfflineProtocols(base as unknown as ProtocolsApi, store)
+
+    base.offline = true
+    const local = await off.startOrResume('task1', CHECKLIST)   // im Funkloch starten
+    expect(local.items).toHaveLength(2)
+    const localItem20 = local.items.find((i) => i.position === 20)!
+    expect(localItem20.id).not.toMatch(/^srv-/)                 // lokale (Client-)Id
+    await off.patchItem(local.id, localItem20.id, { result: 'ok' })   // offline erfassen
+    expect(await off.get(local.id).then((p) => p!.items.find((i) => i.position === 20)!.result)).toBe('ok')
+
+    base.offline = false
+    await off.flush()
+
+    expect(base.startCalls).toBe(1)                            // Start beim Sync adoptiert
+    expect(base.patchedItemIds).toContain('srv-20')           // Patch auf ECHTE Server-Id gemappt
+    expect(base.patchedItemIds).not.toContain(localItem20.id) // NICHT auf die lokale Id
+    expect(await store.all('outbox')).toHaveLength(0)          // Outbox geleert
+    expect(off.getStatus().pending).toBe(0)
+    const synced = await off.get(local.id)                     // liefert jetzt den Serverstand
+    expect(synced!.items.find((i) => i.position === 20)!.result).toBe('ok')
+  })
+
+  it('offline OHNE gecachte Checkliste: klarer Fehler statt leerem Protokoll', async () => {
+    const base = new StartServer(); const store = new MemoryStore()
+    const off = createOfflineProtocols(base as unknown as ProtocolsApi, store)
+    base.offline = true
+    await expect(off.startOrResume('task1', [])).rejects.toBeInstanceOf(OfflineChecklistMissingError)
   })
 })

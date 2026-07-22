@@ -5,6 +5,7 @@ import { ApiError, apiFetch, apiFetchBlob, apiFetchOrNull, apiPostForm, setAuthT
 import { memoryRefreshTokenStore, type RefreshTokenStore } from '../refreshStore'
 import type {
   Asset, AssetCategory, AssetInput, AssetsApi, AuditApi, AuditEntry, AuthApi, AuthSession,
+  ChecklistItemTemplate,
   BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, Customer, CustomerInput, CustomersApi,
   DefectRow, DefectStatus, FeedApi, ImportResult, MaintenancePlan, MaintenancePlanInput,
   JobsApi, MaintenanceTask, Me, MeApi, OrgSettings, OrgSettingsApi, Paged, Property, PropertyInput,
@@ -229,6 +230,8 @@ export function createHttpProtocols(): ProtocolsApi {
     start: (taskId, clientProtocolId) =>
       apiFetch<Protocol>(`/tasks/${taskId}/protocol`,
         { method: 'POST', body: { clientProtocolId }, idempotencyKey: clientProtocolId }),
+    getChecklist: (taskId) =>
+      apiFetch<ChecklistItemTemplate[]>(`/tasks/${taskId}/checklist`),
     get: (protocolId) => apiFetchOrNull<Protocol>(`/protocols/${protocolId}`),
     findDraftByTask: (taskId) =>
       apiFetchOrNull<Protocol>(`/tasks/${taskId}/protocol-draft`),

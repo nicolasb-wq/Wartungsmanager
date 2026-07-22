@@ -4,9 +4,24 @@
 // findDraft bleiben online (Heute/Aufgaben).
 import { useEffect, useState } from 'react'
 import { protocolsApi } from './index'
+import { createCachedRead } from './offlineReads'
 import { createOfflineProtocols, type SyncStatus } from '../lib/offlineProtocol'
+import type { ChecklistItemTemplate } from './types'
 
 export const offlineProtocols = createOfflineProtocols(protocolsApi)
+
+// Offline-Start: die Checklisten-Vorlage je Aufgabe online spiegeln (IndexedDB
+// 'reads'), damit offline ein Protokoll-Gerüst gebaut werden kann. Ein Reader je
+// Aufgabe (memoisiert), gleiche Read-Through-Semantik wie die übrigen Listen.
+const checklistReaders = new Map<string, () => Promise<ChecklistItemTemplate[]>>()
+export function getCachedChecklist(taskId: string): Promise<ChecklistItemTemplate[]> {
+  let read = checklistReaders.get(taskId)
+  if (!read) {
+    read = createCachedRead(`checklist:${taskId}`, () => protocolsApi.getChecklist(taskId))
+    checklistReaders.set(taskId, read)
+  }
+  return read()
+}
 
 let started = false
 /** Bei Reconnect + periodisch ausstehende Änderungen synchronisieren — app-weit,

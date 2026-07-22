@@ -4,11 +4,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { protocolsApi } from '../api'
+import { getCachedChecklist, offlineProtocols } from '../api/offline'
 import { cachedTaskList, cachedTechnicians, useOnline } from '../api/offlineReads'
 import { useAuth } from '../auth/AuthContext'
 import { localDay } from '../lib/plan'
-import type { MaintenanceTask } from '../api/types'
+import { OfflineChecklistMissingError } from '../lib/offlineProtocol'
+import type { ChecklistItemTemplate, MaintenanceTask } from '../api/types'
 
 const AKTIV = ['scheduled', 'confirmed', 'in_progress'] as const
 
@@ -26,6 +27,7 @@ export default function Heute() {
   })
   const [wer, setWer] = useState('')
   const [starting, setStarting] = useState<string | null>(null)
+  const [startFehler, setStartFehler] = useState<string | null>(null)
 
   // Sinnvoller Default statt eines fest verdrahteten Mock-Technikers: der
   // eingeloggte Nutzer, falls er selbst Techniker ist — sonst der erste in der
@@ -48,15 +50,28 @@ export default function Heute() {
           || localDay(new Date(t.scheduledStart)) <= HEUTE))
     .sort((a, b) => (a.scheduledStart ?? '9999').localeCompare(b.scheduledStart ?? '9999'))
 
+  // Vorlagen der sichtbaren Aufgaben online vorwärmen ⇒ Offline-Start möglich,
+  // ohne dass der Techniker die Aufgabe vorher einzeln geöffnet hat.
+  useEffect(() => {
+    if (!online) return
+    for (const t of meine) void getCachedChecklist(t.id).catch(() => {})
+  }, [online, meine])
+
   async function starten(task: MaintenanceTask) {
-    setStarting(task.id)
+    setStarting(task.id); setStartFehler(null)
     try {
-      // Resume-Flow (Review-Befund): erst nach laufendem Entwurf suchen —
-      // die Client-UUID schützt nur Netz-Retries, nicht den Wiedereinstieg.
-      const laufend = await protocolsApi.findDraftByTask(task.id)
-      if (laufend) { navigate(`/protokoll/${laufend.id}`); return }
-      const p = await protocolsApi.start(task.id, crypto.randomUUID())
+      // Vorlage (online frisch, offline aus dem Cache) für den Fall eines
+      // Offline-Starts; scheitert der Abruf offline mangels Cache, bleibt sie leer
+      // und startOrResume meldet das sauber.
+      let checklist: ChecklistItemTemplate[] = []
+      try { checklist = await getCachedChecklist(task.id) } catch { /* offline + kein Cache */ }
+      // startOrResume: online echter Start/Resume, offline lokales Gerüst + Queue.
+      const p = await offlineProtocols.startOrResume(task.id, checklist)
       navigate(`/protokoll/${p.id}`)
+    } catch (e) {
+      setStartFehler(e instanceof OfflineChecklistMissingError
+        ? 'Diese Aufgabe wurde offline noch nie geöffnet — einmal mit Verbindung starten, danach geht es auch im Funkloch.'
+        : 'Start fehlgeschlagen. Bitte erneut versuchen.')
     } finally {
       setStarting(null)
     }
@@ -74,7 +89,13 @@ export default function Heute() {
 
       {!online && (
         <p className="mt-3 rounded-lg border border-(--color-line) bg-(--color-surface-raised) px-3 py-2 text-sm text-(--color-ink-muted)">
-          📴 Offline — zwischengespeicherter Stand. Neue Wartungen starten geht nur mit Verbindung.
+          📴 Offline — zwischengespeicherter Stand. Neue Wartungen mit vorgeladener Checkliste
+          lassen sich starten; laufende fortsetzen geht nur mit Verbindung.
+        </p>
+      )}
+      {startFehler && (
+        <p className="mt-3 rounded-lg border border-(--color-warn) bg-(--color-surface-raised) px-3 py-2 text-sm text-(--color-warn)">
+          {startFehler}
         </p>
       )}
 
@@ -91,12 +112,14 @@ export default function Heute() {
               {t.customerName} · {t.postalCode} {t.city}
             </p>
             <button
-              disabled={starting === t.id || !online}
+              disabled={starting === t.id || (!online && t.status === 'in_progress')}
               onClick={() => starten(t)}
-              title={!online ? 'Für Start/Fortsetzen ist eine Verbindung nötig' : undefined}
+              title={!online && t.status === 'in_progress'
+                ? 'Eine laufende Wartung fortzusetzen braucht eine Verbindung' : undefined}
               className="mt-3 min-h-11 w-full rounded-lg bg-(--color-accent) text-sm font-semibold text-(--color-accent-ink) disabled:opacity-40">
-              {!online ? 'Offline — Einsicht'
-                : t.status === 'in_progress' ? 'Wartung läuft — hier fortsetzen' : 'Wartung starten'}
+              {t.status === 'in_progress'
+                ? (online ? 'Wartung läuft — hier fortsetzen' : 'Offline — fortsetzen braucht Verbindung')
+                : (online ? 'Wartung starten' : 'Offline starten')}
             </button>
           </div>
         ))}

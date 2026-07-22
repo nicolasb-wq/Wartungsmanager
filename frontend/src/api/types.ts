@@ -316,10 +316,21 @@ export interface DefectRow {
   hasPhoto: boolean   // Foto vorhanden (Data-URL steht im Protokoll/PDF, nicht in der Liste)
 }
 
+/** Checklisten-Vorlage einer Aufgabe (Offline-Start): die Prüfpunkte OHNE Item-Ids.
+ *  Der Client cacht sie online, um offline dasselbe Gerüst zu bauen wie der Server. */
+export interface ChecklistItemTemplate {
+  position: number
+  label: string
+  itemType: ChecklistItemType
+  unit: string | null
+}
+
 export interface ProtocolsApi {
   /** Idempotent per client-generierter UUID (AP 7.2 Schritt 2):
    *  Wiederholung mit derselben clientProtocolId liefert DASSELBE Protokoll. */
   start(taskId: string, clientProtocolId: string): Promise<Protocol>
+  /** Offline-Start: Checklisten-Vorlage der Aufgabe (zum Vorab-Cachen). */
+  getChecklist(taskId: string): Promise<ChecklistItemTemplate[]>
   get(protocolId: string): Promise<Protocol | null>
   /** Resume-Flow: laufender Entwurf zur Aufgabe (Review-Befund — Client-UUID
    *  schützt nur Retries, nicht Wiedereinstieg nach Navigation). */

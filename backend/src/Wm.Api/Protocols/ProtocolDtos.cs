@@ -33,6 +33,12 @@ public sealed record ProtocolDto(
         p.ContentHash, p.SignerName, p.CustomerAbsent, p.SignatureDataUrl);
 }
 
+/// <summary>Checklisten-Vorlage einer Aufgabe (Offline-Start, Stufe-2-Härtung):
+/// exakt die Prüfpunkte, die <c>StartAsync</c> anlegen würde — damit der Client
+/// das Protokoll-Gerüst OHNE Netz bauen kann. Rein lesend, keine Item-Ids (die
+/// vergibt der Server erst beim echten Start; Reconciliation läuft über Position).</summary>
+public sealed record ChecklistItemDto(int Position, string Label, ChecklistItemType ItemType, string? Unit);
+
 public sealed record StartProtocolRequest(Guid ClientProtocolId);
 public sealed record CompleteRequest(
     string? SignerName, bool CustomerAbsent, DateOnly CompletedOn, string? SignatureDataUrl);

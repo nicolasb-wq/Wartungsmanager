@@ -35,6 +35,18 @@ public static class ProtocolEndpoints
             return p is null ? NotFound("Protokoll nicht gefunden.") : Results.Ok(ProtocolDto.From(p));
         });
 
+        // GET /tasks/{taskId}/checklist → 200 (Offline-Start: Vorlage zum Vorab-Cachen).
+        // Rein lesend; die Aufgabe muss existieren (404 sonst). Item-Ids bewusst NICHT
+        // enthalten — sie entstehen erst beim echten Start (Reconciliation via Position).
+        api.MapGet("/tasks/{taskId:guid}/checklist", async (
+            Guid taskId, ProtocolRepository repo, CancellationToken ct) =>
+        {
+            var items = await repo.GetChecklistForTaskAsync(taskId, ct);
+            return Results.Ok(items
+                .Select(i => new ChecklistItemDto(i.Position, i.Label, i.ItemType, i.Unit))
+                .ToList());
+        });
+
         // GET /tasks/{taskId}/protocol-draft → 200/404 (Client macht daraus null)
         api.MapGet("/tasks/{taskId:guid}/protocol-draft", async (
             Guid taskId, ProtocolRepository repo, CancellationToken ct) =>

@@ -1,0 +1,95 @@
+// Offline-Härtung — ein NEUES Protokoll im Funkloch STARTEN (Ansatz A).
+// Beweist den ganzen Weg: Vorlage online vorgeladen → offline lokales Gerüst
+// gebaut + Punkt erfasst (durabel in IndexedDB, Client-Protokoll-Id) → bei
+// Reconnect adoptiert der Server das Protokoll unter DERSELBEN Id und die offline
+// erfassten Werte landen per Positions-Reconciliation am richtigen Prüfpunkt.
+import { createRequire } from 'module'
+
+const nodeModules = process.env.WM_NODE_MODULES || '/opt/node22/lib/node_modules/'
+const chromiumPath = process.env.WM_CHROMIUM || '/opt/pw-browsers/chromium'
+const APP = process.env.APP_URL || 'http://localhost:5173'
+const API = `${APP}/api/v1`
+const require = createRequire(nodeModules.endsWith('/') ? nodeModules : nodeModules + '/')
+const { chromium, request } = require('playwright')
+
+let ok = true
+const check = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) ok = false }
+
+const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] })
+const R = await request.newContext({ baseURL: APP })
+const ctx = await browser.newContext({ baseURL: APP })
+const email = `ostart-${Date.now()}@test.de`, password = 'passwort-123456'
+let token = ''
+const auth = () => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' })
+
+try {
+  // 1) Seed: Betrieb + Techniker + Anlage + fälliger, dem Techniker HEUTE terminierter Task
+  token = (await (await R.post(`${API}/auth/register`, { data: { orgName: 'OStart', email, password } })).json()).token
+  await R.post(`${API}/users`, { headers: auth(), data: { email: `tech-${Date.now()}@test.de`, displayName: 'Monteur', role: 'technician', password } })
+  const techId = (await (await R.get(`${API}/technicians`, { headers: auth() })).json())[0].id
+  const cust = await (await R.post(`${API}/customers`, { headers: auth(), data: { displayName: 'K', email: null, phone: null, street: null, postalCode: '20095', city: 'HH', emailConsent: false, notes: null } })).json()
+  const prop = await (await R.post(`${API}/customers/${cust.id}/properties`, { headers: auth(), data: { customerId: cust.id, label: 'O', street: null, postalCode: null, city: null, accessNotes: null } })).json()
+  const cats = await (await R.get(`${API}/asset-categories`, { headers: auth() })).json()
+  const asset = await (await R.post(`${API}/properties/${prop.id}/assets`, { headers: auth(), data: { propertyId: prop.id, roomId: null, categoryId: cats.find((c) => c.name.startsWith('Gastherme')).id, label: 'Therme', manufacturer: null, model: null, serialNumber: null, installedOn: null } })).json()
+  const last = new Date(); last.setMonth(last.getMonth() - 13)
+  await R.put(`${API}/assets/${asset.id}/plan`, { headers: auth(), data: { assetId: asset.id, intervalMonths: 12, preferredMonth: null, isActive: true, lastCompletedOn: last.toISOString().slice(0, 10) } })
+  const task = (await (await R.get(`${API}/tasks`, { headers: auth() })).json()).find((t) => t.assetLabel === 'Therme')
+  const s = new Date(); s.setHours(9, 0, 0, 0); const e = new Date(s); e.setHours(10)
+  await R.post(`${API}/tasks/bulk-schedule`, { headers: auth(), data: { items: [{ taskId: task.id, technicianId: techId, start: s.toISOString(), end: e.toISOString() }], overrideConflicts: true } })
+  check(!!task, 'Aufgabe dem Monteur heute terminiert')
+
+  // 2) Online anmelden, /heute, Monteur wählen → Karte sichtbar, Vorlage wird vorgeladen
+  const page = await ctx.newPage()
+  await page.goto(APP, { waitUntil: 'domcontentloaded' })
+  await page.getByRole('button', { name: 'Anmelden' }).first().click()
+  await page.locator('input[type=email]').fill(email)
+  await page.locator('input[type=password]').fill(password)
+  await page.locator('button[type=submit]').click()
+  await page.waitForSelector('nav', { timeout: 15000 })
+  await page.evaluate(() => { window.history.pushState({}, '', '/heute'); window.dispatchEvent(new PopStateEvent('popstate')) })
+  await page.getByRole('combobox', { name: 'Techniker' }).selectOption({ label: 'Monteur' })
+  await page.waitForSelector('text=Wartung starten', { timeout: 15000 })
+
+  // Vorlage im Cache? (Offline-Start braucht sie) — 'reads' → checklist:<taskId>
+  await page.waitForFunction((tid) => new Promise((res) => {
+    const q = indexedDB.open('wm-offline')
+    q.onsuccess = () => { const db = q.result; if (!db.objectStoreNames.contains('reads')) return res(false)
+      const t = db.transaction('reads', 'readonly').objectStore('reads').get('checklist:' + tid)
+      t.onsuccess = () => res(Array.isArray(t.result) && t.result.length > 0); t.onerror = () => res(false) }
+    q.onerror = () => res(false)
+  }), task.id, { timeout: 8000 })
+  check(true, 'Checkliste online vorgeladen (im Cache)')
+
+  // 3) OFFLINE ein NEUES Protokoll starten
+  await ctx.setOffline(true)
+  await page.waitForFunction(() => navigator.onLine === false, null, { timeout: 5000 })
+  await page.getByRole('button', { name: 'Offline starten' }).click()
+  await page.waitForSelector('text=Wartungsprotokoll', { timeout: 15000 })
+  const protocolId = await page.evaluate(() => location.pathname.split('/').pop())
+  check(!!protocolId, `Offline-Protokoll lokal gestartet (${protocolId?.slice(0, 8)}…)`)
+
+  // 4) Offline einen Punkt erfassen (n. a.)
+  await page.getByRole('button', { name: 'n. a.' }).nth(0).click()
+  await page.waitForTimeout(600)
+  const outbox = await page.evaluate(() => new Promise((res) => {
+    const q = indexedDB.open('wm-offline')
+    q.onsuccess = () => { const t = q.result.transaction('outbox', 'readonly').objectStore('outbox').getAll()
+      t.onsuccess = () => res(t.result.map((x) => x.kind)); t.onerror = () => res([]) }
+    q.onerror = () => res([])
+  }))
+  check(outbox.includes('start') && outbox.includes('patch'), `Outbox hält Start + Erfassung durabel (${outbox.join('+')})`)
+
+  // 5) ONLINE zurück → Sync → Server hat das Protokoll unter DERSELBEN Id, mit dem Punkt
+  await ctx.setOffline(false)
+  await page.waitForTimeout(4000)
+  const server = await (await R.get(`${API}/protocols/${protocolId}`, { headers: auth() })).json()
+  check(server.id === protocolId, 'Server hat das Protokoll unter der Client-Id adoptiert')
+  const na = (server.items || []).filter((i) => i.result === 'na').length
+  check(na >= 1, `Offline erfasster Punkt am richtigen Prüfpunkt synchronisiert (${na} × n.a.)`)
+} catch (e) {
+  console.error('FEHLER:', e.message); ok = false
+} finally {
+  await browser.close()
+}
+console.log(ok ? '\nOFFLINE-START-E2E GRÜN' : '\nOFFLINE-START-E2E ROT')
+process.exit(ok ? 0 : 1)

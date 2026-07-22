@@ -78,6 +78,13 @@ export function createMockProtocols(
       return structuredClone(p)
     },
 
+    async getChecklist() {
+      // Offline-Start: dieselbe Vorlage wie start() — nur ohne Item-Ids.
+      return GASTHERME_TEMPLATE.map(([label, itemType, unit], idx) => ({
+        position: (idx + 1) * 10, label, itemType, unit,
+      }))
+    },
+
     async get(protocolId) {
       const p = protocols.get(protocolId)
       return p ? structuredClone(p) : null

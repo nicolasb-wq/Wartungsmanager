@@ -81,6 +81,44 @@ public sealed class ProtocolRepository(WmDbContext ctx)
             return (protocol, true);
         }, ct);
 
+    /// <summary>
+    /// Offline-Start (Stufe-2-Härtung): liefert die Checklisten-Vorlage einer
+    /// Aufgabe — GENAU die Prüfpunkte, die <see cref="StartAsync"/> anlegen würde
+    /// (Position/Label/Typ/Einheit), damit der Client offline das Gerüst baut. Keine
+    /// Item-Ids: die vergibt der Server erst beim echten Start; die Zuordnung der
+    /// offline erfassten Werte läuft beim Sync über die Position. Aufgabe unbekannt
+    /// ⇒ TaskNotFoundException (404); kein Template ⇒ leere Liste.
+    /// </summary>
+    public Task<IReadOnlyList<ChecklistItemTemplate>> GetChecklistForTaskAsync(
+        Guid taskId, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var info = await (
+                from t in ctx.MaintenanceTasks.AsNoTracking()
+                join p in ctx.MaintenancePlans.AsNoTracking() on t.PlanId equals p.Id
+                join a in ctx.Assets.AsNoTracking() on p.AssetId equals a.Id
+                where t.Id == taskId
+                select new { p.ChecklistTemplateId, a.AssetCategoryId }
+            ).SingleOrDefaultAsync(ct);
+            if (info is null)
+                throw new TaskNotFoundException(taskId);
+
+            var templateId = info.ChecklistTemplateId;
+            if (templateId is null && info.AssetCategoryId is { } catId)
+                templateId = await ctx.AssetCategories.AsNoTracking()
+                    .Where(c => c.Id == catId)
+                    .Select(c => c.DefaultChecklistTemplateId)
+                    .SingleOrDefaultAsync(ct);
+
+            if (templateId is not { } tid)
+                return (IReadOnlyList<ChecklistItemTemplate>)[];
+
+            return await ctx.ChecklistItemTemplates.AsNoTracking()
+                .Where(i => i.TemplateId == tid)
+                .OrderBy(i => i.Position)
+                .ToListAsync(ct);
+        }, ct);
+
     public Task<Protocol?> GetAsync(Guid protocolId, CancellationToken ct = default)
         => ctx.InTxAsync(() => LoadAsync(protocolId, ct), ct);
 

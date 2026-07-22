@@ -50,6 +50,42 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Checklist_liefert_dieselbe_Vorlage_wie_Start_erzeugt()
+    {
+        // Offline-Start: der Client cacht die Vorlage über /checklist und muss damit
+        // GENAU dasselbe Gerüst bauen, das der Server beim echten Start anlegt.
+        var (client, taskId) = await SeedGasthermeTask();
+
+        var checklist = await client.GetFromJsonAsync<JsonElement>($"/api/tasks/{taskId}/checklist");
+        Assert.Equal(12, checklist.GetArrayLength());
+
+        var started = await (await client.PostAsJsonAsync($"/api/tasks/{taskId}/protocol",
+            new { clientProtocolId = Guid.NewGuid() })).Content.ReadFromJsonAsync<JsonElement>();
+        var items = started.GetProperty("items");
+
+        // Position/Label/Typ/Einheit müssen 1:1 übereinstimmen (Reihenfolge = Position).
+        for (var i = 0; i < 12; i++)
+        {
+            Assert.Equal(items[i].GetProperty("position").GetInt32(),
+                checklist[i].GetProperty("position").GetInt32());
+            Assert.Equal(items[i].GetProperty("label").GetString(),
+                checklist[i].GetProperty("label").GetString());
+            Assert.Equal(items[i].GetProperty("itemType").GetString(),
+                checklist[i].GetProperty("itemType").GetString());
+        }
+        // Die Vorlage trägt bewusst KEINE Item-Ids (die entstehen erst beim Start).
+        Assert.False(checklist[0].TryGetProperty("id", out _));
+    }
+
+    [Fact]
+    public async Task Checklist_zu_unbekannter_Aufgabe_ist_404()
+    {
+        var (client, _) = await SeedGasthermeTask();
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/tasks/{Guid.NewGuid()}/checklist")).StatusCode);
+    }
+
+    [Fact]
     public async Task Start_instanziiert_Template_und_ist_idempotent()
     {
         var (client, taskId) = await SeedGasthermeTask();
