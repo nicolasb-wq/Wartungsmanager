@@ -56,6 +56,11 @@ var connectionString = builder.Configuration.GetConnectionString("App")
     ?? throw new InvalidOperationException("ConnectionStrings:App fehlt.");
 builder.Services.AddWmInfrastructure(connectionString);
 
+// Datenaufbewahrungs-Frist (ADR-0035/0041) zentral: Retention-Bericht UND Wochen-Digest
+// teilen sich diese eine Quelle (Default 10 Jahre, konfigurierbar).
+builder.Services.AddSingleton(new Wm.Domain.Crm.RetentionPolicy(
+    builder.Configuration.GetValue<int?>("Retention:CustomerYears") ?? 10));
+
 // --- RFC-7807 Fehlerformat + zentrales Domänen-Exception-Mapping (Vertrag) ---
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();

@@ -97,12 +97,11 @@ public static class CustomerEndpoints
         // der Admin stößt die Anonymisierung je Kandidat über /{id}/anonymize an
         // (Modus „Bericht + Bestätigung" — die Anonymisierung ist unwiderruflich).
         group.MapGet("/retention-candidates", async (
-            CustomerRepository repo, IConfiguration cfg, CancellationToken ct) =>
+            CustomerRepository repo, Wm.Domain.Crm.RetentionPolicy retention, CancellationToken ct) =>
         {
-            var years = cfg.GetValue<int?>("Retention:CustomerYears") ?? 10;
-            var cutoff = DateTimeOffset.UtcNow.AddYears(-years);
+            var cutoff = retention.CutoffFrom(DateTimeOffset.UtcNow);
             var due = await repo.RetentionCandidatesAsync(cutoff, ct);
-            return Results.Ok(new RetentionInfoDto(years, cutoff,
+            return Results.Ok(new RetentionInfoDto(retention.CustomerYears, cutoff,
                 due.Select(c => new RetentionCustomerDto(c.Id, c.DisplayName, c.DeletedAt)).ToList()));
         }).RequireAuthorization("admin");
     }

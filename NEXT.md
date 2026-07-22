@@ -3,6 +3,17 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Wochen-Digest mit Datenaufbewahrungs-Zeile** (2026-07-22, ADR-0041, macht die
+  Retention-Pflicht aus ADR-0035 zum Push): der montägliche interne Digest zeigt jetzt
+  „🗂 N gelöschte Kunden zur Datenaufbewahrung fällig (Anonymisierung ausstehend)", sobald
+  soft-gelöschte Kunden die Frist überschreiten und noch PII tragen. `HasContent`
+  schließt die Zahl ein (Retention-Rückstand ist NICHT „grüner Bereich"). Die Zählung
+  nutzt exakt dieselbe Regel wie der Retention-Bericht; die Frist steht nun zentral im
+  Domänen-Record `RetentionPolicy` (Default 10 J.), den Endpoint UND Digest teilen.
+  **Bewiesen:** Unit (neuer Digest-Fall: 2 fällige ⇒ RetentionDue==2 + Zeile + kein
+  „grüner Bereich"), 198 Unit-Tests grün; Integration (`MessagingAdapterTests`: Adapter
+  zählt 0 → nach „vor 11 J. gelöscht" 1 → bei Frist 20 J. wieder 0), `RetentionTests`
+  (Endpoint auf `RetentionPolicy` umgestellt) grün.
 - ✅ **Sammel-/Batch-Terminierung offline-fähig** (2026-07-22, ADR-0040, schließt die
   letzte Online-only-Lücke der Terminierung): mehrere fällige Aufgaben lassen sich im
   Funkloch in EINEM Rutsch einem Techniker als lückenlose Anschlusstermine zuweisen.

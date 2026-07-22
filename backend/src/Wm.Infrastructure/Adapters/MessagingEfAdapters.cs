@@ -197,4 +197,16 @@ public sealed class WeeklyDigestDataEfAdapter(WmDbContext ctx, ITenantContext te
                 .Select(t => new WeeklyDigest.TaskInfo(
                     t.Id, t.Status, t.DueFrom, t.DueUntil, t.ScheduledStart))
                 .ToListAsync(ct), ct);
+
+    // Retention-Zählung (ADR-0041) — GLEICHE Regel wie der Bericht (CustomerRepository
+    // .RetentionCandidatesAsync): soft-gelöscht, Frist überschritten, noch nicht
+    // anonymisiert (Sentinel display_name ≠ 'Gelöschter Kunde'). Org-gescopet (RLS).
+    public Task<int> GetRetentionDueCountAsync(int retentionYears, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var cutoff = DateTimeOffset.UtcNow.AddYears(-retentionYears);
+            return await ctx.Customers.AsNoTracking()
+                .CountAsync(c => c.DeletedAt != null && c.DeletedAt < cutoff
+                    && c.DisplayName != "Gelöschter Kunde", ct);
+        }, ct);
 }

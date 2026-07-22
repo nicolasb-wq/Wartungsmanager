@@ -213,6 +213,15 @@ public sealed class MessagingAdapterTests(PostgresFixture fx)
         var tasks = await digest.GetTasksAsync();
         Assert.Contains(tasks, t => t.TaskId == open);
         Assert.DoesNotContain(tasks, t => t.TaskId == done);
+
+        // Retention-Zählung (ADR-0041): zunächst niemand fällig; nach „Soft-Löschung vor
+        // 11 Jahren" zählt der noch nicht anonymisierte Kunde (gleiche Regel wie der Bericht).
+        Assert.Equal(0, await digest.GetRetentionDueCountAsync(10));
+        await ExecAsAdmin(fx,
+            $"UPDATE customer SET deleted_at = now() - interval '11 years' WHERE id = '{g.CustomerId}'");
+        Assert.Equal(1, await digest.GetRetentionDueCountAsync(10));
+        // Frist 20 Jahre ⇒ 11 Jahre alte Löschung noch nicht fällig.
+        Assert.Equal(0, await digest.GetRetentionDueCountAsync(20));
     }
 
     // ---- Helfer ----

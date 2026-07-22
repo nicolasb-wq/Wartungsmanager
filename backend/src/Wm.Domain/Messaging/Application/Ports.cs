@@ -73,6 +73,14 @@ public interface IWeeklyDigestDataPort
     /// bewusst zentral im Domänencode, nicht im SQL.
     /// </summary>
     Task<IReadOnlyList<WeeklyDigest.TaskInfo>> GetTasksAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Anzahl soft-gelöschter Kunden der aktuellen Org, deren Löschung länger als die
+    /// Aufbewahrungsfrist zurückliegt und die noch PII tragen (ADR-0035/0041). Der
+    /// Adapter berechnet den Stichtag aus <paramref name="retentionYears"/> — dieselbe
+    /// Regel wie der Retention-Bericht, damit Digest und Bericht nicht divergieren.
+    /// </summary>
+    Task<int> GetRetentionDueCountAsync(int retentionYears, CancellationToken ct = default);
 }
 
 /// <summary>Interner Digest-Empfänger: Org-Name fürs Rendering, Mailadresse fürs Ziel.</summary>

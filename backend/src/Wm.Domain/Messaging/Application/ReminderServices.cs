@@ -1,3 +1,4 @@
+using Wm.Domain.Crm;                        // RetentionPolicy
 using Wm.Domain.Maintenance.Application;   // IClock
 
 namespace Wm.Domain.Messaging.Application;
@@ -96,7 +97,8 @@ public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
 /// Trennung von Senden/Planen wie bei den Reminders ist hier NICHT nötig: der
 /// Digest hat keinen Consent/Kill-Switch, kein Fehlversand-Risiko an Kunden.
 /// </summary>
-public sealed class WeeklyDigestService(IWeeklyDigestDataPort data, IInternalMailSender mail, IClock clock)
+public sealed class WeeklyDigestService(
+    IWeeklyDigestDataPort data, IInternalMailSender mail, IClock clock, RetentionPolicy retention)
 {
     public const string SubjectPrefix = "Ihr Wartungs-Wochenüberblick";
 
@@ -116,7 +118,8 @@ public sealed class WeeklyDigestService(IWeeklyDigestDataPort data, IInternalMai
             return DigestResult.Skipped("Digest-Adresse leer.");
 
         var tasks = await data.GetTasksAsync(ct);
-        var digest = WeeklyDigest.Compute(tasks, clock.Today);
+        var retentionDue = await data.GetRetentionDueCountAsync(retention.CustomerYears, ct);
+        var digest = WeeklyDigest.Compute(tasks, clock.Today, retentionDue);
         var body = WeeklyDigest.RenderText(digest, recipient.OrgName);
 
         // Betreff trägt die Kernzahl, damit der Betrieb ohne Öffnen die Lage sieht.

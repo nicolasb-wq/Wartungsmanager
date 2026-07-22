@@ -1,3 +1,4 @@
+using Wm.Domain.Crm;                        // RetentionPolicy
 using Wm.Domain.Maintenance;
 using Wm.Domain.Maintenance.Application;   // IClock
 using Wm.Tests.Fakes;                      // FixedClock
@@ -9,12 +10,15 @@ namespace Wm.Tests;
 
 file sealed class FakeDigestData(
     DigestRecipient? recipient,
-    IReadOnlyList<WeeklyDigest.TaskInfo> tasks) : IWeeklyDigestDataPort
+    IReadOnlyList<WeeklyDigest.TaskInfo> tasks,
+    int retentionDue = 0) : IWeeklyDigestDataPort
 {
     public Task<DigestRecipient?> GetRecipientAsync(CancellationToken ct = default)
         => Task.FromResult(recipient);
     public Task<IReadOnlyList<WeeklyDigest.TaskInfo>> GetTasksAsync(CancellationToken ct = default)
         => Task.FromResult(tasks);
+    public Task<int> GetRetentionDueCountAsync(int retentionYears, CancellationToken ct = default)
+        => Task.FromResult(retentionDue);
 }
 
 file sealed class CapturingMail : IInternalMailSender
@@ -42,6 +46,7 @@ public static class WeeklyDigestServiceTests
 {
     private static readonly DateOnly Today = new(2026, 7, 6);   // ein Montag
     private static readonly DigestRecipient Buero = new("Heizungsbau Andersen", "buero@andersen.de");
+    private static readonly RetentionPolicy Pol = new(10);
 
     private static WeeklyDigest.TaskInfo Task(TaskStatus s, string from, string until,
         DateTimeOffset? start = null)
@@ -52,7 +57,7 @@ public static class WeeklyDigestServiceTests
         ("Kein Empfänger hinterlegt ⇒ nichts senden, kein Fehler (Skipped)", () =>
         {
             var mail = new CapturingMail();
-            var svc = new WeeklyDigestService(new FakeDigestData(null, []), mail, new FixedClock(Today));
+            var svc = new WeeklyDigestService(new FakeDigestData(null, []), mail, new FixedClock(Today), Pol);
             var result = svc.RunAsync().GetAwaiter().GetResult();
             Assert.False(result.Sent);
             Assert.Equal(0, mail.Count);
@@ -63,7 +68,7 @@ public static class WeeklyDigestServiceTests
         {
             var mail = new CapturingMail();
             var data = new FakeDigestData(new DigestRecipient("Betrieb", "   "), []);
-            var svc = new WeeklyDigestService(data, mail, new FixedClock(Today));
+            var svc = new WeeklyDigestService(data, mail, new FixedClock(Today), Pol);
             var result = svc.RunAsync().GetAwaiter().GetResult();
             Assert.False(result.Sent);
             Assert.Equal(0, mail.Count);
@@ -72,7 +77,7 @@ public static class WeeklyDigestServiceTests
         ("Leerer Digest wird DENNOCH gesendet (beruhigende Montags-Mail)", () =>
         {
             var mail = new CapturingMail();
-            var svc = new WeeklyDigestService(new FakeDigestData(Buero, []), mail, new FixedClock(Today));
+            var svc = new WeeklyDigestService(new FakeDigestData(Buero, []), mail, new FixedClock(Today), Pol);
             var result = svc.RunAsync().GetAwaiter().GetResult();
             Assert.True(result.Sent);
             Assert.Equal(1, mail.Count);
@@ -92,7 +97,7 @@ public static class WeeklyDigestServiceTests
                 Task(TaskStatus.Scheduled, "2026-07-01", "2026-07-31",
                      new DateTimeOffset(2026, 7, 8, 8, 0, 0, TimeSpan.Zero)),              // unbestätigt (in 2 Tagen)
             };
-            var svc = new WeeklyDigestService(new FakeDigestData(Buero, tasks), mail, new FixedClock(Today));
+            var svc = new WeeklyDigestService(new FakeDigestData(Buero, tasks), mail, new FixedClock(Today), Pol);
             var result = svc.RunAsync().GetAwaiter().GetResult();
 
             Assert.True(result.Sent);
@@ -108,9 +113,23 @@ public static class WeeklyDigestServiceTests
         {
             var mail = new CapturingMail();
             var data = new FakeDigestData(new DigestRecipient("Sanitär Berg GmbH", "chef@berg.de"), []);
-            var svc = new WeeklyDigestService(data, mail, new FixedClock(Today));
+            var svc = new WeeklyDigestService(data, mail, new FixedClock(Today), Pol);
             svc.RunAsync().GetAwaiter().GetResult();
             Assert.True(mail.LastBody!.Contains("Sanitär Berg GmbH"), "Org-Name muss im Text stehen");
+        }),
+
+        ("Fällige Datenaufbewahrung ⇒ eigene Zeile im Digest; leerer Task-Digest gilt NICHT als grün (ADR-0041)", () =>
+        {
+            var mail = new CapturingMail();
+            // Keine Aufgaben, aber 2 Kunden zur Anonymisierung fällig ⇒ HasContent, Zeile im Body.
+            var svc = new WeeklyDigestService(new FakeDigestData(Buero, [], retentionDue: 2), mail, new FixedClock(Today), Pol);
+            var result = svc.RunAsync().GetAwaiter().GetResult();
+            Assert.True(result.Sent);
+            Assert.Equal(2, result.Digest.RetentionDue);
+            Assert.True(result.Digest.HasContent, "Retention-Rückstand ist Inhalt, nicht „grüner Bereich\"");
+            Assert.False(mail.LastSubject!.Contains("grünen Bereich"), "Betreff darf keine Entwarnung geben");
+            Assert.True(mail.LastBody!.Contains("Datenaufbewahrung"), "Body trägt die Retention-Zeile");
+            Assert.True(mail.LastBody!.Contains("Kunden"), "Plural bei 2 Kunden");
         }),
     };
 }

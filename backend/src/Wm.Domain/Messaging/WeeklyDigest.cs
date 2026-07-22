@@ -18,12 +18,16 @@ public static class WeeklyDigest
         Guid TaskId, TaskStatus Status, DateOnly DueFrom, DateOnly DueUntil,
         DateTimeOffset? ScheduledStart);
 
-    public sealed record Digest(int Overdue, int DueThisMonth, int UnconfirmedNext7Days)
+    public sealed record Digest(int Overdue, int DueThisMonth, int UnconfirmedNext7Days, int RetentionDue = 0)
     {
-        public bool HasContent => Overdue + DueThisMonth + UnconfirmedNext7Days > 0;
+        public bool HasContent => Overdue + DueThisMonth + UnconfirmedNext7Days + RetentionDue > 0;
     }
 
-    public static Digest Compute(IReadOnlyCollection<TaskInfo> tasks, DateOnly today)
+    /// <param name="retentionDue">Anzahl soft-gelöschter Kunden über der Aufbewahrungs-
+    /// frist, die noch anonymisiert werden müssen (ADR-0035/0041). Kommt NICHT aus den
+    /// Aufgaben, sondern separat (eigene Zählung) — deshalb als Parameter.</param>
+    public static Digest Compute(
+        IReadOnlyCollection<TaskInfo> tasks, DateOnly today, int retentionDue = 0)
     {
         static bool Open(TaskStatus s) => s is not (TaskStatus.Completed
             or TaskStatus.Cancelled or TaskStatus.Failed);
@@ -42,7 +46,7 @@ public static class WeeklyDigest
             && DateOnly.FromDateTime(start.UtcDateTime) >= today
             && DateOnly.FromDateTime(start.UtcDateTime) < horizon);
 
-        return new Digest(overdue, dueThisMonth, unconfirmed);
+        return new Digest(overdue, dueThisMonth, unconfirmed, Math.Max(0, retentionDue));
     }
 
     /// <summary>Klartext-Rendering fürs Mail-Template (HTML macht Phase 6/AP 6.1).</summary>
@@ -60,6 +64,10 @@ public static class WeeklyDigest
         if (d.UnconfirmedNext7Days > 0)
             lines.Add($"• {d.UnconfirmedNext7Days} Termin{(d.UnconfirmedNext7Days == 1 ? "" : "e")} " +
                       "in den nächsten 7 Tagen noch unbestätigt — bitte nachfassen.");
+        if (d.RetentionDue > 0)
+            lines.Add($"🗂 {d.RetentionDue} gelöschte{(d.RetentionDue == 1 ? "r Kunde ist" : " Kunden sind")} " +
+                      "zur Datenaufbewahrung fällig (Anonymisierung ausstehend) — " +
+                      "Einstellungen → Datenaufbewahrung.");
         return string.Join('\n', lines);
     }
 }
