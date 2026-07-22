@@ -2,8 +2,9 @@
 // Bewusst KEINE Bibliothek (Projekt-Minimalismus). Fällt ohne IndexedDB (Tests/
 // SSR) auf eine In-Memory-Map zurück, damit nichts hart abbricht.
 //
-// Zwei „Stores": 'protocols' (der lokale Protokoll-Entwurf je Id) und 'outbox'
-// (ausstehende Server-Schreibvorgänge). Beide sind schlichte key→JSON-Ablagen.
+// Stores: 'protocols' (der lokale Protokoll-Entwurf je Id), 'outbox' (ausstehende
+// Server-Schreibvorgänge) und 'reads' (zwischengespeicherte GET-Listen für die
+// Offline-Einsicht, Stufe-2-Härtung). Alle sind schlichte key→JSON-Ablagen.
 
 export interface KvStore {
   get<T>(store: string, key: string): Promise<T | undefined>
@@ -13,8 +14,8 @@ export interface KvStore {
 }
 
 const DB_NAME = 'wm-offline'
-const DB_VERSION = 1
-const STORES = ['protocols', 'outbox'] as const
+const DB_VERSION = 2   // v2: Store 'reads' ergänzt (Offline-Einsicht)
+const STORES = ['protocols', 'outbox', 'reads'] as const
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {

@@ -4,7 +4,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { protocolsApi, tasksApi } from '../api'
+import { protocolsApi } from '../api'
+import { cachedTaskList, cachedTechnicians, useOnline } from '../api/offlineReads'
 import { useAuth } from '../auth/AuthContext'
 import { localDay } from '../lib/plan'
 import type { MaintenanceTask } from '../api/types'
@@ -14,8 +15,15 @@ const AKTIV = ['scheduled', 'confirmed', 'in_progress'] as const
 export default function Heute() {
   const navigate = useNavigate()
   const { me } = useAuth()
-  const { data: techniker } = useQuery({ queryKey: ['technicians'], queryFn: tasksApi.technicians })
-  const { data: tasks } = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
+  const online = useOnline()
+  // networkMode 'always': sonst PAUSIERT React Query die Query offline und der
+  // Read-Cache käme nie zum Zug. queryFn liefert offline den letzten Stand.
+  const { data: techniker } = useQuery({
+    queryKey: ['technicians'], queryFn: cachedTechnicians, networkMode: 'always',
+  })
+  const { data: tasks } = useQuery({
+    queryKey: ['tasks'], queryFn: cachedTaskList, networkMode: 'always',
+  })
   const [wer, setWer] = useState('')
   const [starting, setStarting] = useState<string | null>(null)
 
@@ -64,6 +72,12 @@ export default function Heute() {
         </select>
       </div>
 
+      {!online && (
+        <p className="mt-3 rounded-lg border border-(--color-line) bg-(--color-surface-raised) px-3 py-2 text-sm text-(--color-ink-muted)">
+          📴 Offline — zwischengespeicherter Stand. Neue Wartungen starten geht nur mit Verbindung.
+        </p>
+      )}
+
       {meine.length === 0 && (
         <p className="mt-4 text-(--color-ink-muted)">Keine zugewiesenen Aufgaben. 🎉</p>
       )}
@@ -77,10 +91,12 @@ export default function Heute() {
               {t.customerName} · {t.postalCode} {t.city}
             </p>
             <button
-              disabled={starting === t.id}
+              disabled={starting === t.id || !online}
               onClick={() => starten(t)}
+              title={!online ? 'Für Start/Fortsetzen ist eine Verbindung nötig' : undefined}
               className="mt-3 min-h-11 w-full rounded-lg bg-(--color-accent) text-sm font-semibold text-(--color-accent-ink) disabled:opacity-40">
-              {t.status === 'in_progress' ? 'Wartung läuft — hier fortsetzen' : 'Wartung starten'}
+              {!online ? 'Offline — Einsicht'
+                : t.status === 'in_progress' ? 'Wartung läuft — hier fortsetzen' : 'Wartung starten'}
             </button>
           </div>
         ))}

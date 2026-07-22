@@ -1,0 +1,97 @@
+// Offline-Härtung — Aufgaben offline EINSEHBAR (Read-Through-Cache).
+// Beweist: Eine online geladene Aufgabenliste liegt DURABEL in IndexedDB
+// (Store 'reads') und ist im Funkloch bei client-seitiger Navigation weiterhin
+// da — samt sichtbarem Offline-Hinweis. (Voller Reload ist auf dem WEB bewusst
+// nicht Teil des Tests: dort loggt der Token-Refresh offline aus — das behebt
+// erst die native App, Stufe 2.2. Hier zählt: die Daten sind offline verfügbar.)
+//
+// Voraussetzung: laufende API (:5000) + Vite-Dev real (:5173). Umgebung wie die
+// übrigen e2e: WM_NODE_MODULES, WM_CHROMIUM, APP_URL.
+import { createRequire } from 'module'
+
+const nodeModules = process.env.WM_NODE_MODULES || '/opt/node22/lib/node_modules/'
+const chromiumPath = process.env.WM_CHROMIUM || '/opt/pw-browsers/chromium'
+const APP = process.env.APP_URL || 'http://localhost:5173'
+const API = `${APP}/api/v1`
+const require = createRequire(nodeModules.endsWith('/') ? nodeModules : nodeModules + '/')
+const { chromium, request } = require('playwright')
+
+let ok = true
+const check = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) ok = false }
+
+const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] })
+const R = await request.newContext({ baseURL: APP })
+const ctx = await browser.newContext({ baseURL: APP })
+const email = `browse-${Date.now()}@test.de`, password = 'passwort-123456'
+let token = ''
+const auth = () => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' })
+
+// WICHTIG: OHNE Versionsnummer öffnen — sonst könnte dieser Test-Zugriff die DB
+// mit falschem Schema anlegen und die App-Stores zerstören. Die App bestimmt das
+// Schema; wir lesen nur, wenn der Store schon existiert.
+const readsTasks = (page) => page.evaluate(() => new Promise((res) => {
+  const r = indexedDB.open('wm-offline')
+  r.onsuccess = () => {
+    const db = r.result
+    if (!db.objectStoreNames.contains('reads')) { res(-1); return }
+    const t = db.transaction('reads', 'readonly').objectStore('reads').get('tasks')
+    t.onsuccess = () => res(Array.isArray(t.result) ? t.result.length : -1)
+    t.onerror = () => res(-1)
+  }
+  r.onerror = () => res(-1)
+}))
+
+try {
+  // 1) Seed: Betrieb → Kunde → Objekt → Anlage → fälliger Task
+  token = (await (await R.post(`${API}/auth/register`, { data: { orgName: 'Browse', email, password } })).json()).token
+  const cust = await (await R.post(`${API}/customers`, { headers: auth(), data: { displayName: 'K', email: null, phone: null, street: null, postalCode: '20095', city: 'HH', emailConsent: false, notes: null } })).json()
+  const prop = await (await R.post(`${API}/customers/${cust.id}/properties`, { headers: auth(), data: { customerId: cust.id, label: 'O', street: null, postalCode: null, city: null, accessNotes: null } })).json()
+  const cats = await (await R.get(`${API}/asset-categories`, { headers: auth() })).json()
+  const asset = await (await R.post(`${API}/properties/${prop.id}/assets`, { headers: auth(), data: { propertyId: prop.id, roomId: null, categoryId: cats.find((c) => c.name.startsWith('Gastherme')).id, label: 'Therme', manufacturer: null, model: null, serialNumber: null, installedOn: null } })).json()
+  const last = new Date(); last.setMonth(last.getMonth() - 13)
+  await R.put(`${API}/assets/${asset.id}/plan`, { headers: auth(), data: { assetId: asset.id, intervalMonths: 12, preferredMonth: null, isActive: true, lastCompletedOn: last.toISOString().slice(0, 10) } })
+  const tasks = await (await R.get(`${API}/tasks`, { headers: auth() })).json()
+  check(tasks.some((t) => t.assetLabel === 'Therme'), `Task erzeugt (${tasks.length} in der Liste)`)
+
+  // 2) In der App anmelden, client-seitig nach /heute (lädt + cacht die Task-Liste)
+  const page = await ctx.newPage()
+  await page.goto(APP, { waitUntil: 'domcontentloaded' })
+  await page.getByRole('button', { name: 'Anmelden' }).first().click()
+  await page.locator('input[type=email]').fill(email)
+  await page.locator('input[type=password]').fill(password)
+  await page.locator('button[type=submit]').click()
+  await page.waitForSelector('nav', { timeout: 15000 })
+  await page.evaluate(() => { window.history.pushState({}, '', '/heute'); window.dispatchEvent(new PopStateEvent('popstate')) })
+  await page.waitForSelector('text=Heute', { timeout: 15000 })
+  await page.waitForFunction(async () => await new Promise((res) => {
+    const q = indexedDB.open('wm-offline')
+    q.onsuccess = () => {
+      const db = q.result
+      if (!db.objectStoreNames.contains('reads')) { res(false); return }
+      const t = db.transaction('reads', 'readonly').objectStore('reads').get('tasks')
+      t.onsuccess = () => res(Array.isArray(t.result) && t.result.length >= 1)
+      t.onerror = () => res(false)
+    }
+    q.onerror = () => res(false)
+  }), null, { timeout: 10000 })
+  const cachedOnline = await readsTasks(page)
+  check(cachedOnline >= 1, `Aufgabenliste online in IndexedDB gecacht (${cachedOnline} Einträge, überlebt App-Schließen)`)
+
+  // 3) OFFLINE + client-seitig wegnavigieren und zurück → Liste kommt aus dem Cache
+  await ctx.setOffline(true)
+  await page.waitForFunction(() => navigator.onLine === false, null, { timeout: 5000 })
+  await page.evaluate(() => { window.history.pushState({}, '', '/kunden'); window.dispatchEvent(new PopStateEvent('popstate')) })
+  await page.evaluate(() => { window.history.pushState({}, '', '/heute'); window.dispatchEvent(new PopStateEvent('popstate')) })
+  await page.waitForSelector('text=Heute', { timeout: 15000 })
+  await page.waitForTimeout(800)   // Query refetch (networkMode always) → Read-Cache
+
+  check((await page.locator('text=/Offline — zwischengespeicherter Stand/').count()) > 0, 'Offline-Hinweis sichtbar (Seite lädt offline, kein Logout bei Client-Nav)')
+  const cachedOffline = await readsTasks(page)
+  check(cachedOffline >= 1, `Aufgaben offline weiterhin verfügbar (${cachedOffline} aus dem Cache)`)
+} catch (e) {
+  console.error('FEHLER:', e.message); ok = false
+} finally {
+  await browser.close()
+}
+console.log(ok ? '\nOFFLINE-BROWSE-E2E GRÜN' : '\nOFFLINE-BROWSE-E2E ROT')
+process.exit(ok ? 0 : 1)

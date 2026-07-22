@@ -3,6 +3,17 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Offline-Härtung: Aufgaben offline einsehbar** (2026-07-22, `api/offlineReads.ts`):
+  Read-Through-Cache legt jede erfolgreiche GET-Liste in IndexedDB (Store `reads`,
+  DB-Version 2) ab und liefert sie bei Netzfehler zurück. `Heute.tsx` (Feld-Ansicht
+  des Technikers) nutzt die gecachten `tasks`/`technicians` mit `networkMode:'always'`,
+  zeigt einen Offline-Hinweis und **deaktiviert Start/Fortsetzen offline** (Offline-
+  START bleibt separates Inkrement). **Bewiesen:** 93 Vitest (+4 Cache-Unit-Tests),
+  tsc + Build grün, **Browser-E2E grün** (`offline-browse-e2e.mjs`: Liste online
+  durabel gecacht → offline bei Client-Navigation weiter da + Offline-Hinweis).
+  Ehrlich: voller Offline-**Reload** loggt auf dem WEB weiter aus (Cookie-Refresh
+  braucht Netz — behebt nur die native App, 2.2); offen bleiben Offline-Start,
+  Offline-Browsen weiterer Listen (Kunden/Objekte), Fotos als Blob statt data-URL.
 - ✅ **Disaster-Recovery-Drill** (2026-07-22, `deploy/restore-drill.sh`,
   `docs/DISASTER-RECOVERY.md`): der volle Round-Trip wurde REAL gegen PostgreSQL 16
   durchgespielt — migrate → 2 Mandanten seeden → `backup.sh` → **`DROP DATABASE`** →
