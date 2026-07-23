@@ -56,9 +56,11 @@ try {
   // Fotos werden LIVE hochgeladen (nicht erst bei „Mangel speichern").
   await page.getByRole('button', { name: '! Mangel' }).first().click()
   await page.getByPlaceholder('Was wurde festgestellt? *').fill('Riss im Wärmetauscher')
-  await page.locator('input[type=file]').setInputFiles({ name: 'm1.jpg', mimeType: 'image/jpeg', buffer: JPG })
+  // Auf den Datei-Input IM Mangel-Dialog einschränken (die Seite trägt seit ⑤ auch den
+  // Wartungsfoto-Input „Foto aufnehmen").
+  await page.locator('[role=dialog] input[type=file]').setInputFiles({ name: 'm1.jpg', mimeType: 'image/jpeg', buffer: JPG })
   await page.waitForSelector('img[alt=Mangelfoto]', { timeout: 8000 })
-  await page.locator('input[type=file]').setInputFiles({ name: 'm2.jpg', mimeType: 'image/jpeg', buffer: JPG })
+  await page.locator('[role=dialog] input[type=file]').setInputFiles({ name: 'm2.jpg', mimeType: 'image/jpeg', buffer: JPG })
   await page.waitForFunction(() => document.querySelectorAll('img[alt=Mangelfoto]').length >= 2, null, { timeout: 8000 })
   check(true, 'Zwei Fotos gewählt + komprimiert (Live-Upload, Thumbnails)')
   await page.getByRole('button', { name: 'Mangel speichern' }).click()

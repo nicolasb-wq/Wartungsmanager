@@ -3,6 +3,20 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Wartungs-Dokumentationsfotos offline-fähig (Etappe ⑤b)** (2026-07-23, ADR-0055):
+   holt die in ⑤ bewusst online-only gelassenen Fotos auf dieselbe Offline-Pipeline wie die
+   Mangelfotos — ein im Funkloch aufgenommenes Foto liegt durabel als Blob in IndexedDB +
+   Outbox-Eintrag und lädt beim Reconnect hoch (mit Positions-Reconciliation, falls das
+   Protokoll offline gestartet wurde). Neue Outbox-Arten `wphoto`/`wphoto-delete`; vier
+   Dekorator-Methoden im `offlineProtocol.ts`; die Sektion „Fotos zur Wartung" nutzt jetzt
+   `offlineProtocols`. **Eigentlicher Fehler (teuer, deshalb genannt):** offline zunächst
+   funktionslos — nicht die Offline-Schicht, sondern React Querys Default `networkMode: 'online'`
+   PAUSIERT Query+Mutation offline; die Komponente hatte das projektübliche `networkMode: 'always'`
+   an Liste/Upload/Löschung vergessen. Nebenbei: `[role=dialog]`-Einschränkung der Mangelfoto-
+   E2E-Selektoren (die Seite trägt seit ⑤ zwei Datei-Inputs). **Bewiesen:** +6 Vitest
+   (Round-Trip, freies Teil, lokale/Server-Löschung, Reconciliation mit/ohne Teil) → 175 Vitest;
+   neuer E2E `offline-wphoto-e2e` gegen echte DB+API GRÜN, Mangelfoto-E2Es weiter GRÜN;
+   tsc+Build grün.
 - ✅ **Sprache → Text beim Protokollieren (Etappe ⑥, schließt die Vision ①–⑥ ab)**
    (2026-07-22, ADR-0054): der Techniker spricht die Beschreibung ins Mikrofon (Web Speech
    API, browser-nativ, kostenlos), der Text landet im Feld. „🎤 Diktieren"-Knopf an der
@@ -25,8 +39,8 @@
    Audit-Redaktion (027) unverändert. Neue Endpunkte `POST/GET/GET{id}/DELETE
    /protocols/{id}/photos` (multipart file + itemId?/partLabel?, 5-MB-Deckel). Frontend:
    „Fotos zur Wartung"-Sektion im Protokoll (Kamera, Teil-Auswahl/Freitext, Thumbnails).
-   **Ehrliche Grenze:** ONLINE-only in dieser Etappe (die Mangelfotos haben Offline-Outbox;
-   Offline-Sync der Dokumentationsfotos ist ⑤b). **Bewiesen:** +2 Integration (Zuordnung/
+   **Ehrliche Grenze (in ⑤):** war ONLINE-only — inzwischen mit ⑤b (ADR-0055) auf dieselbe
+   Offline-Outbox wie die Mangelfotos gehoben. **Bewiesen:** +2 Integration (Zuordnung/
    Auslieferung/Löschen/404, Freeze 409 item-los) + GDPR (Löschung je Wartung + Audit weiter
    grün) → 198 Integration; 2 Vitest (Mock) → 164 Vitest; Playwright-Smoke der Sektion;
    214 Unit, tsc+Build grün.

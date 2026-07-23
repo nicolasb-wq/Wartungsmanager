@@ -65,7 +65,9 @@ try {
   await page.waitForFunction(() => navigator.onLine === false, null, { timeout: 5000 })
   await page.getByRole('button', { name: '! Mangel' }).first().click()
   await page.getByPlaceholder('Was wurde festgestellt? *').fill('Riss (offline)')
-  await page.locator('input[type=file]').setInputFiles({ name: 'm.jpg', mimeType: 'image/jpeg', buffer: JPG })
+  // Auf den Datei-Input IM Mangel-Dialog einschränken (die Seite trägt seit ⑤ auch den
+  // Wartungsfoto-Input „Foto aufnehmen").
+  await page.locator('[role=dialog] input[type=file]').setInputFiles({ name: 'm.jpg', mimeType: 'image/jpeg', buffer: JPG })
   await page.waitForSelector('img[alt=Mangelfoto]', { timeout: 8000 })
   await page.getByRole('button', { name: 'Mangel speichern' }).click()
   await page.waitForTimeout(700)

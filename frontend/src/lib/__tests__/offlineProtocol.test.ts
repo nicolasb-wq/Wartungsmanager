@@ -49,6 +49,21 @@ class FakeBase {
   listPhotos = async () => this.net(() => [] as string[])
   getPhoto = async () => this.net(() => null)
   deletePhoto = async () => this.net(() => undefined)
+  // ⑤b: Wartungsfoto-Ablage im Fake-Server (mit optionaler Teil-Zuordnung).
+  wphotos: { id: string; itemId: string | null; partLabel: string | null }[] = []
+  listWartungsPhotos = async () => this.net(() =>
+    this.wphotos.map((p) => ({ id: p.id, itemId: p.itemId, itemLabel: null, partLabel: p.partLabel, createdAt: '' })))
+  uploadWartungsPhoto = async (_id: string, photo: Blob, opts?: { itemId?: string; partLabel?: string }) =>
+    this.net(() => {
+      const id = `wsrv-${this.wphotos.length + 1}`
+      this.wphotos.push({ id, itemId: opts?.itemId ?? null, partLabel: opts?.partLabel ?? null })
+      this.wUploads.push({ itemId: opts?.itemId, partLabel: opts?.partLabel, size: photo.size })
+      return id
+    })
+  wUploads: { itemId?: string; partLabel?: string; size: number }[] = []
+  getWartungsPhoto = async () => this.net(() => null)
+  deleteWartungsPhoto = async (_id: string, photoId: string) =>
+    this.net(() => { this.wphotos = this.wphotos.filter((p) => p.id !== photoId) })
   listDefects = async () => []
   setDefectStatus = async () => ({} as never)
   downloadPdf = async () => new Blob()
@@ -146,6 +161,68 @@ describe('offlineProtocol — Dekorator', () => {
     expect(base.photoUploads).toEqual([{ itemId: 'a', size: 4 }])
     expect(off.getStatus().pending).toBe(0)
   })
+
+  it('⑤b offline-Wartungsfoto: lokal gehalten, in der Liste sichtbar, bei Reconnect mit Teil-Zuordnung hoch', async () => {
+    const { base, off } = mk()
+    await off.get('p1')
+    base.offline = true
+    const blob = new Blob([new Uint8Array([5, 6, 7])], { type: 'image/jpeg' })
+    const photoId = await off.uploadWartungsPhoto('p1', blob, { itemId: 'a' })
+    expect(off.getStatus().pending).toBe(1)
+    expect(base.wUploads).toHaveLength(0)                        // offline ⇒ nichts hoch
+    expect(await off.getWartungsPhoto('p1', photoId)).toBe(blob) // offline ⇒ lokaler Blob
+    const listed = await off.listWartungsPhotos('p1')           // ausstehendes Foto sichtbar
+    expect(listed.map((p) => p.id)).toContain(photoId)
+    expect(listed.find((p) => p.id === photoId)!.itemId).toBe('a')
+
+    base.offline = false
+    await off.flush()
+    expect(base.wUploads).toEqual([{ itemId: 'a', partLabel: undefined, size: 3 }])
+    expect(off.getStatus().pending).toBe(0)
+  })
+
+  it('⑤b: freies Teil (partLabel, kein itemId) reist mit; Merge zeigt Server + Ausstehende ohne Doppel', async () => {
+    const { base, off } = mk()
+    // Ein bereits am Server liegendes Foto …
+    base.wphotos.push({ id: 'wsrv-9', itemId: null, partLabel: 'Pumpe' })
+    base.offline = true
+    await off.uploadWartungsPhoto('p1', new Blob([new Uint8Array([1])]), { partLabel: 'Kessel' })
+    const listed = await off.listWartungsPhotos('p1')
+    expect(listed.map((p) => p.partLabel)).toEqual(['Kessel'])  // offline: nur das Ausstehende (Server unerreichbar)
+
+    base.offline = false
+    const online = await off.listWartungsPhotos('p1')                            // … jetzt echt gemerged
+    expect(online.filter((p) => p.partLabel === 'Pumpe')).toHaveLength(1)        // Server-Foto einmal
+    await off.flush()
+    expect(base.wUploads).toEqual([{ itemId: undefined, partLabel: 'Kessel', size: 1 }])
+  })
+
+  it('⑤b: offline aufgenommenes Wartungsfoto lokal wieder löschen ⇒ nichts geht raus', async () => {
+    const { base, off } = mk()
+    await off.get('p1')
+    base.offline = true
+    const photoId = await off.uploadWartungsPhoto('p1', new Blob([new Uint8Array([1, 2])]), {})
+    expect(off.getStatus().pending).toBe(1)
+    await off.deleteWartungsPhoto('p1', photoId)                 // vor dem Sync verworfen
+    expect(off.getStatus().pending).toBe(0)
+    expect(await off.getWartungsPhoto('p1', photoId)).toBeNull()
+
+    base.offline = false
+    await off.flush()
+    expect(base.wUploads).toHaveLength(0)                        // wurde nie hochgeladen
+  })
+
+  it('⑤b: Server-Wartungsfoto offline löschen ⇒ gequeued, aus der Liste verschwunden, Reconnect löscht wirklich', async () => {
+    const { base, off } = mk()
+    base.wphotos.push({ id: 'wsrv-1', itemId: null, partLabel: 'Ventil' })
+    base.offline = true
+    await off.deleteWartungsPhoto('p1', 'wsrv-1')                // offline angestoßen
+    base.offline = false
+    expect((await off.listWartungsPhotos('p1')).map((p) => p.id)).not.toContain('wsrv-1')
+    await off.flush()
+    expect(base.wphotos.map((p) => p.id)).not.toContain('wsrv-1')  // Server-Foto weg
+    expect(off.getStatus().pending).toBe(0)
+  })
 })
 
 // ---- Offline-Start (Ansatz A): Positions-Reconciliation ----
@@ -185,6 +262,12 @@ class StartServer {
   listPhotos = async () => this.net(() => [] as string[])
   getPhoto = async () => this.net(() => null)
   deletePhoto = async () => this.net(() => undefined)
+  wUploads: { itemId?: string; partLabel?: string; size: number }[] = []
+  uploadWartungsPhoto = async (_id: string, photo: Blob, opts?: { itemId?: string; partLabel?: string }) =>
+    this.net(() => { this.wUploads.push({ itemId: opts?.itemId, partLabel: opts?.partLabel, size: photo.size }); return `wsrv-${this.wUploads.length}` })
+  listWartungsPhotos = async () => this.net(() => [] as never[])
+  getWartungsPhoto = async () => this.net(() => null)
+  deleteWartungsPhoto = async () => this.net(() => undefined)
   findDraftByTask = async () => this.net(() => null)
   getChecklist = async () => []
   complete = async () => { throw new Error('n/a') }
@@ -252,6 +335,34 @@ describe('offlineProtocol — Offline-Start + Reconciliation', () => {
     // Start adoptiert das Protokoll (echte Item-Ids), das Foto wird per POSITION
     // von der lokalen auf die Server-Item-Id (srv-20) umgeschlüsselt und hochgeladen.
     expect(base.photoUploads).toEqual([{ itemId: 'srv-20', size: 3 }])
+    expect(await store.all('outbox')).toHaveLength(0)
+  })
+
+  it('⑤b offline-Start + Wartungsfoto MIT Teil: Reconnect schlüsselt itemId auf die Server-Id um', async () => {
+    const base = new StartServer(); const store = new MemoryStore()
+    const off = createOfflineProtocols(base as unknown as ProtocolsApi, store)
+    base.offline = true
+    const local = await off.startOrResume('task1', CHECKLIST)
+    const localItem20 = local.items.find((i) => i.position === 20)!
+    await off.uploadWartungsPhoto(local.id, new Blob([new Uint8Array([7, 7])]), { itemId: localItem20.id })
+
+    base.offline = false
+    await off.flush()
+    // Wie beim Mangelfoto: die lokale Item-Id wird per Position auf srv-20 gemappt.
+    expect(base.wUploads).toEqual([{ itemId: 'srv-20', partLabel: undefined, size: 2 }])
+    expect(await store.all('outbox')).toHaveLength(0)
+  })
+
+  it('⑤b offline-Start + Wartungsfoto OHNE Teil: lädt ohne itemId hoch (keine Reconciliation nötig)', async () => {
+    const base = new StartServer(); const store = new MemoryStore()
+    const off = createOfflineProtocols(base as unknown as ProtocolsApi, store)
+    base.offline = true
+    const local = await off.startOrResume('task1', CHECKLIST)
+    await off.uploadWartungsPhoto(local.id, new Blob([new Uint8Array([4])]), { partLabel: 'Freies Teil' })
+
+    base.offline = false
+    await off.flush()
+    expect(base.wUploads).toEqual([{ itemId: undefined, partLabel: 'Freies Teil', size: 1 }])
     expect(await store.all('outbox')).toHaveLength(0)
   })
 })

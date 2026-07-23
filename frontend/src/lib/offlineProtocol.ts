@@ -11,7 +11,9 @@
 // Abschluss ein (ADR-0009) und antwortet auf spätere Schreibversuche mit 409 —
 // das ist die Konflikt-Autorität; die Outbox verwirft solche Einträge und meldet.
 import { ApiError } from '../api/http/client'
-import type { ChecklistItemTemplate, ItemPatchInput, Protocol, ProtocolItem, ProtocolsApi } from '../api/types'
+import type {
+  ChecklistItemTemplate, ItemPatchInput, Protocol, ProtocolItem, ProtocolsApi, WartungsPhoto,
+} from '../api/types'
 import { createKvStore, type KvStore } from './idb'
 
 export type ItemPatch = ItemPatchInput
@@ -29,6 +31,12 @@ export type OutboxEntry =
   | { kind: 'photo'; protocolId: string; itemId: string; photoId: string; ts: number }
   // Löschen eines bereits am SERVER liegenden Fotos, offline angestoßen.
   | { kind: 'photo-delete'; protocolId: string; itemId: string; photoId: string; ts: number }
+  // ⑤b: Offline-Wartungsfoto (ADR-0053, dokumentierend) — Blob im 'photos'-Store unter
+  // `${protocolId}:${photoId}`. Zuordnung optional: an einen Prüfpunkt (itemId) ODER ein
+  // freies Teil (partLabel) ODER gar nichts. itemId wird bei Offline-Start reconciled.
+  | { kind: 'wphoto'; protocolId: string; itemId?: string; partLabel?: string; photoId: string; ts: number }
+  // Löschen eines bereits am SERVER liegenden Wartungsfotos, offline angestoßen.
+  | { kind: 'wphoto-delete'; protocolId: string; photoId: string; ts: number }
 
 /** Fehlt die Checkliste im Cache (nie online geöffnet), kann offline kein Gerüst
  *  gebaut werden — der Aufrufer zeigt dann einen klaren Hinweis. */
@@ -53,6 +61,8 @@ export function outboxKey(
   if (e.kind === 'patch') return `patch:${e.protocolId}:${e.itemId}`
   if (e.kind === 'photo') return `photo:${e.protocolId}:${e.photoId}`
   if (e.kind === 'photo-delete') return `photodel:${e.protocolId}:${e.photoId}`
+  if (e.kind === 'wphoto') return `wphoto:${e.protocolId}:${e.photoId}`
+  if (e.kind === 'wphoto-delete') return `wphotodel:${e.protocolId}:${e.photoId}`
   if (e.kind === 'start') return `start:${e.protocolId}`
   return `complete:${e.protocolId}`
 }
@@ -116,6 +126,14 @@ export interface OfflineProtocols {
   getPhoto(protocolId: string, itemId: string, photoId: string): Promise<Blob | null>
   /** EIN Mangelfoto löschen (lokal ausstehend sofort; Server-Foto offline gequeued). */
   deletePhoto(protocolId: string, itemId: string, photoId: string): Promise<void>
+  /** ⑤b: EIN Wartungsfoto hochladen (offline gequeued). Gibt die (lokale) Foto-Id zurück. */
+  uploadWartungsPhoto(protocolId: string, photo: Blob, opts?: { itemId?: string; partLabel?: string }): Promise<string>
+  /** Wartungsfotos der Wartung (Server + offline ausstehende lokale). */
+  listWartungsPhotos(protocolId: string): Promise<WartungsPhoto[]>
+  /** EIN Wartungsfoto laden (lokal ausstehend oder Server); null ⇒ keins. */
+  getWartungsPhoto(protocolId: string, photoId: string): Promise<Blob | null>
+  /** EIN Wartungsfoto löschen (lokal ausstehend sofort; Server-Foto offline gequeued). */
+  deleteWartungsPhoto(protocolId: string, photoId: string): Promise<void>
   complete(protocolId: string, abschluss: CompleteInput): Promise<Protocol>
   downloadPdf(protocolId: string): Promise<Blob>
   hasPendingComplete(protocolId: string): Promise<boolean>
@@ -160,6 +178,20 @@ export function createOfflineProtocols(base: ProtocolsApi, store: KvStore = crea
       const moved: OutboxEntry = { ...e, itemId: serverItemId }
       await store.set('outbox', outboxKey(moved), moved)
     }
+    // ⑤b: Wartungsfotos MIT Prüfpunkt-Zuordnung ebenso umschlüsseln (itemId ist
+    // hier optional ⇒ eigener Pass; Fotos ohne itemId brauchen keine Reconciliation).
+    const wphotoEntries = (await outboxAll()).filter(
+      (e): e is Extract<OutboxEntry, { kind: 'wphoto' }> =>
+        e.kind === 'wphoto' && e.protocolId === protocolId && e.itemId !== undefined,
+    )
+    for (const e of wphotoEntries) {
+      const pos = posByLocalItem.get(e.itemId!)
+      const serverItemId = pos === undefined ? undefined : serverItemByPos.get(pos)
+      if (!serverItemId || serverItemId === e.itemId) continue
+      await store.delete('outbox', outboxKey(e))
+      const moved: OutboxEntry = { ...e, itemId: serverItemId }
+      await store.set('outbox', outboxKey(moved), moved)
+    }
   }
 
   async function doFlush(): Promise<void> {
@@ -193,6 +225,12 @@ export function createOfflineProtocols(base: ProtocolsApi, store: KvStore = crea
           await store.delete('photos', photoBlobKey(e.protocolId, e.photoId))
         } else if (e.kind === 'photo-delete') {
           await base.deletePhoto(e.protocolId, e.itemId, e.photoId)
+        } else if (e.kind === 'wphoto') {
+          const blob = await store.get<Blob>('photos', photoBlobKey(e.protocolId, e.photoId))
+          if (blob) await base.uploadWartungsPhoto(e.protocolId, blob, { itemId: e.itemId, partLabel: e.partLabel })
+          await store.delete('photos', photoBlobKey(e.protocolId, e.photoId))
+        } else if (e.kind === 'wphoto-delete') {
+          await base.deleteWartungsPhoto(e.protocolId, e.photoId)
         } else if (e.kind === 'complete') {
           const done = await base.complete(e.protocolId, e.abschluss)
           await store.set('protocols', done.id, done)   // echten Abschluss (Hash/Freeze) übernehmen
@@ -201,7 +239,8 @@ export function createOfflineProtocols(base: ProtocolsApi, store: KvStore = crea
       } catch (err) {
         if (isNetworkError(err)) { set({ online: false }); await refreshPending(); return }
         // Nicht-Netz (409 eingefroren / 404 weg): nie erfolgreich ⇒ raus, aber melden.
-        if (e.kind === 'photo') await store.delete('photos', photoBlobKey(e.protocolId, e.photoId))
+        if (e.kind === 'photo' || e.kind === 'wphoto')
+          await store.delete('photos', photoBlobKey(e.protocolId, e.photoId))
         await store.delete('outbox', outboxKey(e))
         set({ error: conflictMessage(err) })
       }
@@ -279,6 +318,69 @@ export function createOfflineProtocols(base: ProtocolsApi, store: KvStore = crea
       } catch (err) {
         if (!isNetworkError(err)) throw err
         const entry: OutboxEntry = { kind: 'photo-delete', protocolId, itemId, photoId, ts: Date.now() }
+        await store.set('outbox', outboxKey(entry), entry)
+        await refreshPending()
+        void flush()
+      }
+    },
+
+    // ⑤b: Wartungsfotos exakt wie die Mangelfotos — zuerst lokal (Blob + Outbox),
+    // Upload beim Sync. Unterschied: Zuordnung ist optional (Prüfpunkt/freies Teil/keins)
+    // und reist als itemId/partLabel im Outbox-Eintrag mit.
+    async uploadWartungsPhoto(protocolId, photo, opts) {
+      const photoId = crypto.randomUUID()
+      await store.set('photos', photoBlobKey(protocolId, photoId), photo)
+      const entry: OutboxEntry = {
+        kind: 'wphoto', protocolId, itemId: opts?.itemId, partLabel: opts?.partLabel, photoId, ts: Date.now(),
+      }
+      await store.set('outbox', outboxKey(entry), entry)
+      await refreshPending()
+      void flush()
+      return photoId
+    },
+
+    async listWartungsPhotos(protocolId) {
+      // Server-Fotos (offline ⇒ []) + noch ausstehende lokale, minus offline gelöschte.
+      let server: WartungsPhoto[] = []
+      try { server = await base.listWartungsPhotos(protocolId) }
+      catch (err) { if (!isNetworkError(err)) throw err }
+      const pending = (await outboxAll())
+        .filter((e): e is Extract<OutboxEntry, { kind: 'wphoto' }> =>
+          e.kind === 'wphoto' && e.protocolId === protocolId)
+        .sort((a, b) => a.ts - b.ts)
+        .map((e) => ({
+          id: e.photoId, itemId: e.itemId ?? null, itemLabel: null,
+          partLabel: e.partLabel ?? null, createdAt: new Date(e.ts).toISOString(),
+        } satisfies WartungsPhoto))
+      const deleting = new Set((await outboxAll())
+        .filter((e) => e.kind === 'wphoto-delete' && e.protocolId === protocolId)
+        .map((e) => (e as Extract<OutboxEntry, { kind: 'wphoto-delete' }>).photoId))
+      return [...server.filter((p) => !deleting.has(p.id)), ...pending]
+    },
+
+    async getWartungsPhoto(protocolId, photoId) {
+      // Lokal ausstehend ⇒ lokaler Blob; sonst vom Server (offline ⇒ null).
+      const local = await store.get<Blob>('photos', photoBlobKey(protocolId, photoId))
+      if (local) return local
+      try { return await base.getWartungsPhoto(protocolId, photoId) }
+      catch (err) { if (isNetworkError(err)) return null; throw err }
+    },
+
+    async deleteWartungsPhoto(protocolId, photoId) {
+      // Noch nicht hochgeladen (lokaler Blob + 'wphoto'-Eintrag) ⇒ beides lokal weg.
+      // Sonst Server-Foto: online direkt, offline als 'wphoto-delete' queuen.
+      const localBlob = await store.get<Blob>('photos', photoBlobKey(protocolId, photoId))
+      if (localBlob) {
+        await store.delete('photos', photoBlobKey(protocolId, photoId))
+        await store.delete('outbox', outboxKey({ kind: 'wphoto', protocolId, photoId }))
+        await refreshPending()
+        return
+      }
+      try {
+        await base.deleteWartungsPhoto(protocolId, photoId)
+      } catch (err) {
+        if (!isNetworkError(err)) throw err
+        const entry: OutboxEntry = { kind: 'wphoto-delete', protocolId, photoId, ts: Date.now() }
         await store.set('outbox', outboxKey(entry), entry)
         await refreshPending()
         void flush()

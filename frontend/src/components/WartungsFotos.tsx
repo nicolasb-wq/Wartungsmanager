@@ -1,24 +1,31 @@
-// ADR-0053 (⑤) — Fotos zur Wartung. Der Techniker fotografiert vor Ort und ordnet jedes
-// Foto zu: einem Prüfpunkt (Teil aus der Liste) ODER einem freien Teil ODER gar nichts
-// (nur die Wartung). Kunde/Wartung ergeben sich aus dem Protokoll. Reine Online-Ablage
-// (Blob-Pipeline wie die Mangelfotos); Offline-Sync ist Folgearbeit (⑤b).
+// ADR-0053 (⑤) / ADR-0055 (⑤b) — Fotos zur Wartung. Der Techniker fotografiert vor Ort
+// und ordnet jedes Foto zu: einem Prüfpunkt (Teil aus der Liste) ODER einem freien Teil
+// ODER gar nichts (nur die Wartung). Kunde/Wartung ergeben sich aus dem Protokoll.
+// Blob-Pipeline über offlineProtocols ⇒ im Funkloch aufgenommene Fotos überleben lokal
+// (IndexedDB) und laden beim Reconnect nach — exakt wie die Mangelfotos.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { protocolsApi } from '../api'
-import type { ProtocolItem } from '../api/types'
+import { offlineProtocols } from '../api/offline'
+import type { ProtocolItem, WartungsPhoto } from '../api/types'
 
 export function WartungsFotos({ protocolId, items }: { protocolId: string; items: ProtocolItem[] }) {
   const qc = useQueryClient()
   const key = ['protocols', protocolId, 'wphotos']
-  const list = useQuery({ queryKey: key, queryFn: () => protocolsApi.listWartungsPhotos(protocolId) })
+  // networkMode 'always': sonst PAUSIERT React Query Query/Mutation offline (Default
+  // 'online') — die Offline-Schicht (offlineProtocols) schreibt selbst in IndexedDB +
+  // Outbox und synct beim Reconnect, deshalb NIE pausieren.
+  const list = useQuery({
+    queryKey: key, queryFn: () => offlineProtocols.listWartungsPhotos(protocolId), networkMode: 'always',
+  })
 
   const [itemId, setItemId] = useState('')
   const [partLabel, setPartLabel] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
 
   const upload = useMutation({
+    networkMode: 'always',   // offline: Foto wandert in IndexedDB + Outbox, kein Pausieren
     mutationFn: (file: Blob) =>
-      protocolsApi.uploadWartungsPhoto(protocolId, file, {
+      offlineProtocols.uploadWartungsPhoto(protocolId, file, {
         itemId: itemId || undefined,
         partLabel: partLabel.trim() || undefined,
       }),
@@ -29,9 +36,17 @@ export function WartungsFotos({ protocolId, items }: { protocolId: string; items
     },
   })
   const del = useMutation({
-    mutationFn: (photoId: string) => protocolsApi.deleteWartungsPhoto(protocolId, photoId),
+    networkMode: 'always',   // offline: Löschung wandert in die Outbox, kein Pausieren
+    mutationFn: (photoId: string) => offlineProtocols.deleteWartungsPhoto(protocolId, photoId),
     onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
   })
+
+  // Offline aufgenommene Fotos tragen (noch) kein Server-`itemLabel` ⇒ die Teil-
+  // Bezeichnung lokal aus der Checkliste (items) auflösen: Prüfpunkt-Label, sonst
+  // freies Teil, sonst „Ohne Teil".
+  const teilLabel = (ph: WartungsPhoto): string =>
+    ph.itemLabel ?? (ph.itemId ? items.find((i) => i.id === ph.itemId)?.label : undefined) ??
+    ph.partLabel ?? 'Ohne Teil'
 
   return (
     <section className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
@@ -68,7 +83,7 @@ export function WartungsFotos({ protocolId, items }: { protocolId: string; items
             <li key={ph.id} className="rounded-lg border border-(--color-line) p-2">
               <Thumb protocolId={protocolId} photoId={ph.id} />
               <div className="mt-1 text-xs text-(--color-ink-muted)">
-                {ph.itemLabel ?? ph.partLabel ?? 'Ohne Teil'}
+                {teilLabel(ph)}
               </div>
               <button onClick={() => del.mutate(ph.id)} disabled={del.isPending}
                 className="mt-1 text-xs text-(--color-warn) hover:underline">Entfernen</button>
@@ -88,7 +103,7 @@ function Thumb({ protocolId, photoId }: { protocolId: string; photoId: string })
   useEffect(() => {
     let revoked = false
     let objectUrl: string | null = null
-    void protocolsApi.getWartungsPhoto(protocolId, photoId).then((blob) => {
+    void offlineProtocols.getWartungsPhoto(protocolId, photoId).then((blob) => {
       if (!blob || revoked) return
       objectUrl = URL.createObjectURL(blob)
       setUrl(objectUrl)
