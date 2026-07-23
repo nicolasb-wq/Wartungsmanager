@@ -1,0 +1,102 @@
+# LOKALE Ein-Rechner-Installation (z. B. Windows mit Docker Desktop, oder Mac/Linux).
+# Startet die GANZE App — Datenbank + API + Weboberfläche — mit einem Befehl, ohne
+# dass .NET/Node/PostgreSQL von Hand installiert werden müssen. Aufruf aus der
+# Repo-Wurzel:
+#     docker compose -f deploy/compose.local.yml up -d --build
+# Auf Windows genügt der Doppelklick auf „Wartungsmanager-starten.bat".
+#
+# BEWUSSTE GRENZEN (ehrlich): Dies ist die LOKALE Variante für den eigenen Rechner —
+#   • http://localhost:8080, KEIN TLS/HTTPS (dafür ist der Internet-Betrieb da:
+#     deploy/compose.prod.yml mit Caddy-Auto-HTTPS auf einer echten Domain);
+#   • Development-Modus, damit das Login-Cookie über http://localhost ankommt
+#     (Secure-Cookies bräuchten HTTPS — siehe AuthEndpoints.CookieOptionsFor);
+#   • feste, NUR-LOKALE Passwörter/Schlüssel unten (die Daten verlassen den Rechner
+#     nie). NICHT ins Internet stellen — dafür deploy/compose.prod.yml + echte Secrets.
+#
+# Stoppen: docker compose -f deploy/compose.local.yml down   (Daten bleiben erhalten)
+
+name: wartungsmanager
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: localonly_postgres_pw
+      POSTGRES_DB: wartungsmanager
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d wartungsmanager"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # Kein Host-Port: die DB ist nur im internen Compose-Netz erreichbar.
+
+  # Einmaliger, idempotenter Migrationslauf — GENAU der Produktionspfad
+  # (schema_migrations-Tracking) — und setzt die Rollen-Passwörter. Danach exit 0.
+  migrate:
+    image: postgres:16
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: localonly_postgres_pw
+      PGDATABASE: wartungsmanager
+      WM_APP_PASSWORD: localonly_app_pw
+      WM_MIGRATOR_PASSWORD: localonly_migrator_pw
+      MIGRATIONS_DIR: /work/db/migrations
+    volumes:
+      - ../db:/work/db:ro
+      - ./migrate.sh:/work/migrate.sh:ro
+    entrypoint: ["bash", "/work/migrate.sh"]
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    image: wartungsmanager/api:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      # Development: lokal über http://localhost — sonst käme das (Secure-)Login-Cookie
+      # nie an (AuthEndpoints: Secure = !IsDevelopment). Reine Ein-Rechner-Installation.
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__App: "Host=postgres;Database=wartungsmanager;Username=wm_app;Password=localonly_app_pw"
+      ConnectionStrings__Migrator: "Host=postgres;Database=wartungsmanager;Username=wm_migrator;Password=localonly_migrator_pw"
+      # Feste lokale Schlüssel ⇒ Anmeldungen/Feeds überleben einen Neustart. Nur lokal.
+      Auth__JwtSecret: "localonly-jwt-key-fuer-den-eigenen-rechner-nicht-oeffentlich-0123456789"
+      Feed__Secret: "localonly-feed-secret-fuer-den-eigenen-rechner-0123456789abcdef"
+      Jobs__Enabled: "true"
+      # Ohne Mail-Host werden Erinnerungs-Mails NUR geloggt (kein echter Versand).
+      # Für echten Versand hier die SMTP-Zugangsdaten setzen (siehe compose.prod.yml).
+      Mail__Host: ""
+    # Kein Host-Port: nur die Weboberfläche (web) spricht die API an (internes Netz).
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.frontend
+    image: wartungsmanager/frontend:latest
+    restart: unless-stopped
+    depends_on:
+      api:
+        # Startet erst, wenn die API DB-bereit ist (Dockerfile-HEALTHCHECK /health/ready).
+        condition: service_healthy
+    environment:
+      WM_DOMAIN: ":80"   # reines HTTP, kein TLS/ACME — lokaler Betrieb
+    ports:
+      - "8080:80"        # Browser: http://localhost:8080
+
+volumes:
+  pgdata:   # die Datenbank überlebt Neustarts und „down" (nur „down -v" löscht sie)
