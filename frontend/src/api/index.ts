@@ -16,17 +16,19 @@ import { createMockReschedule } from './mockReschedule'
 import { createMockTechnicians } from './mockTechnicians'
 import { createMockQuotes } from './mockQuotes'
 import { createMockInvoices } from './mockInvoices'
+import { createMockReports } from './mockReports'
 import {
   createHttpAuth, createHttpCustomers, createHttpTasks, createHttpAssets, createHttpProtocols,
   createHttpFeed, createHttpMe, createHttpUsers, createHttpOrgSettings, createHttpAudit,
   createHttpJobs, createHttpReschedule, createHttpTechnicians, createHttpQuotes,
-  createHttpCompanyProfile, createHttpInvoices,
+  createHttpCompanyProfile, createHttpInvoices, createHttpReports,
 } from './http/httpApis'
 import { isNativePlatform } from './platform'
 import { capacitorSecureStore, webSessionStore } from './refreshStore'
 import type {
   AssetsApi, AuditApi, AuthApi, CustomersApi, FeedApi, JobsApi, MeApi, OrgSettingsApi, ProtocolsApi,
   RescheduleApi, TasksApi, TechniciansApi, UsersApi, QuotesApi, CompanyProfileApi, InvoicesApi,
+  ReportsApi,
 } from './types'
 
 const useReal = import.meta.env.VITE_API_MODE === 'real'
@@ -47,6 +49,7 @@ let techniciansApi: TechniciansApi
 let quotesApi: QuotesApi
 let companyProfileApi: CompanyProfileApi
 let invoicesApi: InvoicesApi
+let reportsApi: ReportsApi
 
 if (useReal) {
   // Stufe-2.2: In der nativen App (Capacitor) reist der Refresh-Token im Body und
@@ -71,6 +74,7 @@ if (useReal) {
   quotesApi = createHttpQuotes()
   companyProfileApi = createHttpCompanyProfile()
   invoicesApi = createHttpInvoices()
+  reportsApi = createHttpReports()
 } else {
   authApi = createMockAuth()
   feedApi = createMockFeed()
@@ -111,10 +115,16 @@ if (useReal) {
       return { taxRatePercent: s.quoteTaxRatePercent, smallBusiness: s.smallBusiness, paymentTermDays: c.defaultPaymentTermDays }
     },
   })
+  // D4: Auswertungs-Mock aggregiert aus den Mock-Listen (Rechnungen/Angebote/Mängel).
+  reportsApi = createMockReports({
+    listInvoices: () => invoicesApi.list(1, 500).then((p) => p.items),
+    listQuotes: () => quotesApi.list(1, 500).then((p) => p.items),
+    listDefects: () => protocolsApi.listDefects(),
+  })
 }
 
 export {
   authApi, customersApi, tasksApi, assetsApi, protocolsApi, feedApi, meApi, usersApi,
   orgSettingsApi, auditApi, jobsApi, rescheduleApi, techniciansApi, quotesApi, companyProfileApi,
-  invoicesApi,
+  invoicesApi, reportsApi,
 }

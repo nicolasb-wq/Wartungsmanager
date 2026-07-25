@@ -3,6 +3,20 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Auswertungen (D4)** (2026-07-25, ADR-0065): neue Büro-Seite mit **Jahres-Kennzahlen** über
+   die vorhandenen Belege (**keine Datenmodell-Änderung**). Alle vier (Nutzerwahl): **Umsatz**
+   (bezahlte Rechnungen, mit Monatsbalken), **Offene Posten** (gestellt/unbezahlt + überfällig),
+   **Angebots-Erfolgsquote** (angenommen/abgelehnt + offenes Volumen), **Wartungen & Mängel**
+   (erledigte Protokolle + offene Mängel). **Jahr umschaltbar** (←/→, Zukunft gesperrt); „Aktuell"-
+   Kacheln (Momentanwert) und „Jahr n"-Kacheln getrennt dargestellt. Ein Read-Endpoint
+   `GET /reports/yearly?year=` (office-only), **live aggregiert, kein Cache**; Geld über dieselbe
+   `QuoteMath`. **Ehrliche Grenze:** In-Memory-Aggregation (für Betriebsgröße unkritisch); Umsatz =
+   bezahlte Rechnungen (Ist-Prinzip), **keine Buchhaltung/Gewinn**; Demo-Mock zählt erledigte
+   Wartungen nicht mit (→ 0). **Bewiesen:** +3 Integration (gemischter Datensatz → alle Kennzahlen
+   exakt: Umsatz 11900 im März, offen 29750/überfällig 5950, Angebote 1/1/1 + Vol. 35700, 1 Wartung,
+   1 Mangel; fremde Org 0; 401) → 227 Integration; tsc+Build grün, 183 Vitest; **Browser-E2E**
+   `auswertung-e2e.mjs` (bezahlte Rechnung → Seite zeigt 119,00 € Jahresumsatz; Jahr umschaltbar)
+   grün, in `run-all-e2e.sh`.
 - ✅ **Rechnung als PDF (D2b, schließt D2 ab)** (2026-07-25, ADR-0064): die Bildschirm-Rechnung aus
    D2a ist als **PDF herunterladbar** (Knopf auf der Rechnungs-Detailseite). Gleiche Chromium-
    Pipeline wie Protokoll-/Angebots-PDF. Zeigt Absender, Empfänger, **Rechnungsnummer, Rechnungs-

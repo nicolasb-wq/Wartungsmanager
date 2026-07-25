@@ -663,6 +663,32 @@ export interface InvoicesApi {
   downloadPdf(id: string): Promise<Blob>
 }
 
+// ---- D4 (ADR-0065): Auswertungen ----
+export interface YearlyReport {
+  year: number
+  /** Umsatz = bezahlte Rechnungen (Zahldatum im Jahr); Monatsaufschlüsselung (12 Werte). */
+  revenuePaidCents: number
+  revenueByMonthCents: number[]
+  /** Offene Posten = gestellte, unbezahlte Rechnungen (aktueller Momentanwert). */
+  openInvoicesCents: number
+  openInvoicesCount: number
+  overdueInvoicesCents: number
+  overdueInvoicesCount: number
+  /** Angebote im Jahr erstellt + aktuelles offenes Volumen (versendet, unentschieden). */
+  quotesTotal: number
+  quotesAccepted: number
+  quotesRejected: number
+  quotesOpen: number
+  openQuoteVolumeCents: number
+  /** Erledigte Wartungen (im Jahr) + aktuell offene Mängel. */
+  protocolsCompleted: number
+  openDefects: number
+}
+
+export interface ReportsApi {
+  yearly(year: number): Promise<YearlyReport>
+}
+
 /** Checklisten-Vorlage einer Aufgabe (Offline-Start): die Prüfpunkte OHNE Item-Ids.
  *  Der Client cacht sie online, um offline dasselbe Gerüst zu bauen wie der Server. */
 export interface ChecklistItemTemplate {

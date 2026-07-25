@@ -13,7 +13,7 @@ import type {
   RetentionInfo, Room, TasksApi, Technician, TechnicianMessage, TechnicianOverview, TechniciansApi,
   UserInput, UserRole, UsersApi, UserRow, WartungsPhoto,
   QuotesApi, QuoteDetail, QuoteListRow, CompanyProfile, CompanyProfileApi,
-  InvoicesApi, InvoiceDetail, InvoiceListRow,
+  InvoicesApi, InvoiceDetail, InvoiceListRow, ReportsApi, YearlyReport,
 } from '../types'
 
 // ---- D1 (ADR-0060): Angebote ----
@@ -41,6 +41,13 @@ export function createHttpInvoices(): InvoicesApi {
     setStatus: (id, status) =>
       apiFetch<InvoiceDetail>(`/invoices/${id}/status`, { method: 'POST', body: { status } }),
     downloadPdf: (id) => apiFetchBlob(`/invoices/${id}/pdf`),
+  }
+}
+
+// ---- D4 (ADR-0065): Auswertungen (office-only) ----
+export function createHttpReports(): ReportsApi {
+  return {
+    yearly: (year) => apiFetch<YearlyReport>(`/reports/yearly?year=${year}`),
   }
 }
 
