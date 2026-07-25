@@ -16,6 +16,7 @@ import Protokoll from './pages/Protokoll'
 import Verkaufschancen from './pages/Verkaufschancen'
 import Einstellungen from './pages/Einstellungen'
 import Techniker from './pages/Techniker'
+import Einsatzplan from './pages/Einsatzplan'
 import Nachrichten from './pages/Nachrichten'
 
 // `office` ⇒ nur Büro/Admin (Techniker-Übersicht), `tech` ⇒ nur Techniker
@@ -27,6 +28,7 @@ const nav: { to: string; label: string; office?: boolean; tech?: boolean }[] = [
   { to: '/aufgaben', label: 'Aufgaben' },
   { to: '/plan', label: 'Plan' },
   { to: '/techniker', label: 'Techniker', office: true },
+  { to: '/einsatzplan', label: 'Einsatzplan', office: true },
   { to: '/nachrichten', label: 'Nachrichten', tech: true },
   { to: '/chancen', label: 'Chancen' },
   { to: '/einstellungen', label: 'Einstellungen' },
@@ -122,6 +124,7 @@ export default function App() {
           <Route path="aufgaben" element={<Aufgaben />} />
           <Route path="plan" element={<Plan />} />
           <Route path="techniker" element={<Techniker />} />
+          <Route path="einsatzplan" element={<Einsatzplan />} />
           <Route path="nachrichten" element={<Nachrichten />} />
           <Route path="heute" element={<Heute />} />
           <Route path="protokoll/:protocolId" element={<Protokoll />} />

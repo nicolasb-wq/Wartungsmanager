@@ -3,6 +3,16 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Einsatzplan „wer hat wann was" (C4, schließt Block C ab)** (2026-07-23, ADR-0059):
+   neue Büro-Seite (office-only) mit Raster Techniker × Tage, **umschaltbar Woche/Tag**, plus
+   eigene **„Nicht zugewiesen"-Zeile** für terminierte Aufgaben ohne Techniker (Nutzerwahl).
+   Navigation ←/Heute/→; heutiger Tag hervorgehoben; Termine je Tag nach Uhrzeit. **Rein
+   Frontend, kein neuer Endpunkt/Schema** — reine Sicht auf `tasksApi.list()` (hat schon
+   technicianId/scheduledStart/Kunde/Anlage/Ort) + technicians, offline über den Read-Cache.
+   Rasterlogik rein in `lib/dispatch.ts` (unit-getestet). **Ehrliche Grenze:** nur-lesen
+   (Umterminieren/Zuweisen bleibt in „Aufgaben"; kein Drag&Drop); Tag nach lokaler Zeit.
+   **Bewiesen:** +4 Vitest (Gruppierung/Sortierung/Nicht-zugewiesen/leer/unbekannt) → 179
+   Vitest; Playwright-Smoke (Raster + Woche/Tag-Umschalter + Navigation) grün; tsc+Build grün.
 - ✅ **PLZ-Nähe zweistufig (C3)** (2026-07-23, ADR-0058): die Nähe-Vorschläge beim login-losen
    Verschieben (③) werden feiner — statt nur der 2-stelligen Leitregion („20") zählt zuerst die
    engere **3-stellige** Region („200"). `PlzProximity.Tier` liefert die Stufe (0 = 3-stellig
