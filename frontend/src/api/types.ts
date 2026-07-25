@@ -703,6 +703,29 @@ export interface InvoiceLineInput {
   sourceMaterialId?: string | null
 }
 
+/** Offene-Posten-Zeile: gestellte, noch offene Rechnung mit Mahnstand. openCents = Betrag + Mahngebühr. */
+export interface OpenInvoiceRow {
+  id: string
+  number: number | null
+  customerName: string
+  grossCents: number
+  reminderFeeCents: number
+  openCents: number
+  issuedOn: string | null
+  dueOn: string | null
+  reminderLevel: number
+  lastRemindedOn: string | null
+}
+
+/** Summe der Offenen Posten (Anzahl + offener Gesamtbetrag, davon überfällig). */
+export interface OpenItemsSummary {
+  items: OpenInvoiceRow[]
+  count: number
+  openTotalCents: number
+  overdueCount: number
+  overdueOpenCents: number
+}
+
 export interface InvoicesApi {
   list(page: number, pageSize?: number): Promise<Paged<InvoiceListRow>>
   get(id: string): Promise<InvoiceDetail>
@@ -716,6 +739,8 @@ export interface InvoicesApi {
   sendEmail(id: string, input: SendDocumentEmailInput): Promise<SendDocumentEmailResult>
   /** Mahnwesen (ADR-0070) — Mahnung zur überfälligen Rechnung senden (eskaliert die Stufe). */
   sendReminder(id: string, input: SendDocumentEmailInput): Promise<ReminderResult>
+  /** Offene Posten: gestellte, noch nicht bezahlte Rechnungen (überfällige zuerst) + Summen. */
+  openItems(): Promise<OpenItemsSummary>
 }
 
 // ---- D4 (ADR-0065): Auswertungen ----

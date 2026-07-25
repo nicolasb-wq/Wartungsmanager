@@ -23,6 +23,7 @@ import Einsatzplan from './pages/Einsatzplan'
 import Angebote from './pages/Angebote'
 import AngebotDetail from './pages/AngebotDetail'
 import Rechnungen from './pages/Rechnungen'
+import OffenePosten from './pages/OffenePosten'
 import RechnungDetail from './pages/RechnungDetail'
 import Auswertungen from './pages/Auswertungen'
 import Lager from './pages/Lager'
@@ -51,6 +52,7 @@ const NAV: NavEntry[] = [
     { to: '/chancen', label: 'Chancen' },
     { to: '/angebote', label: 'Angebote', office: true },
     { to: '/rechnungen', label: 'Rechnungen', office: true },
+    { to: '/offene-posten', label: 'Offene Posten', office: true },
   ] },
   { to: '/nachrichten', label: 'Nachrichten', tech: true },
   { to: '/lager', label: 'Lager', office: true },
@@ -189,6 +191,7 @@ export default function App() {
           <Route path="angebote/:id" element={<AngebotDetail />} />
           <Route path="rechnungen" element={<Rechnungen />} />
           <Route path="rechnungen/:id" element={<RechnungDetail />} />
+          <Route path="offene-posten" element={<OffenePosten />} />
           <Route path="auswertungen" element={<Auswertungen />} />
           <Route path="lager" element={<Lager />} />
           <Route path="lager/:id" element={<LagerDetail />} />

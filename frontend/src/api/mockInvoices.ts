@@ -189,5 +189,25 @@ export function createMockInvoices(deps: {
       inv.reminderFeeCents = fee
       return { sentTo: to, testMode: false, level, stageLabel: dunningStageLabel(level), feeCents: fee, totalCents: total }
     },
+
+    async openItems() {
+      const heute = isoDate(new Date())
+      const rows = invoices.filter((i) => i.status === 'issued').map((i) => {
+        const gross = grossCents(subtotalCents(i.lines), i.taxRatePercent, i.smallBusiness)
+        return {
+          id: i.id, number: i.number, customerName: i.customerName,
+          grossCents: gross, reminderFeeCents: i.reminderFeeCents, openCents: gross + i.reminderFeeCents,
+          issuedOn: i.issuedOn, dueOn: i.dueOn, reminderLevel: i.reminderLevel, lastRemindedOn: i.lastRemindedOn,
+        }
+      }).sort((a, b) => (a.dueOn ?? '9999').localeCompare(b.dueOn ?? '9999')
+        || (a.number ?? 1e9) - (b.number ?? 1e9))
+      const overdue = rows.filter((r) => r.dueOn !== null && r.dueOn < heute)
+      return {
+        items: rows, count: rows.length,
+        openTotalCents: rows.reduce((s, r) => s + r.openCents, 0),
+        overdueCount: overdue.length,
+        overdueOpenCents: overdue.reduce((s, r) => s + r.openCents, 0),
+      }
+    },
   }
 }

@@ -26,6 +26,16 @@ public sealed record InvoiceListRow(
     Guid Id, int? Number, string CustomerName, string Status,
     long GrossCents, DateOnly? IssuedOn, DateOnly? DueOn, DateOnly? PaidOn, DateTimeOffset CreatedAt);
 
+/// <summary>Offene-Posten-Zeile: eine gestellte, noch nicht bezahlte Rechnung mit Mahnstand.
+/// <see cref="OpenCents"/> = Rechnungsbetrag + aktuell fällige Mahngebühr (die tatsächliche Forderung).</summary>
+public sealed record OpenInvoiceRow(
+    Guid Id, int? Number, string CustomerName, long GrossCents, long ReminderFeeCents, long OpenCents,
+    DateOnly? IssuedOn, DateOnly? DueOn, int ReminderLevel, DateOnly? LastRemindedOn);
+
+/// <summary>Summe der Offenen Posten (Anzahl + offener Gesamtbetrag, davon überfällig).</summary>
+public sealed record OpenItemsSummary(
+    IReadOnlyList<OpenInvoiceRow> Items, int Count, long OpenTotalCents, int OverdueCount, long OverdueOpenCents);
+
 /// <summary>Eingabe-Position (Entwurf bearbeiten). SourceMaterialId (optional) bucht beim
 /// Stellen der Rechnung einen Lager-Abgang.</summary>
 public sealed record InvoiceLineInput(string Description, decimal Quantity, int UnitPriceCents, Guid? SourceMaterialId);
@@ -126,6 +136,41 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
 
     public Task<int> CountAsync(CancellationToken ct = default)
         => ctx.InTxAsync(() => ctx.Invoices.AsNoTracking().CountAsync(ct));
+
+    /// <summary>Offene Posten: alle GESTELLTEN (noch nicht bezahlten/stornierten) Rechnungen, die
+    /// älteste Fälligkeit zuerst (überfällige oben). Offener Betrag = Rechnungsbetrag + fällige
+    /// Mahngebühr. „Überfällig" = Fälligkeit vor heute.</summary>
+    public Task<OpenItemsSummary> OpenItemsAsync(CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var rows = await ctx.Invoices.AsNoTracking()
+                .Where(i => i.Status == InvoiceStatus.Issued)
+                .Select(i => new
+                {
+                    i.Id, i.Number, i.CustomerId, i.TaxRatePercent, i.SmallBusiness,
+                    i.IssuedOn, i.DueOn, i.ReminderLevel, i.ReminderFeeCents, i.LastRemindedOn,
+                    Lines = i.Lines.Select(l => new { l.Quantity, l.UnitPriceCents }).ToList(),
+                }).ToListAsync(ct);
+
+            var names = await CustomerNames(rows.Select(r => r.CustomerId), ct);
+            var items = rows.Select(r =>
+            {
+                var sub = QuoteMath.SubtotalCents(r.Lines.Select(l => (l.Quantity, l.UnitPriceCents)));
+                var gross = QuoteMath.GrossCents(sub, r.TaxRatePercent, r.SmallBusiness);
+                return new OpenInvoiceRow(
+                    r.Id, r.Number, names.GetValueOrDefault(r.CustomerId, "—"),
+                    gross, r.ReminderFeeCents, gross + r.ReminderFeeCents,
+                    r.IssuedOn, r.DueOn, r.ReminderLevel, r.LastRemindedOn);
+            })
+            // Fälligkeit aufsteigend (früheste/überfälligste oben); ohne Fälligkeit ans Ende.
+            .OrderBy(x => x.DueOn ?? DateOnly.MaxValue).ThenBy(x => x.Number ?? int.MaxValue)
+            .ToList();
+
+            var overdue = items.Where(x => x.DueOn is { } d && d < Today).ToList();
+            return new OpenItemsSummary(
+                items, items.Count, items.Sum(x => x.OpenCents),
+                overdue.Count, overdue.Sum(x => x.OpenCents));
+        }, ct);
 
     public Task<InvoiceDetail?> GetAsync(Guid id, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>

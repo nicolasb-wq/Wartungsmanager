@@ -81,6 +81,17 @@ try {
   await page.getByText('Gemahnt').waitFor({ timeout: 10000 })
   const naechste = await page.getByTestId('rechnung-mahnen').textContent()
   check(naechste?.includes('1. Mahnung') === true, `Nächste Stufe eskaliert auf „1. Mahnung" (${naechste?.trim()})`)
+
+  // Offene Posten: die überfällige, gemahnte Rechnung erscheint dort mit Mahnstand + offenem Betrag.
+  await page.getByRole('link', { name: 'Verkauf' }).first().click()
+  await page.getByRole('link', { name: 'Offene Posten' }).first().click()
+  await page.waitForURL(/\/offene-posten$/i, { timeout: 15000 })
+  const zeile = page.locator('tr', { has: page.getByRole('link', { name: '#1', exact: true }) })
+  await zeile.waitFor({ timeout: 15000 })
+  const zeileText = await zeile.textContent()
+  check(!!zeileText && zeileText.includes('Zahlungserinnerung') && zeileText.includes('476,00'),
+    `Offener Posten mit Mahnstand + Betrag gelistet (${zeileText?.replace(/\s+/g, ' ').trim()})`)
+  check((await page.getByText('Davon überfällig').isVisible()), 'Kennzahl „Davon überfällig" sichtbar')
 } catch (e) {
   console.error('FEHLER:', e.message); ok = false
 } finally {

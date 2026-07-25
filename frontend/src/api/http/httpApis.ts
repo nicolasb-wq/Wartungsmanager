@@ -14,7 +14,7 @@ import type {
   UserInput, UserRole, UsersApi, UserRow, WartungsPhoto,
   QuotesApi, QuoteDetail, QuoteListRow, CompanyProfile, CompanyProfileApi, LegalApi, LegalTexts,
   SendDocumentEmailResult,
-  InvoicesApi, InvoiceDetail, InvoiceListRow, ReminderResult, ReportsApi, YearlyReport,
+  InvoicesApi, InvoiceDetail, InvoiceListRow, ReminderResult, OpenItemsSummary, ReportsApi, YearlyReport,
   MaterialsApi, MaterialRow, MaterialDetail,
 } from '../types'
 
@@ -49,6 +49,7 @@ export function createHttpInvoices(): InvoicesApi {
       apiFetch<SendDocumentEmailResult>(`/invoices/${id}/email`, { method: 'POST', body: input }),
     sendReminder: (id, input) =>
       apiFetch<ReminderResult>(`/invoices/${id}/reminder`, { method: 'POST', body: input }),
+    openItems: () => apiFetch<OpenItemsSummary>('/invoices/open'),
   }
 }
 

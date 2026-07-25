@@ -30,6 +30,10 @@ public static class InvoiceEndpoints
             return Results.Ok(new Paged<InvoiceListRow>(items, p.Page, p.PageSize, await repo.CountAsync(ct)));
         });
 
+        // Offene Posten: gestellte, noch nicht bezahlte Rechnungen (überfällige zuerst) + Summen.
+        api.MapGet("/open", async (InvoiceRepository repo, CancellationToken ct) =>
+            Results.Ok(await repo.OpenItemsAsync(ct)));
+
         api.MapGet("/{id:guid}", async (Guid id, InvoiceRepository repo, CancellationToken ct) =>
         {
             var i = await repo.GetAsync(id, ct);
