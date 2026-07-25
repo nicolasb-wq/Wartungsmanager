@@ -4,14 +4,12 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { quotesApi } from '../api'
 import { formatCents } from '../lib/money'
+import StatusBadge from '../components/StatusBadge'
+import { QUOTE_TONE } from '../lib/statusBadge'
 import type { QuoteStatus } from '../api/types'
 
 export const QUOTE_STATUS_LABEL: Record<QuoteStatus, string> = {
   draft: 'Entwurf', sent: 'Gesendet', accepted: 'Angenommen', rejected: 'Abgelehnt',
-}
-const STATUS_CLASS: Record<QuoteStatus, string> = {
-  draft: 'text-(--color-ink-muted)', sent: 'text-(--color-accent)',
-  accepted: 'text-(--color-ok)', rejected: 'text-(--color-warn)',
 }
 
 export default function Angebote() {
@@ -50,7 +48,10 @@ export default function Angebote() {
                     </Link>
                   </td>
                   <td className="p-2">{quote.customerName}</td>
-                  <td className={`p-2 ${STATUS_CLASS[quote.status]}`}>{QUOTE_STATUS_LABEL[quote.status]}</td>
+                  <td className="p-2">
+                    <StatusBadge tone={QUOTE_TONE[quote.status]} label={QUOTE_STATUS_LABEL[quote.status]}
+                      testid="angebote-status" />
+                  </td>
                   <td className="p-2 text-right tabular-nums">{formatCents(quote.grossCents)}</td>
                 </tr>
               ))}

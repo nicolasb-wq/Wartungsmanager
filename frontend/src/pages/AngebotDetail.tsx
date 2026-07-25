@@ -8,6 +8,8 @@ import { ApiError } from '../api/http/client'
 import { formatCents, grossCents, parseEuroToCents, subtotalCents, taxCents } from '../lib/money'
 import type { QuoteStatus, MaterialRow } from '../api/types'
 import { QUOTE_STATUS_LABEL } from './Angebote'
+import StatusBadge from '../components/StatusBadge'
+import { QUOTE_TONE } from '../lib/statusBadge'
 import MaterialPicker from '../components/MaterialPicker'
 import SendDocumentDialog from '../components/SendDocumentDialog'
 import { defaultQuoteEmail } from '../lib/documentEmail'
@@ -118,7 +120,7 @@ export default function AngebotDetail() {
       <Link to="/angebote" className="text-sm text-(--color-accent) hover:underline">← Angebote</Link>
       <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="text-xl font-semibold">Angebot #{d.number}</h1>
-        <span className="text-sm text-(--color-ink-muted)">{QUOTE_STATUS_LABEL[d.status]}</span>
+        <StatusBadge tone={QUOTE_TONE[d.status]} label={QUOTE_STATUS_LABEL[d.status]} testid="angebot-status" />
       </div>
       <p className="mt-1 text-sm text-(--color-ink-muted)">
         {d.customerName}{d.smallBusiness ? ' · Kleinunternehmer (keine MwSt)' : ` · MwSt ${d.taxRatePercent}%`}

@@ -9,6 +9,8 @@ import { ApiError } from '../api/http/client'
 import { formatCents, grossCents, parseEuroToCents, subtotalCents, taxCents } from '../lib/money'
 import type { InvoiceStatus, MaterialRow } from '../api/types'
 import { INVOICE_STATUS_LABEL } from './Rechnungen'
+import StatusBadge from '../components/StatusBadge'
+import { INVOICE_TONE } from '../lib/statusBadge'
 import MaterialPicker from '../components/MaterialPicker'
 import SendDocumentDialog from '../components/SendDocumentDialog'
 import { defaultInvoiceEmail } from '../lib/documentEmail'
@@ -119,7 +121,7 @@ export default function RechnungDetail() {
         <h1 className="text-xl font-semibold">
           {d.number === null ? 'Rechnung (Entwurf)' : `Rechnung #${d.number}`}
         </h1>
-        <span className="text-sm text-(--color-ink-muted)">{INVOICE_STATUS_LABEL[d.status]}</span>
+        <StatusBadge tone={INVOICE_TONE[d.status]} label={INVOICE_STATUS_LABEL[d.status]} testid="rechnung-status" />
       </div>
       <p className="mt-1 text-sm text-(--color-ink-muted)">
         {d.customerName}{d.smallBusiness ? ' · Kleinunternehmer (keine MwSt)' : ` · MwSt ${d.taxRatePercent}%`}

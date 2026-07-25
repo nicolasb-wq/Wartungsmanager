@@ -6,14 +6,12 @@ import { Link, useNavigate } from 'react-router-dom'
 import { customersApi, invoicesApi } from '../api'
 import { ApiError } from '../api/http/client'
 import { formatCents } from '../lib/money'
+import StatusBadge from '../components/StatusBadge'
+import { INVOICE_TONE } from '../lib/statusBadge'
 import type { InvoiceStatus } from '../api/types'
 
 export const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
   draft: 'Entwurf', issued: 'Gestellt', paid: 'Bezahlt', cancelled: 'Storniert',
-}
-const STATUS_CLASS: Record<InvoiceStatus, string> = {
-  draft: 'text-(--color-ink-muted)', issued: 'text-(--color-accent)',
-  paid: 'text-(--color-ok)', cancelled: 'text-(--color-warn)',
 }
 
 function formatDate(iso: string | null): string {
@@ -69,7 +67,10 @@ export default function Rechnungen() {
                       </Link>
                     </td>
                     <td className="p-2">{inv.customerName}</td>
-                    <td className={`p-2 ${STATUS_CLASS[inv.status]}`}>{INVOICE_STATUS_LABEL[inv.status]}</td>
+                    <td className="p-2">
+                      <StatusBadge tone={INVOICE_TONE[inv.status]} label={INVOICE_STATUS_LABEL[inv.status]}
+                        testid="rechnungen-status" />
+                    </td>
                     <td className={`p-2 ${overdue ? 'font-medium text-(--color-overdue)' : ''}`}>
                       {formatDate(inv.dueOn)}{overdue ? ' · überfällig' : ''}
                     </td>
