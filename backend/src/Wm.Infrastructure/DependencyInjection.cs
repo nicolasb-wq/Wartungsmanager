@@ -62,6 +62,7 @@ public static class DependencyInjection
         services.AddScoped<ReminderPlanningService>();
 
         // B6: CRUD-Repositories (reiner Datenzugriff, direkt von Endpoints genutzt).
+        services.AddScoped<Repositories.QuoteRepository>();   // D1 (ADR-0060)
         services.AddScoped<Repositories.CustomerRepository>();
         services.AddScoped<Repositories.AssetsRepository>();
         services.AddScoped<Repositories.PlanRepository>();

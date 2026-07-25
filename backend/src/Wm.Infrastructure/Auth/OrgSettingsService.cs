@@ -9,7 +9,8 @@ namespace Wm.Infrastructure.Auth;
 /// Erinnerungen an die Betriebsadresse statt an Kunden.</summary>
 public sealed record OrgSettings(
     bool ExternalMailTestMode, bool ExternalRemindersEnabled, IReadOnlyList<int> ReminderLeadDaysList,
-    int DefaultWeeklyCapacity);   // C2 (ADR-0057): org-weite Soll-Kapazität (Termine/Woche)
+    int DefaultWeeklyCapacity,   // C2 (ADR-0057): org-weite Soll-Kapazität (Termine/Woche)
+    int QuoteTaxRatePercent, bool SmallBusiness);   // D1 (ADR-0060): MwSt für neue Angebote
 
 /// <summary>
 /// Liest/aktualisiert die org-eigenen Versand-Einstellungen (RLS-scoped auf die
@@ -23,7 +24,7 @@ public sealed class OrgSettingsService(WmDbContext ctx, ITenantContext tenant)
             .Where(o => o.Id == tenant.RequiredOrganizationId)
             .Select(o => new OrgSettings(
                 o.ExternalMailTestMode, o.ExternalRemindersEnabled, o.ReminderLeadDaysList,
-                o.DefaultWeeklyCapacity))
+                o.DefaultWeeklyCapacity, o.QuoteTaxRatePercent, o.SmallBusiness))
             .Cast<OrgSettings?>()
             .SingleOrDefaultAsync(ct), ct);
 
@@ -45,7 +46,7 @@ public sealed class OrgSettingsService(WmDbContext ctx, ITenantContext tenant)
     /// (null unbekannt). Die Liste MUSS bereits normalisiert/validiert sein.</summary>
     public Task<OrgSettings?> UpdateAsync(
         bool testMode, bool remindersEnabled, IReadOnlyList<int> leadDaysList, int defaultWeeklyCapacity,
-        CancellationToken ct = default)
+        int quoteTaxRatePercent, bool smallBusiness, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
             var arr = leadDaysList.ToArray();
@@ -55,8 +56,11 @@ public sealed class OrgSettingsService(WmDbContext ctx, ITenantContext tenant)
                     .SetProperty(o => o.ExternalMailTestMode, testMode)
                     .SetProperty(o => o.ExternalRemindersEnabled, remindersEnabled)
                     .SetProperty(o => o.ReminderLeadDaysList, arr)
-                    .SetProperty(o => o.DefaultWeeklyCapacity, defaultWeeklyCapacity), ct);
+                    .SetProperty(o => o.DefaultWeeklyCapacity, defaultWeeklyCapacity)
+                    .SetProperty(o => o.QuoteTaxRatePercent, quoteTaxRatePercent)
+                    .SetProperty(o => o.SmallBusiness, smallBusiness), ct);
             if (affected == 0) return null;
-            return new OrgSettings(testMode, remindersEnabled, arr, defaultWeeklyCapacity);
+            return new OrgSettings(testMode, remindersEnabled, arr, defaultWeeklyCapacity,
+                quoteTaxRatePercent, smallBusiness);
         }, ct);
 }

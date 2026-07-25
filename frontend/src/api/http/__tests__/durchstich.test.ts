@@ -294,7 +294,7 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
 
     const updated = await orgSettings.update({
       externalMailTestMode: false, externalRemindersEnabled: true, reminderLeadDaysList: [14, 3],
-      defaultWeeklyCapacity: 15,
+      defaultWeeklyCapacity: 15, quoteTaxRatePercent: 19, smallBusiness: false,
     })
     expect(updated.externalMailTestMode).toBe(false)
     expect(updated.reminderLeadDaysList).toEqual([14, 3])   // normalisiert (absteigend)
@@ -302,7 +302,7 @@ describe.runIf(HOST)('C1 Durchstich Frontend ↔ Backend', () => {
     expect((await me.get()).externalMailTestMode).toBe(false)
 
     // Zurücksetzen, damit die Reihenfolge anderer Fälle keine Rolle spielt.
-    await orgSettings.update({ externalMailTestMode: true, externalRemindersEnabled: true, reminderLeadDaysList: [7, 2, 1], defaultWeeklyCapacity: 15 })
+    await orgSettings.update({ externalMailTestMode: true, externalRemindersEnabled: true, reminderLeadDaysList: [7, 2, 1], defaultWeeklyCapacity: 15, quoteTaxRatePercent: 19, smallBusiness: false })
 
     // Die Änderung ist im Aktivitätsprotokoll nachvollziehbar (append-only).
     const log = await audit.list(1, 20)

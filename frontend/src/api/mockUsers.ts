@@ -12,6 +12,7 @@ const ADMIN_ID = '00000000-0000-0000-0000-0000000000a1'
 const demoOrg: OrgSettings = {
   externalMailTestMode: true, externalRemindersEnabled: true, reminderLeadDaysList: [7, 2, 1],
   defaultWeeklyCapacity: 15,   // C2 (ADR-0057)
+  quoteTaxRatePercent: 19, smallBusiness: false,   // D1 (ADR-0060)
 }
 
 export function createMockMe(): MeApi {
@@ -34,6 +35,8 @@ export function createMockOrgSettings(): OrgSettingsApi {
       demoOrg.externalRemindersEnabled = settings.externalRemindersEnabled
       demoOrg.reminderLeadDaysList = settings.reminderLeadDaysList
       demoOrg.defaultWeeklyCapacity = settings.defaultWeeklyCapacity
+      demoOrg.quoteTaxRatePercent = settings.quoteTaxRatePercent
+      demoOrg.smallBusiness = settings.smallBusiness
       return { ...demoOrg }
     },
   }

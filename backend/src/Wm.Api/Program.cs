@@ -20,6 +20,7 @@ using Wm.Api.Feed;
 using Wm.Api.Jobs;
 using Wm.Api.Protocols;
 using Wm.Api.Reschedule;
+using Wm.Api.Sales;
 using Wm.Api.Tasks;
 using Wm.Api.Technicians;
 using Wm.Api.Users;
@@ -335,6 +336,7 @@ app.MapTechnicianMessageEndpoints();    // ADR-0052 (④b): Büro↔Techniker-Na
 app.MapProtocolEndpoints();
 app.MapPdfEndpoint();
 app.MapDefectEndpoints();
+app.MapQuoteEndpoints();   // D1 (ADR-0060): Angebote aus Mängeln
 app.MapJobEndpoints();
 app.MapFeedEndpoints();
 app.MapRescheduleEndpoints();   // ADR-0049: login-loses Verschieben (öffentlich)

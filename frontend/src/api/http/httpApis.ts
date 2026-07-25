@@ -12,7 +12,21 @@ import type {
   DigestPreview, Protocol, ProtocolItem, ProtocolsApi, ReminderRun, RescheduleApi, RescheduleView,
   RetentionInfo, Room, TasksApi, Technician, TechnicianMessage, TechnicianOverview, TechniciansApi,
   UserInput, UserRole, UsersApi, UserRow, WartungsPhoto,
+  QuotesApi, QuoteDetail, QuoteListRow,
 } from '../types'
+
+// ---- D1 (ADR-0060): Angebote ----
+export function createHttpQuotes(): QuotesApi {
+  return {
+    list: (page, pageSize = 20) =>
+      apiFetch<Paged<QuoteListRow>>(`/quotes?page=${page}&pageSize=${pageSize}`),
+    get: (id) => apiFetch<QuoteDetail>(`/quotes/${id}`),
+    create: (input) => apiFetch<QuoteDetail>('/quotes', { method: 'POST', body: input }),
+    update: (id, input) => apiFetch<QuoteDetail>(`/quotes/${id}`, { method: 'PUT', body: input }),
+    setStatus: (id, status) =>
+      apiFetch<QuoteDetail>(`/quotes/${id}/status`, { method: 'POST', body: { status } }),
+  }
+}
 
 // ---- D4: Org-Versand-/Testmodus-Einstellungen (admin-only) ----
 export function createHttpOrgSettings(): OrgSettingsApi {

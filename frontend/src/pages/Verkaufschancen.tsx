@@ -1,6 +1,7 @@
 // AP 7.4: bewusst NUR eine Liste — kein Board, kein Drag & Drop (Plan-Disziplin).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { protocolsApi } from '../api'
+import { useNavigate } from 'react-router-dom'
+import { protocolsApi, quotesApi } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
 import type { DefectStatus , DefectSeverity} from '../api/types'
@@ -17,12 +18,22 @@ const STATUS_LABEL: Record<DefectStatus, string> = {
 
 export default function Verkaufschancen() {
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const { isOffice } = useAuth()   // Status-Nachverfolgung ist Büro/Dispo (ADR-0014)
   const { data: defects } = useQuery({ queryKey: ['defects'], queryFn: protocolsApi.listDefects })
   const setStatus = useMutation({
     mutationFn: (p: { id: string; status: DefectStatus }) =>
       protocolsApi.setDefectStatus(p.id, p.status),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['defects'] }),
+  })
+  // D1 (ADR-0060): aus einem offenen Mangel ein Angebot erzeugen (Mangel → „angeboten").
+  const createQuote = useMutation({
+    mutationFn: (defectId: string) => quotesApi.create({ defectIds: [defectId] }),
+    onSuccess: (quote) => {
+      qc.invalidateQueries({ queryKey: ['defects'] })
+      qc.invalidateQueries({ queryKey: ['quotes'] })
+      navigate(`/angebote/${quote.id}`)
+    },
   })
 
   return (
@@ -37,6 +48,11 @@ export default function Verkaufschancen() {
       {setStatus.isError && (
         <p role="alert" className="mt-3 rounded-lg border border-(--color-overdue) bg-(--color-surface-raised) p-3 text-sm text-(--color-overdue)">
           Status nicht geändert: {setStatus.error instanceof ApiError ? setStatus.error.message : 'Verbindungsproblem'}.
+        </p>
+      )}
+      {createQuote.isError && (
+        <p role="alert" className="mt-3 rounded-lg border border-(--color-overdue) bg-(--color-surface-raised) p-3 text-sm text-(--color-overdue)">
+          Angebot nicht erstellt: {createQuote.error instanceof ApiError ? createQuote.error.message : 'Verbindungsproblem'}.
         </p>
       )}
       <div className="mt-3 space-y-2">
@@ -60,6 +76,12 @@ export default function Verkaufschancen() {
                 className="shrink-0 rounded-full border border-(--color-line) px-2 py-0.5 text-xs text-(--color-ink-muted)">
                 📷 Foto
               </span>
+            )}
+            {isOffice && d.status === 'open' && (
+              <button onClick={() => createQuote.mutate(d.id)} disabled={createQuote.isPending}
+                className="shrink-0 rounded border border-(--color-accent) px-2.5 py-1 text-sm font-medium text-(--color-accent) disabled:opacity-40">
+                {createQuote.isPending ? 'Erstellt …' : 'Angebot erstellen'}
+              </button>
             )}
             {!isOffice || DEFECT_TRANSITIONS[d.status].length === 0 ? (
               /* Techniker (nur Lesen) ODER terminal (done/dismissed, DefectStateMachine)

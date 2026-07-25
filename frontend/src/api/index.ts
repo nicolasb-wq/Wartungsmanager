@@ -14,16 +14,17 @@ import { createMockAudit } from './mockAudit'
 import { createMockJobs } from './mockJobs'
 import { createMockReschedule } from './mockReschedule'
 import { createMockTechnicians } from './mockTechnicians'
+import { createMockQuotes } from './mockQuotes'
 import {
   createHttpAuth, createHttpCustomers, createHttpTasks, createHttpAssets, createHttpProtocols,
   createHttpFeed, createHttpMe, createHttpUsers, createHttpOrgSettings, createHttpAudit,
-  createHttpJobs, createHttpReschedule, createHttpTechnicians,
+  createHttpJobs, createHttpReschedule, createHttpTechnicians, createHttpQuotes,
 } from './http/httpApis'
 import { isNativePlatform } from './platform'
 import { capacitorSecureStore, webSessionStore } from './refreshStore'
 import type {
   AssetsApi, AuditApi, AuthApi, CustomersApi, FeedApi, JobsApi, MeApi, OrgSettingsApi, ProtocolsApi,
-  RescheduleApi, TasksApi, TechniciansApi, UsersApi,
+  RescheduleApi, TasksApi, TechniciansApi, UsersApi, QuotesApi,
 } from './types'
 
 const useReal = import.meta.env.VITE_API_MODE === 'real'
@@ -41,6 +42,7 @@ let auditApi: AuditApi
 let jobsApi: JobsApi
 let rescheduleApi: RescheduleApi
 let techniciansApi: TechniciansApi
+let quotesApi: QuotesApi
 
 if (useReal) {
   // Stufe-2.2: In der nativen App (Capacitor) reist der Refresh-Token im Body und
@@ -62,6 +64,7 @@ if (useReal) {
   jobsApi = createHttpJobs()
   rescheduleApi = createHttpReschedule()
   techniciansApi = createHttpTechnicians()
+  quotesApi = createHttpQuotes()
 } else {
   authApi = createMockAuth()
   feedApi = createMockFeed()
@@ -82,9 +85,18 @@ if (useReal) {
     (taskId) => mockTasks._info(taskId),
     (taskId, status) => mockTasks._setStatus(taskId, status),
   )
+  // D1: Angebote-Mock nutzt den Mangel-Mock (Kunde ableiten, Mangel → „angeboten")
+  // und den Org-Mock (MwSt-Schnappschuss).
+  quotesApi = createMockQuotes({
+    listDefects: () => protocolsApi.listDefects(),
+    setDefectStatus: async (id, status) => { await protocolsApi.setDefectStatus(id, status) },
+    taxSettings: () => orgSettingsApi.get().then((s) => ({
+      taxRatePercent: s.quoteTaxRatePercent, smallBusiness: s.smallBusiness,
+    })),
+  })
 }
 
 export {
   authApi, customersApi, tasksApi, assetsApi, protocolsApi, feedApi, meApi, usersApi,
-  orgSettingsApi, auditApi, jobsApi, rescheduleApi, techniciansApi,
+  orgSettingsApi, auditApi, jobsApi, rescheduleApi, techniciansApi, quotesApi,
 }

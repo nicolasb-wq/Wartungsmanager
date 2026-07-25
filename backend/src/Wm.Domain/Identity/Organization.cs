@@ -22,5 +22,11 @@ public class Organization
     /// <summary>C2 (ADR-0057): org-weite Soll-Kapazität je Techniker (Termine/Woche); von
     /// <see cref="AppUser.WeeklyCapacity"/> je Techniker überschreibbar (Migration 033, CHECK 1–200).</summary>
     public int DefaultWeeklyCapacity { get; set; } = 15;
+    /// <summary>D1 (ADR-0060): nächste fortlaufende Angebotsnummer (Migration 034).</summary>
+    public int NextQuoteNumber { get; set; } = 1;
+    /// <summary>D1 (ADR-0060): MwSt-Satz für neue Angebote in Prozent (Standard 19).</summary>
+    public int QuoteTaxRatePercent { get; set; } = 19;
+    /// <summary>D1 (ADR-0060): Kleinunternehmer (§19 UStG) ⇒ neue Angebote weisen keine MwSt aus.</summary>
+    public bool SmallBusiness { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }

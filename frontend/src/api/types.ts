@@ -214,6 +214,10 @@ export interface OrgSettings {
   reminderLeadDaysList: number[]
   /** C2 (ADR-0057): org-weite Soll-Kapazität je Techniker (Termine/Woche), 1..200. */
   defaultWeeklyCapacity: number
+  /** D1 (ADR-0060): MwSt-Satz für neue Angebote in Prozent (0..100). */
+  quoteTaxRatePercent: number
+  /** D1 (ADR-0060): Kleinunternehmer (§19 UStG) ⇒ neue Angebote ohne MwSt. */
+  smallBusiness: boolean
 }
 
 export interface OrgSettingsApi {
@@ -516,6 +520,62 @@ export interface DefectRow {
   repairRecommended: boolean
   status: DefectStatus
   hasPhoto: boolean   // Foto vorhanden (Data-URL steht im Protokoll/PDF, nicht in der Liste)
+}
+
+// ---- D1 (ADR-0060): Angebote aus Mängeln ----
+export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'rejected'
+
+export interface QuoteListRow {
+  id: string
+  number: number
+  customerName: string
+  status: QuoteStatus
+  grossCents: number
+  createdAt: string
+}
+
+export interface QuoteLineView {
+  id: string
+  position: number
+  description: string
+  quantity: number
+  unitPriceCents: number
+  lineCents: number
+  sourceDefectId: string | null
+}
+
+export interface QuoteDetail {
+  id: string
+  number: number
+  customerId: string
+  customerName: string
+  status: QuoteStatus
+  taxRatePercent: number
+  smallBusiness: boolean
+  title: string | null
+  notes: string | null
+  createdAt: string
+  lines: QuoteLineView[]
+  subtotalCents: number
+  taxCents: number
+  grossCents: number
+}
+
+/** Eingabe-Position beim Bearbeiten eines Entwurfs. */
+export interface QuoteLineInput {
+  description: string
+  quantity: number
+  unitPriceCents: number
+}
+
+export interface QuotesApi {
+  list(page: number, pageSize?: number): Promise<Paged<QuoteListRow>>
+  get(id: string): Promise<QuoteDetail>
+  /** Erstellen: aus Mängeln (defectIds ⇒ Kunde abgeleitet, Mängel → „angeboten") ODER leer für customerId. */
+  create(input: { customerId?: string; defectIds?: string[]; title?: string }): Promise<QuoteDetail>
+  /** Entwurf bearbeiten (Betreff/Notiz + Positionen ersetzen). */
+  update(id: string, input: { title?: string; notes?: string; lines: QuoteLineInput[] }): Promise<QuoteDetail>
+  setStatus(id: string, status: QuoteStatus): Promise<QuoteDetail>
 }
 
 /** Checklisten-Vorlage einer Aufgabe (Offline-Start): die Prüfpunkte OHNE Item-Ids.

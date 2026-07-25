@@ -7,6 +7,7 @@ using Wm.Domain.Assets;
 using Wm.Domain.Crm;
 using Wm.Domain.Identity;
 using Wm.Domain.Maintenance;
+using Wm.Domain.Sales;
 using Wm.Domain.Messaging;
 // ImplicitUsings bringen System.Threading.Tasks mit — dessen TaskStatus kollidiert
 // mit unserem Domänen-Enum. Alias macht die Domäne eindeutig.
@@ -84,6 +85,7 @@ internal static class WmModelConfig
         MapEnum(b, (Defect e) => e.Severity, DefectSeverityMap);
         MapEnum(b, (Defect e) => e.Status, DefectStatusMap);
         MapEnum(b, (AppUser e) => e.Role, UserRoleMap);
+        MapEnum(b, (Wm.Domain.Sales.Quote e) => e.Status, QuoteStatusMap);   // D1 (ADR-0060)
 
         // ProtocolPdf hat kein "Id" — PK ist die ProtocolId (1:1 zum Protokoll).
         b.Entity<ProtocolPdf>().HasKey(p => p.ProtocolId);
@@ -91,6 +93,9 @@ internal static class WmModelConfig
         // C1 (ADR-0056): pro-Nutzer-Lesestand — zusammengesetzter PK (Verlauf, Leser),
         // kein "Id" (spiegelt Migration 032 PRIMARY KEY (technician_id, user_id)).
         b.Entity<TechnicianMessageRead>().HasKey(r => new { r.TechnicianId, r.UserId });
+
+        // D1 (ADR-0060): Angebotsmenge = numeric(10,2) (Migration 034).
+        b.Entity<Wm.Domain.Sales.QuoteLine>().Property(l => l.Quantity).HasPrecision(10, 2);
 
         // AuditLog (Migration 018): id ist bigint GENERATED ALWAYS AS IDENTITY —
         // EF muss beim INSERT auf die id verzichten (serverseitig erzeugt).
@@ -171,6 +176,16 @@ internal static class WmModelConfig
         b.Entity<TechnicianMessageRead>().HasOne<AppUser>().WithMany()
             .HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Restrict);
 
+        // D1 (ADR-0060): Angebote. quote → customer (Restrict); quote_line → quote (Cascade,
+        // Migration 034) via Navigation Quote.Lines; quote_line → defect (optional, Restrict).
+        Org<Quote>(b); Org<QuoteLine>(b);
+        b.Entity<Quote>().HasOne<Customer>().WithMany()
+            .HasForeignKey(q => q.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Quote>().HasMany(q => q.Lines).WithOne()
+            .HasForeignKey(l => l.QuoteId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<QuoteLine>().HasOne<Defect>().WithMany()
+            .HasForeignKey(l => l.SourceDefectId).OnDelete(DeleteBehavior.Restrict);
+
         // Navigations-basierte Beziehungen: FK per Konvention korrekt, aber das
         // Löschverhalten muss die DB spiegeln (EF-Default für required wäre Cascade).
         b.Entity<Customer>().HasMany(c => c.Properties).WithOne()
@@ -233,6 +248,11 @@ internal static class WmModelConfig
     {
         [UserRole.Admin] = "admin", [UserRole.Office] = "office",
         [UserRole.Technician] = "technician",
+    };
+    private static readonly Dictionary<QuoteStatus, string> QuoteStatusMap = new()
+    {
+        [QuoteStatus.Draft] = "draft", [QuoteStatus.Sent] = "sent",
+        [QuoteStatus.Accepted] = "accepted", [QuoteStatus.Rejected] = "rejected",
     };
 
     // ---- Helfer ----

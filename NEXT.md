@@ -3,6 +3,25 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Angebote aus Mängeln (D1, eröffnet Block D)** (2026-07-25, ADR-0060): der Betrieb kann
+   aus einem offenen Mangel auf der Seite „Chancen" per Knopf ein **Angebot** erzeugen (Büro-only).
+   Positionen `Menge × Einzelpreis` (Geld in ganzen Cent, kaufmännische Rundung), Kunde aus der
+   Mangelkette abgeleitet, Mangel wechselt dabei `offen → angeboten`. **MwSt** als Org-Vorgabe
+   (Standard 19 %, einstellbar) + **Kleinunternehmer-Schalter** (§ 19 UStG ⇒ ohne MwSt), beim
+   Erstellen als Schnappschuss ins Angebot kopiert. **Fortlaufende Nummer** je Betrieb; **Status**
+   Entwurf→Gesendet→Angenommen/Abgelehnt (Zustandsautomat, Positionen nur im Entwurf editierbar).
+   Neue Tabellen `quote`/`quote_line` (Migration 034, RLS+FORCE, kein DELETE auf `quote`);
+   `organization` += `next_quote_number`/`quote_tax_rate_percent`/`small_business`. **Kein PDF/
+   kein Versand in D1** (Nutzerwahl — PDF ist Folge D1b). **Ehrliche Grenze:** internes
+   Bildschirm-Dokument; keine Rabatte/Einheiten je Position; Kleinunternehmer-Hinweistext gehört
+   aufs spätere PDF (**„Ich bin kein Anwalt"** — mit dem Steuerberater abzustimmen); Positionen-
+   Speichern ersetzt alle Zeilen (kein Zeilen-Diff). **Bewiesen:** Rechenlogik doppelt+deckungs-
+   gleich (Backend `QuoteMath` + Frontend `lib/money.ts`, gleiche Rundung/Testfälle); +5 Unit
+   (QuoteMath/StateMachine) → 220 Unit; +Integration (Erstellen-aus-Mangel netto 2000/MwSt 380/
+   brutto 2380, Sprung-422, Bearbeiten-409, ohne-Kunde-422, Cross-Org, 401) → 207 Integration;
+   +4 Vitest (money) → 183 Vitest; tsc+Build (streng) grün; **Browser-E2E** `angebote-e2e.mjs`
+   (echtes Chromium: Mangel→Angebot #1→150,00 €→Live-Brutto 178,50 €→gesendet; Serverwahrheit
+   Status `sent`/17850 Cent/Mangel angeboten) grün, in `run-all-e2e.sh` aufgenommen.
 - ✅ **Einsatzplan „wer hat wann was" (C4, schließt Block C ab)** (2026-07-23, ADR-0059):
    neue Büro-Seite (office-only) mit Raster Techniker × Tage, **umschaltbar Woche/Tag**, plus
    eigene **„Nicht zugewiesen"-Zeile** für terminierte Aufgaben ohne Techniker (Nutzerwahl).

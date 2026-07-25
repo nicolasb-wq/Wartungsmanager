@@ -32,7 +32,7 @@ export WM_CHROMIUM="${WM_CHROMIUM:-/opt/pw-browsers/chromium}"
 GROUP_DEV=(kernpfad offline-e2e offline-start-e2e offline-browse-e2e
            offline-kunden-e2e offline-asset-e2e offline-photo-e2e
            offline-reschedule-e2e offline-schedule-e2e offline-batch-schedule-e2e
-           offline-assign-e2e offline-wphoto-e2e gdpr-pdf-e2e photo-e2e)
+           offline-assign-e2e offline-wphoto-e2e gdpr-pdf-e2e photo-e2e angebote-e2e)
 GROUP_PREVIEW_REAL=(offline-reload-e2e)
 GROUP_PREVIEW_MOCK=(a11y-e2e responsive-e2e reschedule-portal-e2e)
 

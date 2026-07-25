@@ -26,6 +26,7 @@ export default function Einstellungen() {
       <h1 className="text-xl font-semibold">Einstellungen</h1>
       <KalenderAbo />
       {isAdmin && <VersandEinstellungen />}
+      {isAdmin && <AngebotEinstellungen />}
       {isAdmin && <Benutzerverwaltung />}
       {isAdmin && <Datenaufbewahrung />}
       {isAdmin && <Aktivitaetsprotokoll />}
@@ -146,6 +147,7 @@ function Aktivitaetsprotokoll() {
 
 function VersandEinstellungen() {
   const { refreshMe } = useAuth()
+  const qc = useQueryClient()
   const { data, isPending } = useQuery({ queryKey: ['org-settings'], queryFn: orgSettingsApi.get })
   const [form, setForm] = useState<OrgSettings | null>(null)
   const [leadText, setLeadText] = useState('')
@@ -153,7 +155,9 @@ function VersandEinstellungen() {
 
   const save = useMutation({
     mutationFn: (s: OrgSettings) => orgSettingsApi.update(s),
-    onSuccess: async (s) => { setForm(s); await refreshMe() },   // Banner aktualisieren
+    // Cache aktualisieren, damit der Angebote-Abschnitt (gleiche Query) nicht mit
+    // veralteten Feldern überschreibt. Banner via refreshMe.
+    onSuccess: async (s) => { setForm(s); qc.setQueryData(['org-settings'], s); await refreshMe() },
   })
   const [lauf, setLauf] = useState<ReminderRun | null>(null)
   const senden = useMutation({
@@ -314,6 +318,87 @@ function VersandEinstellungen() {
                 <pre className="mt-1 whitespace-pre-wrap font-sans text-(--color-ink-muted)">{vorschau.body}</pre>
               </div>
             )
+        )}
+      </div>
+    </div>
+  )
+}
+
+// D1 (ADR-0060): Angebots-Vorgaben — MwSt-Satz für neue Angebote und der
+// Kleinunternehmer-Schalter (§19 UStG ⇒ keine MwSt). Der Satz wird beim Erstellen
+// eines Angebots als Schnappschuss übernommen; spätere Änderungen wirken nur auf
+// künftige Angebote.
+function AngebotEinstellungen() {
+  const { data, isPending } = useQuery({ queryKey: ['org-settings'], queryFn: orgSettingsApi.get })
+  const qc = useQueryClient()
+  const [form, setForm] = useState<OrgSettings | null>(null)
+  useEffect(() => { if (data) setForm(data) }, [data])
+
+  const save = useMutation({
+    mutationFn: (s: OrgSettings) => orgSettingsApi.update(s),
+    onSuccess: (s) => { setForm(s); qc.setQueryData(['org-settings'], s) },
+  })
+
+  if (isPending || !form) {
+    return (
+      <div className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
+        <h2 className="font-semibold">Angebote</h2>
+        <p role="status" className="mt-2 text-sm text-(--color-ink-muted)">Lädt …</p>
+      </div>
+    )
+  }
+
+  const satzUngueltig = !(Number.isInteger(form.quoteTaxRatePercent)
+    && form.quoteTaxRatePercent >= 0 && form.quoteTaxRatePercent <= 100)
+  const geaendert = !data || form.quoteTaxRatePercent !== data.quoteTaxRatePercent
+    || form.smallBusiness !== data.smallBusiness
+
+  return (
+    <div className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
+      <h2 className="font-semibold">Angebote</h2>
+      <p className="mt-1 text-sm text-(--color-ink-muted)">
+        Vorgaben für neue Angebote. Der Satz wird beim Erstellen übernommen — spätere
+        Änderungen wirken nur auf künftige Angebote.
+      </p>
+
+      <label className="mt-3 flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={form.smallBusiness} className="mt-0.5"
+          onChange={(e) => setForm({ ...form, smallBusiness: e.target.checked })} />
+        <span>
+          <span className="font-medium">Kleinunternehmer (§ 19 UStG)</span>
+          <span className="block text-(--color-ink-muted)">
+            AN: neue Angebote werden ohne Mehrwertsteuer ausgewiesen.
+          </span>
+        </span>
+      </label>
+
+      <label className="mt-3 block text-sm text-(--color-ink-muted)">
+        Mehrwertsteuersatz (%)
+        <input type="number" min={0} max={100} value={form.quoteTaxRatePercent}
+          disabled={form.smallBusiness}
+          aria-label="Mehrwertsteuersatz in Prozent für neue Angebote"
+          onChange={(e) => setForm({ ...form, quoteTaxRatePercent: Math.trunc(Number(e.target.value)) || 0 })}
+          className={`mt-1 block w-32 rounded border px-3 py-2 text-sm bg-(--color-surface) disabled:opacity-60 ${
+            satzUngueltig ? 'border-(--color-overdue)' : 'border-(--color-line)'}`} />
+        <span className="mt-1 block text-xs text-(--color-ink-muted)">
+          Standard in Deutschland: 19 %. Für Kleinunternehmer entfällt die MwSt (Schalter oben).
+        </span>
+      </label>
+
+      <div className="mt-4 flex items-center gap-3">
+        <button
+          disabled={satzUngueltig || save.isPending || !geaendert}
+          onClick={() => save.mutate(form)}
+          className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
+          {save.isPending ? 'Speichert …' : 'Speichern'}
+        </button>
+        {save.isSuccess && !save.isPending && (
+          <span role="status" className="text-sm text-(--color-ok)">Gespeichert ✓</span>
+        )}
+        {save.isError && (
+          <span role="alert" className="text-sm text-(--color-overdue)">
+            {save.error instanceof ApiError ? save.error.message : 'Speichern fehlgeschlagen.'}
+          </span>
         )}
       </div>
     </div>

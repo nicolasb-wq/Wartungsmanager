@@ -43,6 +43,8 @@ public class WmDbContext(DbContextOptions<WmDbContext> options, ITenantContext t
     public DbSet<ProtocolPhoto> ProtocolPhotos => Set<ProtocolPhoto>();
     public DbSet<Defect> Defects => Set<Defect>();
     public DbSet<Wm.Domain.Audit.AuditLog> AuditLogs => Set<Wm.Domain.Audit.AuditLog>();
+    public DbSet<Wm.Domain.Sales.Quote> Quotes => Set<Wm.Domain.Sales.Quote>();
+    public DbSet<Wm.Domain.Sales.QuoteLine> QuoteLines => Set<Wm.Domain.Sales.QuoteLine>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -6,7 +6,8 @@ namespace Wm.Api.Users;
 
 public sealed record OrgSettingsDto(
     bool ExternalMailTestMode, bool ExternalRemindersEnabled, IReadOnlyList<int> ReminderLeadDaysList,
-    int DefaultWeeklyCapacity);   // C2 (ADR-0057)
+    int DefaultWeeklyCapacity,   // C2 (ADR-0057)
+    int QuoteTaxRatePercent, bool SmallBusiness);   // D1 (ADR-0060)
 
 /// <summary>
 /// D4 — Versand-Einstellungen der eigenen Org (admin-only). Der Testmodus ist der
@@ -28,7 +29,7 @@ public static class OrgSettingsEndpoints
                     detail: "Organisation nicht gefunden.")
                 : Results.Ok(new OrgSettingsDto(
                     s.ExternalMailTestMode, s.ExternalRemindersEnabled, s.ReminderLeadDaysList,
-                    s.DefaultWeeklyCapacity));
+                    s.DefaultWeeklyCapacity, s.QuoteTaxRatePercent, s.SmallBusiness));
         });
 
         api.MapPut("/", async (
@@ -45,10 +46,14 @@ public static class OrgSettingsEndpoints
             if (capacity is null)
                 return Validator.Single("defaultWeeklyCapacity",
                     "Die Soll-Kapazität muss zwischen 1 und 200 Terminen pro Woche liegen.");
+            // D1 (ADR-0060): MwSt-Satz 0..100.
+            if (req.QuoteTaxRatePercent is < 0 or > 100)
+                return Validator.Single("quoteTaxRatePercent", "Der MwSt-Satz muss zwischen 0 und 100 liegen.");
 
             var before = await svc.GetAsync(ct);
             var s = await svc.UpdateAsync(
-                req.ExternalMailTestMode, req.ExternalRemindersEnabled, leads, capacity.Value, ct);
+                req.ExternalMailTestMode, req.ExternalRemindersEnabled, leads, capacity.Value,
+                req.QuoteTaxRatePercent, req.SmallBusiness, ct);
             if (s is null)
                 return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
                     detail: "Organisation nicht gefunden.");
@@ -57,7 +62,7 @@ public static class OrgSettingsEndpoints
                 http.User.FindFirst("org")?.Value ?? "", SummariseSettings(before, s), ct);
             return Results.Ok(new OrgSettingsDto(
                 s.ExternalMailTestMode, s.ExternalRemindersEnabled, s.ReminderLeadDaysList,
-                s.DefaultWeeklyCapacity));
+                s.DefaultWeeklyCapacity, s.QuoteTaxRatePercent, s.SmallBusiness));
         });
     }
 
@@ -75,6 +80,8 @@ public static class OrgSettingsEndpoints
             parts.Add($"Erinnerungs-Vorlauf auf {string.Join("/", after.ReminderLeadDaysList)} Tage gesetzt");
         if (before is null || before.DefaultWeeklyCapacity != after.DefaultWeeklyCapacity)
             parts.Add($"Soll-Kapazität auf {after.DefaultWeeklyCapacity} Termine/Woche gesetzt");
+        if (before is null || before.QuoteTaxRatePercent != after.QuoteTaxRatePercent || before.SmallBusiness != after.SmallBusiness)
+            parts.Add(after.SmallBusiness ? "Kleinunternehmer (keine MwSt)" : $"Angebots-MwSt auf {after.QuoteTaxRatePercent}%");
         return parts.Count == 0 ? "Versand-Einstellungen gespeichert (unverändert)." : string.Join("; ", parts) + ".";
     }
 }
