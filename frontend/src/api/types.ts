@@ -754,6 +754,74 @@ export interface OpenItemsSummary {
   overdueOpenCents: number
 }
 
+// ---- ADR-0076: Wartungsverträge ----
+export type ContractStatus = 'draft' | 'active' | 'cancelled' | 'expired'
+export type BillingInterval = 'monthly' | 'quarterly' | 'yearly'
+
+export interface ContractListRow {
+  id: string
+  number: number | null
+  customerName: string
+  status: ContractStatus
+  title: string
+  priceCents: number
+  billingInterval: BillingInterval
+  startOn: string | null
+  endOn: string | null
+  nextInvoiceOn: string | null
+  createdAt: string
+}
+
+export interface ContractDetail {
+  id: string
+  number: number | null
+  customerId: string
+  customerName: string
+  status: ContractStatus
+  title: string
+  notes: string | null
+  termMonths: number
+  startOn: string | null
+  endOn: string | null
+  priceCents: number
+  billingInterval: BillingInterval
+  taxRatePercent: number
+  smallBusiness: boolean
+  autoRenew: boolean
+  renewTermMonths: number | null
+  noticePeriodDays: number
+  nextInvoiceOn: string | null
+  lastInvoicedOn: string | null
+  cancelledOn: string | null
+  cancelNote: string | null
+  createdAt: string
+}
+
+/** Eingabe zum Anlegen/Bearbeiten eines Vertrags (Entwurf). */
+export interface ContractInput {
+  customerId?: string
+  title: string
+  notes?: string | null
+  termMonths: number
+  priceCents: number
+  billingInterval: BillingInterval
+  autoRenew: boolean
+  renewTermMonths?: number | null
+  noticePeriodDays: number
+}
+
+export interface ContractsApi {
+  list(page: number, pageSize?: number): Promise<Paged<ContractListRow>>
+  get(id: string): Promise<ContractDetail>
+  create(input: ContractInput): Promise<ContractDetail>
+  update(id: string, input: ContractInput): Promise<ContractDetail>
+  /** Aktivieren: Nummer + Laufzeit + erste Abrechnung (Startdatum optional ⇒ heute). */
+  activate(id: string, startOn?: string | null): Promise<ContractDetail>
+  cancel(id: string, note?: string | null): Promise<ContractDetail>
+  /** „Jetzt abrechnen": anstehende Periode sofort in Rechnung stellen. */
+  billNow(id: string): Promise<ContractDetail>
+}
+
 /** Eine Rechnung in der Kundenakte (Historie + offener Betrag; 0 bei Entwurf/bezahlt/Storno). */
 export interface CustomerInvoiceRow {
   id: string

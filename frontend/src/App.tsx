@@ -24,6 +24,8 @@ import Angebote from './pages/Angebote'
 import AngebotDetail from './pages/AngebotDetail'
 import Rechnungen from './pages/Rechnungen'
 import OffenePosten from './pages/OffenePosten'
+import Vertraege from './pages/Vertraege'
+import VertragDetail from './pages/VertragDetail'
 import RechnungDetail from './pages/RechnungDetail'
 import Auswertungen from './pages/Auswertungen'
 import Lager from './pages/Lager'
@@ -53,6 +55,7 @@ const NAV: NavEntry[] = [
     { to: '/angebote', label: 'Angebote', office: true },
     { to: '/rechnungen', label: 'Rechnungen', office: true },
     { to: '/offene-posten', label: 'Offene Posten', office: true },
+    { to: '/vertraege', label: 'Verträge', office: true },
   ] },
   { to: '/nachrichten', label: 'Nachrichten', tech: true },
   { to: '/lager', label: 'Lager', office: true },
@@ -192,6 +195,8 @@ export default function App() {
           <Route path="rechnungen" element={<Rechnungen />} />
           <Route path="rechnungen/:id" element={<RechnungDetail />} />
           <Route path="offene-posten" element={<OffenePosten />} />
+          <Route path="vertraege" element={<Vertraege />} />
+          <Route path="vertraege/:id" element={<VertragDetail />} />
           <Route path="auswertungen" element={<Auswertungen />} />
           <Route path="lager" element={<Lager />} />
           <Route path="lager/:id" element={<LagerDetail />} />

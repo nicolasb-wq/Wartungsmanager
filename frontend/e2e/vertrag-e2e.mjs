@@ -1,0 +1,76 @@
+// ADR-0076 — Wartungsvertrag end-to-end im ECHTEN Browser gegen die ECHTE API: Vertrag anlegen
+// (Kunde suchen + wählen, Titel/Preis), aktivieren, „jetzt abrechnen" → daraus entsteht eine echte
+// gestellte Rechnung. Prüft UI-Fluss + Serverwahrheit (Rechnung mit korrektem Bruttobetrag).
+import { createRequire } from 'module'
+
+const nodeModules = process.env.WM_NODE_MODULES || '/opt/node22/lib/node_modules/'
+const chromiumPath = process.env.WM_CHROMIUM || '/opt/pw-browsers/chromium'
+const APP = process.env.APP_URL || 'http://localhost:5173'
+const API = `${APP}/api/v1`
+const require = createRequire(nodeModules.endsWith('/') ? nodeModules : nodeModules + '/')
+const { chromium, request } = require('playwright')
+
+let ok = true
+const check = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) ok = false }
+
+const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] })
+const R = await request.newContext({ baseURL: APP })
+const ctx = await browser.newContext({ baseURL: APP })
+const email = `vertrag-${Date.now()}@test.de`, password = 'passwort-123456'
+let token = ''
+const auth = () => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' })
+
+try {
+  token = (await (await R.post(`${API}/auth/register`, { data: { orgName: 'Vertrag GmbH', email, password } })).json()).token
+  await R.post(`${API}/customers`, { headers: auth(), data: {
+    displayName: 'Vertragskunde', email: null, phone: null, street: null,
+    postalCode: '20095', city: 'HH', emailConsent: false, notes: null } })
+
+  const page = await ctx.newPage()
+  page.on('pageerror', (e) => console.log('  [pageerror]', e.message))
+  await page.goto(APP, { waitUntil: 'domcontentloaded' })
+  await page.getByRole('button', { name: 'Anmelden' }).first().click()
+  await page.locator('input[type=email]').fill(email)
+  await page.locator('input[type=password]').fill(password)
+  await page.locator('button[type=submit]').click()
+  await page.waitForSelector('nav', { timeout: 15000 })
+
+  // Verkauf → Verträge → anlegen.
+  await page.getByRole('link', { name: 'Verkauf' }).first().click()
+  await page.getByRole('link', { name: 'Verträge' }).first().click()
+  await page.waitForURL(/\/vertraege$/i, { timeout: 15000 })
+  await page.getByTestId('vertrag-anlegen').click()
+
+  // Kunde suchen + wählen.
+  await page.getByPlaceholder('Kunde suchen …').fill('Vertrag')
+  await page.getByRole('button', { name: 'Vertragskunde' }).click()
+  // Titel + Preis (Laufzeit bleibt Standard 1 Jahr).
+  await page.getByTestId('vertrag-titel').fill('Wartung Heizung')
+  await page.getByTestId('vertrag-preis').fill('300,00')
+  await page.getByTestId('vertrag-speichern').click()
+
+  // Detailseite des neuen Entwurfs.
+  await page.waitForURL(/\/vertraege\/[0-9a-f-]+$/i, { timeout: 15000 })
+  const contractId = page.url().split('/').pop()
+  await page.getByTestId('vertrag-aktivieren').click()
+  await page.getByTestId('vertrag-status').getByText('AKTIV', { exact: false }).waitFor({ timeout: 15000 })
+  check(true, 'Vertrag aktiviert')
+
+  await page.getByTestId('vertrag-abrechnen').click()
+  await page.getByText('Rechnung erstellt ✓').waitFor({ timeout: 15000 })
+  check(true, 'Jetzt abrechnen erzeugt eine Rechnung')
+
+  // Serverwahrheit: aktiver Vertrag mit Nummer + eine gestellte Rechnung über 357,00 € brutto.
+  const c = await (await R.get(`${API}/contracts/${contractId}`, { headers: auth() })).json()
+  check(c.status === 'active' && c.number >= 1, `Vertrag aktiv mit Nummer (#${c.number})`)
+  check(!!c.lastInvoicedOn, `Zuletzt abgerechnet gesetzt (${c.lastInvoicedOn})`)
+  const inv = (await (await R.get(`${API}/invoices?page=1&pageSize=20`, { headers: auth() })).json()).items?.[0]
+  check(inv?.status === 'issued' && inv?.grossCents === 35700,
+    `Vertragsrechnung 357,00 € gestellt (${inv?.grossCents})`)
+} catch (e) {
+  console.error('FEHLER:', e.message); ok = false
+} finally {
+  await browser.close()
+}
+console.log(ok ? '\nVERTRAG-E2E GRÜN' : '\nVERTRAG-E2E ROT')
+process.exit(ok ? 0 : 1)

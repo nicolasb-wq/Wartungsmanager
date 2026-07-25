@@ -15,7 +15,7 @@ import type {
   QuotesApi, QuoteDetail, QuoteListRow, CompanyProfile, CompanyProfileApi, LegalApi, LegalTexts,
   SendDocumentEmailResult,
   InvoicesApi, InvoiceDetail, InvoiceListRow, ReminderResult, ReminderRunSummary, OpenItemsSummary,
-  CustomerInvoices, ReportsApi, YearlyReport,
+  CustomerInvoices, ContractsApi, ContractDetail, ContractListRow, ReportsApi, YearlyReport,
   MaterialsApi, MaterialRow, MaterialDetail,
 } from '../types'
 
@@ -59,6 +59,22 @@ export function createHttpInvoices(): InvoicesApi {
       apiFetchBlob(year ? `/invoices/export.csv?year=${year}` : '/invoices/export.csv'),
     byCustomer: (customerId) => apiFetch<CustomerInvoices>(`/invoices/by-customer/${customerId}`),
     runReminders: () => apiFetch<ReminderRunSummary>('/invoices/reminders/run', { method: 'POST' }),
+  }
+}
+
+// ---- ADR-0076: Wartungsverträge (office-only) ----
+export function createHttpContracts(): ContractsApi {
+  return {
+    list: (page, pageSize = 20) =>
+      apiFetch<Paged<ContractListRow>>(`/contracts?page=${page}&pageSize=${pageSize}`),
+    get: (id) => apiFetch<ContractDetail>(`/contracts/${id}`),
+    create: (input) => apiFetch<ContractDetail>('/contracts', { method: 'POST', body: input }),
+    update: (id, input) => apiFetch<ContractDetail>(`/contracts/${id}`, { method: 'PUT', body: input }),
+    activate: (id, startOn) =>
+      apiFetch<ContractDetail>(`/contracts/${id}/activate`, { method: 'POST', body: { startOn: startOn ?? null } }),
+    cancel: (id, note) =>
+      apiFetch<ContractDetail>(`/contracts/${id}/cancel`, { method: 'POST', body: { note: note ?? null } }),
+    billNow: (id) => apiFetch<ContractDetail>(`/contracts/${id}/invoice`, { method: 'POST', body: {} }),
   }
 }
 

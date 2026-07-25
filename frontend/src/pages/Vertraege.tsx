@@ -1,0 +1,223 @@
+// ADR-0076 — Wartungsverträge (Büro-only): Liste + Anlegen. Detail/Lebenszyklus in VertragDetail.
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { contractsApi, customersApi } from '../api'
+import { ApiError } from '../api/http/client'
+import { formatCents, parseEuroToCents } from '../lib/money'
+import StatusBadge from '../components/StatusBadge'
+import { EmptyState, ListSkeleton, LoadError } from '../components/ListStates'
+import { CONTRACT_STATUS_LABEL, CONTRACT_STATUS_TONE, INTERVAL_LABEL } from '../lib/contracts'
+import type { BillingInterval, ContractDetail, ContractInput } from '../api/types'
+
+function formatDate(iso: string | null): string {
+  return iso ? new Date(iso).toLocaleDateString('de-DE') : '—'
+}
+
+export default function Vertraege() {
+  const q = useQuery({ queryKey: ['contracts'], queryFn: () => contractsApi.list(1, 50) })
+  const [neu, setNeu] = useState(false)
+
+  return (
+    <section className="mx-auto max-w-4xl">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold">Wartungsverträge</h1>
+        <button onClick={() => setNeu(true)} data-testid="vertrag-anlegen"
+          className="rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink)">
+          Vertrag anlegen
+        </button>
+      </div>
+      <p className="mt-1 text-sm text-(--color-ink-muted)">
+        Wiederkehrende Wartung gegen festen Preis. Ein aktiver Vertrag rechnet automatisch ab.
+      </p>
+
+      {neu && <VertragForm onClose={() => setNeu(false)} />}
+
+      {q.isPending && <ListSkeleton rows={5} label="Verträge werden geladen …" />}
+      {q.isError && <LoadError message="Verträge konnten nicht geladen werden." onRetry={() => void q.refetch()} />}
+      {q.data && q.data.items.length === 0 && (
+        <EmptyState title="Noch keine Wartungsverträge."
+          hint="Lege den ersten Vertrag an (Laufzeit, Preis, Abrechnungsintervall)."
+          action={{ label: 'Vertrag anlegen', onClick: () => setNeu(true) }} />
+      )}
+
+      {q.data && q.data.items.length > 0 && (
+        <div className="mt-4 overflow-x-auto rounded-lg border border-(--color-line) bg-(--color-surface-raised)">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-(--color-line) text-left text-(--color-ink-muted)">
+                <th className="p-2 font-medium">Nr.</th>
+                <th className="p-2 font-medium">Kunde</th>
+                <th className="p-2 font-medium">Titel</th>
+                <th className="p-2 font-medium">Status</th>
+                <th className="p-2 text-right font-medium">Preis</th>
+                <th className="p-2 font-medium">Nächste Abrechnung</th>
+              </tr>
+            </thead>
+            <tbody>
+              {q.data.items.map((c) => (
+                <tr key={c.id} className="border-b border-(--color-line) last:border-0">
+                  <td className="p-2 font-mono">
+                    <Link to={`/vertraege/${c.id}`} className="text-(--color-accent) hover:underline">
+                      {c.number === null ? '(Entwurf)' : `#${c.number}`}
+                    </Link>
+                  </td>
+                  <td className="p-2">{c.customerName}</td>
+                  <td className="p-2">{c.title}</td>
+                  <td className="p-2"><StatusBadge tone={CONTRACT_STATUS_TONE[c.status]} label={CONTRACT_STATUS_LABEL[c.status]} /></td>
+                  <td className="p-2 text-right tabular-nums whitespace-nowrap">
+                    {formatCents(c.priceCents)}<span className="text-xs text-(--color-ink-muted)"> / {INTERVAL_LABEL[c.billingInterval]}</span>
+                  </td>
+                  <td className="p-2 whitespace-nowrap">{formatDate(c.nextInvoiceOn)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** Formular zum Anlegen (und Bearbeiten) eines Vertrags-Entwurfs. */
+export function VertragForm({ initial, onClose, onSaved }: {
+  initial?: ContractDetail
+  onClose: () => void
+  onSaved?: () => void
+}) {
+  const navigate = useNavigate()
+  const editing = !!initial
+  const [search, setSearch] = useState('')
+  const [customerId, setCustomerId] = useState<string | null>(initial?.customerId ?? null)
+  const [customerName, setCustomerName] = useState(initial?.customerName ?? '')
+  const [title, setTitle] = useState(initial?.title ?? '')
+  const [jahre, setJahre] = useState(String(Math.floor((initial?.termMonths ?? 12) / 12)))
+  const [monate, setMonate] = useState(String((initial?.termMonths ?? 12) % 12))
+  const [preis, setPreis] = useState(initial ? (initial.priceCents / 100).toFixed(2).replace('.', ',') : '')
+  const [interval, setInterval] = useState<BillingInterval>(initial?.billingInterval ?? 'yearly')
+  const [autoRenew, setAutoRenew] = useState(initial?.autoRenew ?? false)
+  const [kuendigung, setKuendigung] = useState(String(initial?.noticePeriodDays ?? 90))
+  const [notiz, setNotiz] = useState(initial?.notes ?? '')
+
+  const kunden = useQuery({
+    queryKey: ['customers', search], queryFn: () => customersApi.list(search, 1, 10),
+    enabled: !editing && customerId === null,
+  })
+
+  const termMonths = (Number(jahre) || 0) * 12 + (Number(monate) || 0)
+  const priceCents = parseEuroToCents(preis)
+  const gueltig = customerId !== null && title.trim() !== '' && termMonths >= 1 && termMonths <= 600
+    && priceCents !== null && priceCents >= 0
+
+  const save = useMutation({
+    mutationFn: () => {
+      const input: ContractInput = {
+        customerId: customerId ?? undefined, title: title.trim(), notes: notiz.trim() || null,
+        termMonths, priceCents: priceCents ?? 0, billingInterval: interval, autoRenew,
+        renewTermMonths: null, noticePeriodDays: Number(kuendigung) || 0,
+      }
+      return editing ? contractsApi.update(initial!.id, input) : contractsApi.create(input)
+    },
+    onSuccess: (c) => { onClose(); if (onSaved) onSaved(); else navigate(`/vertraege/${c.id}`) },
+  })
+
+  const feld = 'mt-1 w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm'
+  const label = 'mt-3 block text-sm text-(--color-ink-muted)'
+
+  return (
+    <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-(--color-surface-raised) p-5"
+        onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-semibold">{editing ? 'Vertrag bearbeiten' : 'Vertrag anlegen'}</h2>
+
+        {/* Kunde: bei neuem Vertrag suchen/wählen; beim Bearbeiten fest. */}
+        {customerId && (editing || customerName) ? (
+          <p className="mt-2 text-sm">Kunde: <span className="font-medium">{customerName}</span>
+            {!editing && <button onClick={() => { setCustomerId(null); setCustomerName('') }}
+              className="ml-2 text-xs text-(--color-accent) hover:underline">ändern</button>}
+          </p>
+        ) : (
+          <div>
+            <label className={label}>Kunde
+              <input value={search} onChange={(e) => setSearch(e.target.value)} autoFocus
+                placeholder="Kunde suchen …" className={feld} />
+            </label>
+            <ul className="mt-1 max-h-40 overflow-y-auto rounded border border-(--color-line)">
+              {kunden.data?.items.map((k) => (
+                <li key={k.id}>
+                  <button onClick={() => { setCustomerId(k.id); setCustomerName(k.displayName) }}
+                    className="block w-full px-3 py-1.5 text-left text-sm hover:bg-(--color-surface)">
+                    {k.displayName}
+                  </button>
+                </li>
+              ))}
+              {kunden.data && kunden.data.items.length === 0 && (
+                <li className="px-3 py-1.5 text-sm text-(--color-ink-muted)">Kein Kunde gefunden.</li>
+              )}
+            </ul>
+          </div>
+        )}
+
+        <label className={label}>Titel *
+          <input value={title} onChange={(e) => setTitle(e.target.value)}
+            placeholder="z. B. Wartung Heizung + Gastherme" className={feld} data-testid="vertrag-titel" />
+        </label>
+
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <label className="block text-sm text-(--color-ink-muted)">Laufzeit — Jahre
+            <input type="number" min={0} max={50} value={jahre} onChange={(e) => setJahre(e.target.value)} className={feld} />
+          </label>
+          <label className="block text-sm text-(--color-ink-muted)">Monate
+            <input type="number" min={0} max={11} value={monate} onChange={(e) => setMonate(e.target.value)} className={feld} />
+          </label>
+        </div>
+
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <label className="block text-sm text-(--color-ink-muted)">Preis (€)
+            <input inputMode="decimal" value={preis} onChange={(e) => setPreis(e.target.value)}
+              placeholder="z. B. 300,00" className={feld} data-testid="vertrag-preis" />
+          </label>
+          <label className="block text-sm text-(--color-ink-muted)">Abrechnung
+            <select value={interval} onChange={(e) => setInterval(e.target.value as BillingInterval)} className={feld}>
+              <option value="yearly">jährlich</option>
+              <option value="quarterly">quartalsweise</option>
+              <option value="monthly">monatlich</option>
+            </select>
+          </label>
+        </div>
+        <p className="mt-1 text-xs text-(--color-ink-muted)">Der Preis gilt je Abrechnung ({INTERVAL_LABEL[interval]}).</p>
+
+        <label className="mt-3 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={autoRenew} onChange={(e) => setAutoRenew(e.target.checked)} />
+          Automatisch verlängern (am Laufzeitende)
+        </label>
+
+        <label className={label}>Kündigungsfrist (Tage)
+          <input type="number" min={0} max={365} value={kuendigung} onChange={(e) => setKuendigung(e.target.value)}
+            className="mt-1 block w-28 rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm" />
+        </label>
+
+        <label className={label}>Notiz
+          <textarea value={notiz} onChange={(e) => setNotiz(e.target.value)} rows={2} className={feld} />
+        </label>
+
+        <p className="mt-2 text-xs text-(--color-ink-muted)">
+          Ich bin kein Anwalt: automatische Verlängerung/Kündigungsfrist bitte fachlich absichern.
+        </p>
+
+        <div className="mt-4 flex items-center gap-3">
+          <button disabled={!gueltig || save.isPending} onClick={() => save.mutate()} data-testid="vertrag-speichern"
+            className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
+            {save.isPending ? 'Speichert …' : editing ? 'Speichern' : 'Vertrag anlegen'}
+          </button>
+          <button onClick={onClose} className="rounded border border-(--color-line) px-3 py-2 text-sm">Abbrechen</button>
+          {save.isError && (
+            <span role="alert" className="text-sm text-(--color-overdue)">
+              {save.error instanceof ApiError ? save.error.message : 'Speichern fehlgeschlagen.'}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

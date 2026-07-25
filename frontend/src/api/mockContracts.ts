@@ -1,0 +1,120 @@
+// ADR-0076 — Wartungsverträge-Mock (Demo). In-Memory; Lebenszyklus Entwurf → Aktiv → Gekündigt und
+// „jetzt abrechnen" (rückt den nächsten Termin weiter). Im Real-Modus liefert der Server die echte
+// Abrechnung (Rechnungserzeugung); der Mock demonstriert nur den Vertrags-Lebenszyklus.
+import { ApiError } from './http/client'
+import type {
+  BillingInterval, ContractDetail, ContractInput, ContractListRow, ContractsApi,
+} from './types'
+
+const isoDate = (d: Date) => d.toISOString().slice(0, 10)
+const addMonths = (iso: string, months: number) => {
+  const d = new Date(iso + 'T00:00:00Z')
+  d.setUTCMonth(d.getUTCMonth() + months)
+  return isoDate(d)
+}
+const intervalMonths = (i: BillingInterval) => (i === 'monthly' ? 1 : i === 'quarterly' ? 3 : 12)
+
+interface Stored extends ContractDetail {}
+
+export function createMockContracts(deps: {
+  customerName: (id: string) => Promise<string>
+  taxSettings: () => Promise<{ taxRatePercent: number; smallBusiness: boolean }>
+}): ContractsApi {
+  const contracts: Stored[] = []
+  let counter = 1
+
+  const listRow = (c: Stored): ContractListRow => ({
+    id: c.id, number: c.number, customerName: c.customerName, status: c.status, title: c.title,
+    priceCents: c.priceCents, billingInterval: c.billingInterval, startOn: c.startOn, endOn: c.endOn,
+    nextInvoiceOn: c.nextInvoiceOn, createdAt: c.createdAt,
+  })
+
+  const apply = (c: Stored, input: ContractInput) => {
+    c.title = input.title.trim()
+    c.notes = input.notes?.trim() || null
+    c.termMonths = input.termMonths
+    c.priceCents = input.priceCents
+    c.billingInterval = input.billingInterval
+    c.autoRenew = input.autoRenew
+    c.renewTermMonths = input.renewTermMonths ?? null
+    c.noticePeriodDays = input.noticePeriodDays
+  }
+
+  return {
+    async list(page, pageSize = 20) {
+      const sorted = [...contracts].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      const start = (page - 1) * pageSize
+      return { items: sorted.slice(start, start + pageSize).map(listRow), page, pageSize, total: contracts.length }
+    },
+
+    async get(id) {
+      const c = contracts.find((x) => x.id === id)
+      if (!c) throw new ApiError(404, 'Wartungsvertrag nicht gefunden.')
+      return { ...c }
+    },
+
+    async create(input) {
+      if (!input.customerId) throw new ApiError(422, 'Bitte einen Kunden wählen.')
+      const tax = await deps.taxSettings()
+      const c: Stored = {
+        id: crypto.randomUUID(), number: null, customerId: input.customerId,
+        customerName: await deps.customerName(input.customerId), status: 'draft',
+        title: '', notes: null, termMonths: 12, startOn: null, endOn: null, priceCents: 0,
+        billingInterval: 'yearly', taxRatePercent: tax.taxRatePercent, smallBusiness: tax.smallBusiness,
+        autoRenew: false, renewTermMonths: null, noticePeriodDays: 90, nextInvoiceOn: null,
+        lastInvoicedOn: null, cancelledOn: null, cancelNote: null, createdAt: new Date().toISOString(),
+      }
+      apply(c, input)
+      contracts.push(c)
+      return { ...c }
+    },
+
+    async update(id, input) {
+      const c = contracts.find((x) => x.id === id)
+      if (!c) throw new ApiError(404, 'Wartungsvertrag nicht gefunden.')
+      if (c.status !== 'draft') throw new ApiError(409, 'Nur ein Vertrag im Status Entwurf kann bearbeitet werden.')
+      apply(c, input)
+      return { ...c }
+    },
+
+    async activate(id, startOn) {
+      const c = contracts.find((x) => x.id === id)
+      if (!c) throw new ApiError(404, 'Wartungsvertrag nicht gefunden.')
+      if (c.status !== 'draft') throw new ApiError(422, 'Nur ein Entwurf kann aktiviert werden.')
+      const start = startOn ?? isoDate(new Date())
+      c.number = counter++
+      c.startOn = start
+      c.endOn = addMonths(start, c.termMonths)
+      c.nextInvoiceOn = start
+      c.status = 'active'
+      return { ...c }
+    },
+
+    async cancel(id, note) {
+      const c = contracts.find((x) => x.id === id)
+      if (!c) throw new ApiError(404, 'Wartungsvertrag nicht gefunden.')
+      if (c.status !== 'draft' && c.status !== 'active')
+        throw new ApiError(422, 'Dieser Vertrag kann nicht gekündigt werden.')
+      c.status = 'cancelled'
+      c.cancelledOn = isoDate(new Date())
+      c.cancelNote = note?.trim() || null
+      c.nextInvoiceOn = null
+      return { ...c }
+    },
+
+    async billNow(id) {
+      const c = contracts.find((x) => x.id === id)
+      if (!c) throw new ApiError(404, 'Wartungsvertrag nicht gefunden.')
+      if (c.status !== 'active') throw new ApiError(422, 'Nur ein aktiver Vertrag kann abgerechnet werden.')
+      if (!c.nextInvoiceOn) throw new ApiError(422, 'Für diesen Vertrag ist keine Abrechnung offen.')
+      const periodStart = c.nextInvoiceOn
+      c.lastInvoicedOn = periodStart
+      const next = addMonths(periodStart, intervalMonths(c.billingInterval))
+      if (c.endOn && next >= c.endOn) {
+        if (c.autoRenew) { c.endOn = addMonths(c.endOn, c.renewTermMonths ?? c.termMonths); c.nextInvoiceOn = next }
+        else c.nextInvoiceOn = null
+      } else c.nextInvoiceOn = next
+      return { ...c }
+    },
+  }
+}

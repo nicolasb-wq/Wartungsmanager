@@ -16,20 +16,21 @@ import { createMockReschedule } from './mockReschedule'
 import { createMockTechnicians } from './mockTechnicians'
 import { createMockQuotes } from './mockQuotes'
 import { createMockInvoices } from './mockInvoices'
+import { createMockContracts } from './mockContracts'
 import { createMockReports } from './mockReports'
 import { createMockMaterials } from './mockMaterials'
 import {
   createHttpAuth, createHttpCustomers, createHttpTasks, createHttpAssets, createHttpProtocols,
   createHttpFeed, createHttpMe, createHttpUsers, createHttpOrgSettings, createHttpAudit,
   createHttpJobs, createHttpReschedule, createHttpTechnicians, createHttpQuotes,
-  createHttpCompanyProfile, createHttpLegal, createHttpInvoices, createHttpReports, createHttpMaterials,
+  createHttpCompanyProfile, createHttpLegal, createHttpInvoices, createHttpContracts, createHttpReports, createHttpMaterials,
 } from './http/httpApis'
 import { isNativePlatform } from './platform'
 import { capacitorSecureStore, webSessionStore } from './refreshStore'
 import type {
   AssetsApi, AuditApi, AuthApi, CustomersApi, FeedApi, JobsApi, MeApi, OrgSettingsApi, ProtocolsApi,
   RescheduleApi, TasksApi, TechniciansApi, UsersApi, QuotesApi, CompanyProfileApi, LegalApi, InvoicesApi,
-  ReportsApi, MaterialsApi,
+  ContractsApi, ReportsApi, MaterialsApi,
 } from './types'
 
 const useReal = import.meta.env.VITE_API_MODE === 'real'
@@ -51,6 +52,7 @@ let quotesApi: QuotesApi
 let companyProfileApi: CompanyProfileApi
 let legalApi: LegalApi
 let invoicesApi: InvoicesApi
+let contractsApi: ContractsApi
 let reportsApi: ReportsApi
 let materialsApi: MaterialsApi
 
@@ -78,6 +80,7 @@ if (useReal) {
   companyProfileApi = createHttpCompanyProfile()
   legalApi = createHttpLegal()
   invoicesApi = createHttpInvoices()
+  contractsApi = createHttpContracts()
   reportsApi = createHttpReports()
   materialsApi = createHttpMaterials()
 } else {
@@ -125,6 +128,13 @@ if (useReal) {
     },
     consumeMaterial: (materialId, qty) => mats.consume(materialId, qty),
   })
+  // ADR-0076: Wartungsverträge-Mock (Kundenname + MwSt-Schnappschuss aus den Org-Vorgaben).
+  contractsApi = createMockContracts({
+    customerName: (id) => customersApi.get(id).then((c) => c?.displayName ?? 'Kunde'),
+    taxSettings: () => orgSettingsApi.get().then((s) => ({
+      taxRatePercent: s.quoteTaxRatePercent, smallBusiness: s.smallBusiness,
+    })),
+  })
   // D4: Auswertungs-Mock aggregiert aus den Mock-Listen (Rechnungen/Angebote/Mängel).
   reportsApi = createMockReports({
     listInvoices: () => invoicesApi.list(1, 500).then((p) => p.items),
@@ -136,5 +146,5 @@ if (useReal) {
 export {
   authApi, customersApi, tasksApi, assetsApi, protocolsApi, feedApi, meApi, usersApi,
   orgSettingsApi, auditApi, jobsApi, rescheduleApi, techniciansApi, quotesApi, companyProfileApi,
-  legalApi, invoicesApi, reportsApi, materialsApi,
+  legalApi, invoicesApi, contractsApi, reportsApi, materialsApi,
 }
