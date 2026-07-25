@@ -102,6 +102,15 @@ try {
   const finText = await fin.textContent()
   check(!!finText && finText.includes('Offene Rechnungen') && finText.includes('1 überfällig'),
     `Dashboard-Finanzkacheln (${finText?.replace(/\s+/g, ' ').trim()})`)
+
+  // Kundenakte: die offene Rechnung erscheint beim Kunden mit offenem Saldo.
+  await page.getByRole('link', { name: 'Kunden' }).first().click()
+  await page.getByRole('link', { name: 'Kunde Käufer' }).first().click()
+  await page.waitForURL(/\/kunden\/[0-9a-f-]+$/i, { timeout: 15000 })
+  const akte = page.getByTestId('kunde-rechnungen')
+  await akte.waitFor({ timeout: 15000 })
+  const saldo = await page.getByTestId('kunde-saldo').textContent()
+  check(!!saldo && saldo.includes('476,00'), `Offener Saldo in der Kundenakte (${saldo?.trim()})`)
 } catch (e) {
   console.error('FEHLER:', e.message); ok = false
 } finally {

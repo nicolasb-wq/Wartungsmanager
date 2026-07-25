@@ -4,7 +4,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { assetsApi, customersApi } from '../api'
+import { assetsApi, customersApi, invoicesApi } from '../api'
+import { formatCents } from '../lib/money'
+import StatusBadge from '../components/StatusBadge'
+import { INVOICE_TONE } from '../lib/statusBadge'
+import { INVOICE_STATUS_LABEL } from './Rechnungen'
 import { offlineAssets } from '../api/offline'
 import { cachedRead, useOnline } from '../api/offlineReads'
 import { diffAssetToMerge } from '../api/types'
@@ -28,6 +32,10 @@ export default function KundenDetail() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { isOffice, isAdmin } = useAuth()   // Stammdatenpflege ist Büro/Dispo (ADR-0014); Techniker sieht die Akte nur lesend
+  // Finanzsicht der Akte (Büro): Rechnungen des Kunden + offener Saldo.
+  const { data: rechnungen } = useQuery({
+    queryKey: ['customer-invoices', id], queryFn: () => invoicesApi.byCustomer(id), enabled: isOffice,
+  })
   const [neuesObjekt, setNeuesObjekt] = useState(false)
   const [auskunftBusy, setAuskunftBusy] = useState<null | 'json' | 'pdf'>(null)
   const [auskunftFehler, setAuskunftFehler] = useState(false)
@@ -111,6 +119,54 @@ export default function KundenDetail() {
       <div className="mt-3 space-y-4">
         {properties?.map((p) => <ObjektKarte key={p.id} property={p} />)}
       </div>
+
+      {/* Rechnungen des Kunden + offener Saldo (Büro) */}
+      {isOffice && rechnungen && rechnungen.items.length > 0 && (
+        <div className="mt-8" data-testid="kunde-rechnungen">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-lg font-semibold">Rechnungen</h2>
+            <span className="text-sm">
+              Offener Saldo:{' '}
+              <span className={`font-semibold tabular-nums ${
+                rechnungen.openTotalCents > 0 ? 'text-(--color-overdue)' : 'text-(--color-ok)'}`}
+                data-testid="kunde-saldo">{formatCents(rechnungen.openTotalCents)}</span>
+              {rechnungen.overdueOpenCents > 0 && (
+                <span className="text-(--color-ink-muted)"> · {formatCents(rechnungen.overdueOpenCents)} überfällig</span>
+              )}
+            </span>
+          </div>
+          <div className="mt-3 overflow-x-auto rounded-lg border border-(--color-line) bg-(--color-surface-raised)">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-(--color-line) text-left text-(--color-ink-muted)">
+                  <th className="p-2 font-medium">Nr.</th>
+                  <th className="p-2 font-medium">Datum</th>
+                  <th className="p-2 font-medium">Status</th>
+                  <th className="p-2 text-right font-medium">Brutto</th>
+                  <th className="p-2 text-right font-medium">Offen</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rechnungen.items.map((r) => (
+                  <tr key={r.id} className="border-b border-(--color-line) last:border-0">
+                    <td className="p-2 font-mono">
+                      <Link to={`/rechnungen/${r.id}`} className="text-(--color-accent) hover:underline">
+                        {r.number === null ? '(Entwurf)' : `#${r.number}`}
+                      </Link>
+                    </td>
+                    <td className="p-2 whitespace-nowrap">
+                      {r.issuedOn ? new Date(r.issuedOn).toLocaleDateString('de-DE') : '—'}
+                    </td>
+                    <td className="p-2"><StatusBadge tone={INVOICE_TONE[r.status]} label={INVOICE_STATUS_LABEL[r.status]} /></td>
+                    <td className="p-2 text-right tabular-nums">{formatCents(r.grossCents)}</td>
+                    <td className="p-2 text-right tabular-nums">{r.openCents > 0 ? formatCents(r.openCents) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {isAdmin && online && (
         <div className="mt-10 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">

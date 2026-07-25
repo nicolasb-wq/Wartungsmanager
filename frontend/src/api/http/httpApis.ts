@@ -14,7 +14,8 @@ import type {
   UserInput, UserRole, UsersApi, UserRow, WartungsPhoto,
   QuotesApi, QuoteDetail, QuoteListRow, CompanyProfile, CompanyProfileApi, LegalApi, LegalTexts,
   SendDocumentEmailResult,
-  InvoicesApi, InvoiceDetail, InvoiceListRow, ReminderResult, OpenItemsSummary, ReportsApi, YearlyReport,
+  InvoicesApi, InvoiceDetail, InvoiceListRow, ReminderResult, OpenItemsSummary, CustomerInvoices,
+  ReportsApi, YearlyReport,
   MaterialsApi, MaterialRow, MaterialDetail,
 } from '../types'
 
@@ -56,6 +57,7 @@ export function createHttpInvoices(): InvoicesApi {
       apiFetch<InvoiceDetail>(`/invoices/${id}/payments/${paymentId}`, { method: 'DELETE' }),
     exportCsv: (year) =>
       apiFetchBlob(year ? `/invoices/export.csv?year=${year}` : '/invoices/export.csv'),
+    byCustomer: (customerId) => apiFetch<CustomerInvoices>(`/invoices/by-customer/${customerId}`),
   }
 }
 

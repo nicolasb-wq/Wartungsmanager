@@ -745,6 +745,26 @@ export interface OpenItemsSummary {
   overdueOpenCents: number
 }
 
+/** Eine Rechnung in der Kundenakte (Historie + offener Betrag; 0 bei Entwurf/bezahlt/Storno). */
+export interface CustomerInvoiceRow {
+  id: string
+  number: number | null
+  status: InvoiceStatus
+  grossCents: number
+  openCents: number
+  issuedOn: string | null
+  dueOn: string | null
+  paidOn: string | null
+  createdAt: string
+}
+
+/** Rechnungen eines Kunden (neueste zuerst) + offener Saldo (davon überfällig). */
+export interface CustomerInvoices {
+  items: CustomerInvoiceRow[]
+  openTotalCents: number
+  overdueOpenCents: number
+}
+
 export interface InvoicesApi {
   list(page: number, pageSize?: number): Promise<Paged<InvoiceListRow>>
   get(id: string): Promise<InvoiceDetail>
@@ -766,6 +786,8 @@ export interface InvoicesApi {
   deletePayment(id: string, paymentId: string): Promise<InvoiceDetail>
   /** Buchhaltungs-Export: alle echten Belege (optional je Jahr) als CSV-Blob zum Download. */
   exportCsv(year?: number): Promise<Blob>
+  /** Kundenakte: Rechnungen eines Kunden (Historie) + offener Saldo. */
+  byCustomer(customerId: string): Promise<CustomerInvoices>
 }
 
 // ---- D4 (ADR-0065): Auswertungen ----

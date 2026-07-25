@@ -258,6 +258,28 @@ export function createMockInvoices(deps: {
         })
       return new Blob(['﻿' + [header, ...rows].join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' })
     },
+
+    async byCustomer(customerId) {
+      const heute = isoDate(new Date())
+      const items = invoices
+        .filter((i) => i.customerId === customerId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map((i) => {
+          const gross = grossCents(subtotalCents(i.lines), i.taxRatePercent, i.smallBusiness)
+          const paid = i.payments.reduce((s, p) => s + p.amountCents, 0)
+          const open = i.status === 'issued' ? Math.max(0, gross + i.reminderFeeCents - paid) : 0
+          return {
+            id: i.id, number: i.number, status: i.status, grossCents: gross, openCents: open,
+            issuedOn: i.issuedOn, dueOn: i.dueOn, paidOn: i.paidOn, createdAt: i.createdAt,
+          }
+        })
+      return {
+        items,
+        openTotalCents: items.reduce((s, r) => s + r.openCents, 0),
+        overdueOpenCents: items.filter((r) => r.openCents > 0 && r.dueOn && r.dueOn < heute)
+          .reduce((s, r) => s + r.openCents, 0),
+      }
+    },
   }
 
   // Auto-Status: volle Deckung ⇒ bezahlt (Zahldatum = spätestes), sonst zurück auf gestellt.

@@ -49,6 +49,10 @@ public static class InvoiceEndpoints
             await writer.FlushAsync(ct);
         });
 
+        // Rechnungen eines Kunden (Kundenakte): Historie + offener Saldo.
+        api.MapGet("/by-customer/{customerId:guid}", async (Guid customerId, InvoiceRepository repo, CancellationToken ct) =>
+            Results.Ok(await repo.ByCustomerAsync(customerId, ct)));
+
         api.MapGet("/{id:guid}", async (Guid id, InvoiceRepository repo, CancellationToken ct) =>
         {
             var i = await repo.GetAsync(id, ct);

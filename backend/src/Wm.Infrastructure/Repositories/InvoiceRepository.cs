@@ -42,6 +42,15 @@ public sealed record OpenInvoiceRow(
 public sealed record OpenItemsSummary(
     IReadOnlyList<OpenInvoiceRow> Items, int Count, long OpenTotalCents, int OverdueCount, long OverdueOpenCents);
 
+/// <summary>Eine Rechnung in der Kundenakte (Historie + offener Betrag; 0 bei Entwurf/bezahlt/Storno).</summary>
+public sealed record CustomerInvoiceRow(
+    Guid Id, int? Number, string Status, long GrossCents, long OpenCents,
+    DateOnly? IssuedOn, DateOnly? DueOn, DateOnly? PaidOn, DateTimeOffset CreatedAt);
+
+/// <summary>Rechnungen eines Kunden (neueste zuerst) + offener Saldo (davon überfällig).</summary>
+public sealed record CustomerInvoices(
+    IReadOnlyList<CustomerInvoiceRow> Items, long OpenTotalCents, long OverdueOpenCents);
+
 /// <summary>Eingabe-Position (Entwurf bearbeiten). SourceMaterialId (optional) bucht beim
 /// Stellen der Rechnung einen Lager-Abgang.</summary>
 public sealed record InvoiceLineInput(string Description, decimal Quantity, int UnitPriceCents, Guid? SourceMaterialId);
@@ -213,6 +222,40 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
             return new OpenItemsSummary(
                 items, items.Count, items.Sum(x => x.OpenCents),
                 overdue.Count, overdue.Sum(x => x.OpenCents));
+        }, ct);
+
+    /// <summary>Rechnungen eines Kunden für die Kundenakte (neueste zuerst) inkl. offenem Betrag je
+    /// Rechnung und Saldo. „Offen" nur bei gestellten Rechnungen (Forderung − Zahlungen); Entwurf/
+    /// bezahlt/storniert = 0.</summary>
+    public Task<CustomerInvoices> ByCustomerAsync(Guid customerId, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var today = Today;
+            var rows = await ctx.Invoices.AsNoTracking()
+                .Where(i => i.CustomerId == customerId)
+                .Select(i => new
+                {
+                    i.Id, i.Number, i.Status, i.TaxRatePercent, i.SmallBusiness, i.ReminderFeeCents,
+                    i.IssuedOn, i.DueOn, i.PaidOn, i.CreatedAt,
+                    Lines = i.Lines.Select(l => new { l.Quantity, l.UnitPriceCents }).ToList(),
+                    Paid = ctx.InvoicePayments.Where(p => p.InvoiceId == i.Id).Sum(p => (long?)p.AmountCents) ?? 0,
+                }).ToListAsync(ct);
+
+            var items = rows
+                .OrderByDescending(r => r.CreatedAt)
+                .Select(r =>
+                {
+                    var sub = QuoteMath.SubtotalCents(r.Lines.Select(l => (l.Quantity, l.UnitPriceCents)));
+                    var gross = QuoteMath.GrossCents(sub, r.TaxRatePercent, r.SmallBusiness);
+                    var open = r.Status == InvoiceStatus.Issued
+                        ? InvoicePayments.OpenCents(gross + r.ReminderFeeCents, r.Paid) : 0;
+                    return new CustomerInvoiceRow(
+                        r.Id, r.Number, Wire(r.Status), gross, open, r.IssuedOn, r.DueOn, r.PaidOn, r.CreatedAt);
+                }).ToList();
+
+            var openTotal = items.Sum(x => x.OpenCents);
+            var overdueOpen = items.Where(x => x.OpenCents > 0 && x.DueOn is { } d && d < today).Sum(x => x.OpenCents);
+            return new CustomerInvoices(items, openTotal, overdueOpen);
         }, ct);
 
     public Task<InvoiceDetail?> GetAsync(Guid id, CancellationToken ct = default)
