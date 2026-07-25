@@ -37,5 +37,12 @@ public class Organization
     public string? CompanyEmail { get; set; }
     public string? VatId { get; set; }        // USt-IdNr.
     public string? TaxNumber { get; set; }     // Steuernummer
+    /// <summary>D2 (ADR-0063): fortlaufende Rechnungsnummer (erst bei „gestellt" vergeben;
+    /// Migration 036), Standard-Zahlungsziel in Tagen und Bankverbindung fürs Rechnungs-PDF.</summary>
+    public int NextInvoiceNumber { get; set; } = 1;
+    public int DefaultPaymentTermDays { get; set; } = 14;
+    public string? Iban { get; set; }
+    public string? Bic { get; set; }
+    public string? BankName { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }

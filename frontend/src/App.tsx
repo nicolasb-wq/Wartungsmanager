@@ -19,6 +19,8 @@ import Techniker from './pages/Techniker'
 import Einsatzplan from './pages/Einsatzplan'
 import Angebote from './pages/Angebote'
 import AngebotDetail from './pages/AngebotDetail'
+import Rechnungen from './pages/Rechnungen'
+import RechnungDetail from './pages/RechnungDetail'
 import Nachrichten from './pages/Nachrichten'
 
 // `office` ⇒ nur Büro/Admin (Techniker-Übersicht), `tech` ⇒ nur Techniker
@@ -34,6 +36,7 @@ const nav: { to: string; label: string; office?: boolean; tech?: boolean }[] = [
   { to: '/nachrichten', label: 'Nachrichten', tech: true },
   { to: '/chancen', label: 'Chancen' },
   { to: '/angebote', label: 'Angebote', office: true },
+  { to: '/rechnungen', label: 'Rechnungen', office: true },
   { to: '/einstellungen', label: 'Einstellungen' },
 ]
 
@@ -130,6 +133,8 @@ export default function App() {
           <Route path="einsatzplan" element={<Einsatzplan />} />
           <Route path="angebote" element={<Angebote />} />
           <Route path="angebote/:id" element={<AngebotDetail />} />
+          <Route path="rechnungen" element={<Rechnungen />} />
+          <Route path="rechnungen/:id" element={<RechnungDetail />} />
           <Route path="nachrichten" element={<Nachrichten />} />
           <Route path="heute" element={<Heute />} />
           <Route path="protokoll/:protocolId" element={<Protokoll />} />

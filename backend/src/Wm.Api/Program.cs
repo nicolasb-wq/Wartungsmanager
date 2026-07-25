@@ -338,6 +338,7 @@ app.MapProtocolEndpoints();
 app.MapPdfEndpoint();
 app.MapDefectEndpoints();
 app.MapQuoteEndpoints();   // D1 (ADR-0060): Angebote aus Mängeln
+app.MapInvoiceEndpoints();   // D2 (ADR-0063): Rechnungen aus Angeboten
 app.MapJobEndpoints();
 app.MapFeedEndpoints();
 app.MapRescheduleEndpoints();   // ADR-0049: login-loses Verschieben (öffentlich)

@@ -95,6 +95,7 @@ public sealed class SchemaMappingTests(PostgresFixture fx)
             "technician_message",   // ADR-0052 (④b)
             "technician_message_read",   // ADR-0056 (C1): pro-Nutzer-Lesestand
             "quote", "quote_line",   // ADR-0060 (D1): Angebote
+            "invoice", "invoice_line",   // ADR-0063 (D2): Rechnungen
         ];
         foreach (var t in expected)
             Assert.Contains(t, tables);

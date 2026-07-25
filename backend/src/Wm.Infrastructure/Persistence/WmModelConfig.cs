@@ -86,6 +86,7 @@ internal static class WmModelConfig
         MapEnum(b, (Defect e) => e.Status, DefectStatusMap);
         MapEnum(b, (AppUser e) => e.Role, UserRoleMap);
         MapEnum(b, (Wm.Domain.Sales.Quote e) => e.Status, QuoteStatusMap);   // D1 (ADR-0060)
+        MapEnum(b, (Wm.Domain.Sales.Invoice e) => e.Status, InvoiceStatusMap);   // D2 (ADR-0063)
 
         // ProtocolPdf hat kein "Id" — PK ist die ProtocolId (1:1 zum Protokoll).
         b.Entity<ProtocolPdf>().HasKey(p => p.ProtocolId);
@@ -96,6 +97,8 @@ internal static class WmModelConfig
 
         // D1 (ADR-0060): Angebotsmenge = numeric(10,2) (Migration 034).
         b.Entity<Wm.Domain.Sales.QuoteLine>().Property(l => l.Quantity).HasPrecision(10, 2);
+        // D2 (ADR-0063): Rechnungsmenge = numeric(10,2) (Migration 036).
+        b.Entity<Wm.Domain.Sales.InvoiceLine>().Property(l => l.Quantity).HasPrecision(10, 2);
 
         // AuditLog (Migration 018): id ist bigint GENERATED ALWAYS AS IDENTITY —
         // EF muss beim INSERT auf die id verzichten (serverseitig erzeugt).
@@ -186,6 +189,16 @@ internal static class WmModelConfig
         b.Entity<QuoteLine>().HasOne<Defect>().WithMany()
             .HasForeignKey(l => l.SourceDefectId).OnDelete(DeleteBehavior.Restrict);
 
+        // D2 (ADR-0063): Rechnungen. invoice → customer (Restrict); invoice_line → invoice
+        // (Cascade, Migration 036) via Navigation Invoice.Lines; invoice → quote (optional, Restrict).
+        Org<Invoice>(b); Org<InvoiceLine>(b);
+        b.Entity<Invoice>().HasOne<Customer>().WithMany()
+            .HasForeignKey(i => i.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Invoice>().HasMany(i => i.Lines).WithOne()
+            .HasForeignKey(l => l.InvoiceId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<Invoice>().HasOne<Quote>().WithMany()
+            .HasForeignKey(i => i.SourceQuoteId).OnDelete(DeleteBehavior.Restrict);
+
         // Navigations-basierte Beziehungen: FK per Konvention korrekt, aber das
         // Löschverhalten muss die DB spiegeln (EF-Default für required wäre Cascade).
         b.Entity<Customer>().HasMany(c => c.Properties).WithOne()
@@ -253,6 +266,12 @@ internal static class WmModelConfig
     {
         [QuoteStatus.Draft] = "draft", [QuoteStatus.Sent] = "sent",
         [QuoteStatus.Accepted] = "accepted", [QuoteStatus.Rejected] = "rejected",
+    };
+
+    private static readonly Dictionary<InvoiceStatus, string> InvoiceStatusMap = new()
+    {
+        [InvoiceStatus.Draft] = "draft", [InvoiceStatus.Issued] = "issued",
+        [InvoiceStatus.Paid] = "paid", [InvoiceStatus.Cancelled] = "cancelled",
     };
 
     // ---- Helfer ----

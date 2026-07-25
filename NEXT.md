@@ -3,6 +3,24 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Rechnungen am Bildschirm (D2a, eröffnet die Belegkette Rechnung)** (2026-07-25, ADR-0063):
+   aus einem **angenommenen Angebot** (Knopf „Rechnung erstellen" → Positionen/MwSt übernommen)
+   ODER **frei** für einen Kunden (Seite „Rechnungen"). Neue Seiten Rechnungen + Detail (Büro-only).
+   **Fortlaufende Nummer erst bei „Gestellt"** (rechtlich sauber, lückenlos) — samt **Rechnungs-
+   datum** und **Fälligkeit** (= Datum + Zahlungsziel); „Bezahlt" setzt das Zahldatum; „Storniert"
+   aus Entwurf/Gestellt. Positionen nur im Entwurf editierbar; ohne Positionen nicht stellbar;
+   Angebot nur einmal abrechenbar. **Zahlungsangaben vollständig** (Nutzerwahl): Zahlungsziel-
+   Standard + **Bankverbindung (IBAN/BIC/Bank)** in den Betriebsangaben (fürs Rechnungs-PDF in D2b).
+   Datenmodell: neue Tabellen `invoice`/`invoice_line` (Migration 036, RLS, kein DELETE auf
+   `invoice`, Nummer NULL-bar); `organization` += `next_invoice_number`/`default_payment_term_days`/
+   `iban`/`bic`/`bank_name` (**vorab angekündigt**). Summen über dieselbe `QuoteMath` wie das
+   Angebot. **Kein PDF in D2a** (Folge D2b). **Ehrliche Grenze:** kein Mahnwesen/keine Teilzahlung;
+   **„Ich bin kein Anwalt"** — § 14-Pflichtangaben/Storno-Ausgestaltung mit Steuerberater. **Bewiesen:**
+   +3 Unit (StateMachine) → 232 Unit; +6 Integration (aus Angebot→gestellt Nr.1/Datum/Fälligkeit→
+   bezahlt; Sprung 422; gestellt-editieren 409; nicht-angenommen 422; nur-einmal 422; leer-stellen
+   422; Cross-Org; 401) → 221 Integration; tsc+Build (streng) grün, 183 Vitest; **Browser-E2E**
+   `rechnung-e2e.mjs` (angenommenes Angebot → Rechnung 476,00 € → gestellt #1 fällig +14 T → bezahlt;
+   Serverwahrheit paid/47600 Cent/alle Datumsangaben) grün, in `run-all-e2e.sh`.
 - ✅ **Betriebsangaben (Absender) fürs Angebots-PDF (D1c)** (2026-07-25, ADR-0062): schließt die
    ehrliche Grenze aus D1b — das PDF trägt jetzt einen **echten Absender**. Neuer Admin-Abschnitt
    „Betriebsangaben" unter Einstellungen (Anschrift, Telefon, E-Mail, USt-IdNr., Steuernummer);

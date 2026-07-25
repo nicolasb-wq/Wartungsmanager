@@ -13,6 +13,7 @@ import type {
   RetentionInfo, Room, TasksApi, Technician, TechnicianMessage, TechnicianOverview, TechniciansApi,
   UserInput, UserRole, UsersApi, UserRow, WartungsPhoto,
   QuotesApi, QuoteDetail, QuoteListRow, CompanyProfile, CompanyProfileApi,
+  InvoicesApi, InvoiceDetail, InvoiceListRow,
 } from '../types'
 
 // ---- D1 (ADR-0060): Angebote ----
@@ -26,6 +27,19 @@ export function createHttpQuotes(): QuotesApi {
     setStatus: (id, status) =>
       apiFetch<QuoteDetail>(`/quotes/${id}/status`, { method: 'POST', body: { status } }),
     downloadPdf: (id) => apiFetchBlob(`/quotes/${id}/pdf`),
+  }
+}
+
+// ---- D2 (ADR-0063): Rechnungen ----
+export function createHttpInvoices(): InvoicesApi {
+  return {
+    list: (page, pageSize = 20) =>
+      apiFetch<Paged<InvoiceListRow>>(`/invoices?page=${page}&pageSize=${pageSize}`),
+    get: (id) => apiFetch<InvoiceDetail>(`/invoices/${id}`),
+    create: (input) => apiFetch<InvoiceDetail>('/invoices', { method: 'POST', body: input }),
+    update: (id, input) => apiFetch<InvoiceDetail>(`/invoices/${id}`, { method: 'PUT', body: input }),
+    setStatus: (id, status) =>
+      apiFetch<InvoiceDetail>(`/invoices/${id}/status`, { method: 'POST', body: { status } }),
   }
 }
 

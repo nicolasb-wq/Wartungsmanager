@@ -49,6 +49,8 @@ const demoCompany: CompanyProfile = {
   street: 'Handwerkerweg 5', postalCode: '20095', city: 'Hamburg',
   phone: '040 1234567', email: 'info@demo-betrieb.de',
   vatId: 'DE123456789', taxNumber: '12/345/67890',
+  iban: 'DE02 1203 0000 0000 2020 51', bic: 'BYLADEM1001', bankName: 'Demo-Bank',
+  defaultPaymentTermDays: 14,
 }
 
 export function createMockCompanyProfile(): CompanyProfileApi {

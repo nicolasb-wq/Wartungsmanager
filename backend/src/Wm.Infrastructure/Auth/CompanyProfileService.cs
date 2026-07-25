@@ -4,11 +4,14 @@ using Wm.Infrastructure.Tenancy;
 
 namespace Wm.Infrastructure.Auth;
 
-/// <summary>D1c (ADR-0062) — Absenderangaben des Betriebs (Anschrift, Kontakt, Steuer-Identität).
-/// Alle optional; leer ⇒ null. Erscheinen im Angebots-PDF (und später auf Rechnungen).</summary>
+/// <summary>D1c (ADR-0062) / D2a (ADR-0063) — Absender- und Bankangaben des Betriebs
+/// (Anschrift, Kontakt, Steuer-Identität, Bankverbindung, Standard-Zahlungsziel). Strings
+/// optional (leer ⇒ null); <see cref="DefaultPaymentTermDays"/> 0..365. Erscheinen im
+/// Angebots-/Rechnungs-PDF.</summary>
 public sealed record CompanyProfile(
     string? Street, string? PostalCode, string? City,
-    string? Phone, string? Email, string? VatId, string? TaxNumber);
+    string? Phone, string? Email, string? VatId, string? TaxNumber,
+    string? Iban, string? Bic, string? BankName, int DefaultPaymentTermDays);
 
 /// <summary>
 /// Liest/aktualisiert die Absenderangaben der eigenen Org (RLS-scoped). Genau ein
@@ -21,7 +24,8 @@ public sealed class CompanyProfileService(WmDbContext ctx, ITenantContext tenant
             .Where(o => o.Id == tenant.RequiredOrganizationId)
             .Select(o => new CompanyProfile(
                 o.CompanyStreet, o.CompanyPostalCode, o.CompanyCity,
-                o.CompanyPhone, o.CompanyEmail, o.VatId, o.TaxNumber))
+                o.CompanyPhone, o.CompanyEmail, o.VatId, o.TaxNumber,
+                o.Iban, o.Bic, o.BankName, o.DefaultPaymentTermDays))
             .Cast<CompanyProfile?>()
             .SingleOrDefaultAsync(ct), ct);
 
@@ -39,13 +43,19 @@ public sealed class CompanyProfileService(WmDbContext ctx, ITenantContext tenant
                     .SetProperty(o => o.CompanyPhone, n.Phone)
                     .SetProperty(o => o.CompanyEmail, n.Email)
                     .SetProperty(o => o.VatId, n.VatId)
-                    .SetProperty(o => o.TaxNumber, n.TaxNumber), ct);
+                    .SetProperty(o => o.TaxNumber, n.TaxNumber)
+                    .SetProperty(o => o.Iban, n.Iban)
+                    .SetProperty(o => o.Bic, n.Bic)
+                    .SetProperty(o => o.BankName, n.BankName)
+                    .SetProperty(o => o.DefaultPaymentTermDays, n.DefaultPaymentTermDays), ct);
             return affected == 0 ? null : n;
         }, ct);
 
     private static CompanyProfile Normalize(CompanyProfile p) => new(
         Trim(p.Street), Trim(p.PostalCode), Trim(p.City),
-        Trim(p.Phone), Trim(p.Email), Trim(p.VatId), Trim(p.TaxNumber));
+        Trim(p.Phone), Trim(p.Email), Trim(p.VatId), Trim(p.TaxNumber),
+        Trim(p.Iban), Trim(p.Bic), Trim(p.BankName),
+        Math.Clamp(p.DefaultPaymentTermDays, 0, 365));
 
     private static string? Trim(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }

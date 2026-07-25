@@ -220,7 +220,7 @@ export interface OrgSettings {
   smallBusiness: boolean
 }
 
-/** D1c (ADR-0062): Absenderangaben des Betriebs fürs Angebots-PDF (admin-only). */
+/** D1c (ADR-0062) / D2a (ADR-0063): Absender-, Bank- und Zahlungsangaben (admin-only). */
 export interface CompanyProfile {
   street: string | null
   postalCode: string | null
@@ -229,6 +229,10 @@ export interface CompanyProfile {
   email: string | null
   vatId: string | null
   taxNumber: string | null
+  iban: string | null
+  bic: string | null
+  bankName: string | null
+  defaultPaymentTermDays: number
 }
 
 export interface CompanyProfileApi {
@@ -594,6 +598,67 @@ export interface QuotesApi {
   setStatus(id: string, status: QuoteStatus): Promise<QuoteDetail>
   /** D1b — Angebot als PDF (Blob zum Download). Entwürfe tragen den Vermerk ENTWURF. */
   downloadPdf(id: string): Promise<Blob>
+}
+
+// ---- D2 (ADR-0063): Rechnungen ----
+export type InvoiceStatus = 'draft' | 'issued' | 'paid' | 'cancelled'
+
+export interface InvoiceListRow {
+  id: string
+  number: number | null
+  customerName: string
+  status: InvoiceStatus
+  grossCents: number
+  issuedOn: string | null
+  dueOn: string | null
+  paidOn: string | null
+  createdAt: string
+}
+
+export interface InvoiceLineView {
+  id: string
+  position: number
+  description: string
+  quantity: number
+  unitPriceCents: number
+  lineCents: number
+}
+
+export interface InvoiceDetail {
+  id: string
+  number: number | null
+  customerId: string
+  customerName: string
+  status: InvoiceStatus
+  taxRatePercent: number
+  smallBusiness: boolean
+  paymentTermDays: number
+  title: string | null
+  notes: string | null
+  sourceQuoteId: string | null
+  issuedOn: string | null
+  dueOn: string | null
+  paidOn: string | null
+  createdAt: string
+  lines: InvoiceLineView[]
+  subtotalCents: number
+  taxCents: number
+  grossCents: number
+}
+
+export interface InvoiceLineInput {
+  description: string
+  quantity: number
+  unitPriceCents: number
+}
+
+export interface InvoicesApi {
+  list(page: number, pageSize?: number): Promise<Paged<InvoiceListRow>>
+  get(id: string): Promise<InvoiceDetail>
+  /** Erstellen: aus angenommenem Angebot (sourceQuoteId) ODER frei für einen Kunden (customerId). */
+  create(input: { customerId?: string; sourceQuoteId?: string; title?: string }): Promise<InvoiceDetail>
+  update(id: string, input: { title?: string; notes?: string; lines: InvoiceLineInput[] }): Promise<InvoiceDetail>
+  setStatus(id: string, status: InvoiceStatus): Promise<InvoiceDetail>
 }
 
 /** Checklisten-Vorlage einer Aufgabe (Offline-Start): die Prüfpunkte OHNE Item-Ids.

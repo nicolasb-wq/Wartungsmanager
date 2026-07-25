@@ -1,0 +1,108 @@
+using Wm.Api.Common;
+using Wm.Domain.Sales;
+using Wm.Infrastructure.Audit;
+using Wm.Infrastructure.Repositories;
+
+namespace Wm.Api.Sales;
+
+public sealed record CreateInvoiceRequest(Guid? CustomerId, Guid? SourceQuoteId, string? Title);
+public sealed record InvoiceLineDto(string Description, decimal Quantity, int UnitPriceCents);
+public sealed record UpdateInvoiceRequest(string? Title, string? Notes, IReadOnlyList<InvoiceLineDto>? Lines);
+public sealed record SetInvoiceStatusRequest(string Status);
+
+/// <summary>
+/// D2 (ADR-0063) — Rechnungen (office-only). Erstellen (aus einem angenommenen Angebot ODER frei
+/// für einen Kunden), Liste, Detail, Entwurf bearbeiten, Statuswechsel. Fortlaufende Nummer +
+/// Rechnungsdatum + Fälligkeit entstehen bei „gestellt". Kein PDF (Folgeschritt D2b).
+/// </summary>
+public static class InvoiceEndpoints
+{
+    public static void MapInvoiceEndpoints(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapGroup("/api/v1/invoices").RequireAuthorization("office");
+
+        api.MapGet("/", async (int? page, int? pageSize, InvoiceRepository repo, CancellationToken ct) =>
+        {
+            var p = PageParams.From(page, pageSize);
+            var items = await repo.ListAsync((p.Page - 1) * p.PageSize, p.PageSize, ct);
+            return Results.Ok(new Paged<InvoiceListRow>(items, p.Page, p.PageSize, await repo.CountAsync(ct)));
+        });
+
+        api.MapGet("/{id:guid}", async (Guid id, InvoiceRepository repo, CancellationToken ct) =>
+        {
+            var i = await repo.GetAsync(id, ct);
+            return i is null ? NotFound() : Results.Ok(i);
+        });
+
+        api.MapPost("/", async (
+            CreateInvoiceRequest req, InvoiceRepository repo, AuditLogger audit, HttpContext http, CancellationToken ct) =>
+        {
+            if (req.CustomerId is null && req.SourceQuoteId is null)
+                return Validator.Single("customerId", "Bitte einen Kunden wählen oder ein Angebot übernehmen.");
+
+            var (error, id) = await repo.CreateAsync(req.CustomerId, req.SourceQuoteId, req.Title, ct);
+            if (error != CreateInvoiceError.None || id is null)
+                return error switch
+                {
+                    CreateInvoiceError.QuoteNotFound =>
+                        Results.Problem(statusCode: 404, title: "Nicht gefunden", detail: "Angebot nicht gefunden."),
+                    CreateInvoiceError.QuoteNotAccepted =>
+                        Validator.Single("sourceQuoteId", "Nur ein angenommenes Angebot kann in eine Rechnung übernommen werden."),
+                    CreateInvoiceError.QuoteAlreadyInvoiced =>
+                        Validator.Single("sourceQuoteId", "Zu diesem Angebot besteht bereits eine Rechnung."),
+                    _ => Validator.Single("customerId", "Kunde nicht gefunden."),
+                };
+
+            var inv = await repo.GetAsync(id.Value, ct);
+            await audit.AppendAsync(http.ActorUserId(), "invoice.created", "invoice", id.Value.ToString(),
+                $"Rechnungs-Entwurf für {inv!.CustomerName} angelegt ({inv.Lines.Count} Positionen).", ct);
+            return Results.Created($"/api/v1/invoices/{id}", inv);
+        });
+
+        api.MapPut("/{id:guid}", async (
+            Guid id, UpdateInvoiceRequest req, InvoiceRepository repo, CancellationToken ct) =>
+        {
+            var lines = (req.Lines ?? []).Select((l, i) => (l, i)).ToList();
+            var v = new Validator();
+            foreach (var (l, i) in lines)
+            {
+                v.Check(!string.IsNullOrWhiteSpace(l.Description), $"lines[{i}].description", "Beschreibung fehlt.");
+                v.Check(l.Quantity > 0, $"lines[{i}].quantity", "Menge muss größer als 0 sein.");
+                v.Check(l.UnitPriceCents >= 0, $"lines[{i}].unitPriceCents", "Preis darf nicht negativ sein.");
+            }
+            if (v.ToResult() is { } problem) return problem;
+
+            var mapped = (req.Lines ?? []).Select(l => new InvoiceLineInput(l.Description, l.Quantity, l.UnitPriceCents)).ToList();
+            var ok = await repo.UpdateDraftAsync(id, req.Title, req.Notes, mapped, ct);
+            if (ok is null) return NotFound();
+            if (ok == false)
+                return Results.Problem(statusCode: 409, title: "Nicht mehr im Entwurf",
+                    detail: "Nur Rechnungen im Status Entwurf können bearbeitet werden.");
+            return Results.Ok(await repo.GetAsync(id, ct));
+        });
+
+        api.MapPost("/{id:guid}/status", async (
+            Guid id, SetInvoiceStatusRequest req, InvoiceRepository repo, AuditLogger audit, HttpContext http, CancellationToken ct) =>
+        {
+            if (!EnumWire.TryParse(req.Status, out InvoiceStatus to))
+                return Validator.Single("status", "Ungültiger Status (draft, issued, paid, cancelled).");
+
+            var result = await repo.SetStatusAsync(id, to, ct);
+            switch (result)
+            {
+                case SetInvoiceStatusResult.NotFound: return NotFound();
+                case SetInvoiceStatusResult.Forbidden: return Validator.Single("status", "Dieser Statuswechsel ist nicht erlaubt.");
+                case SetInvoiceStatusResult.Empty:
+                    return Validator.Single("status", "Eine Rechnung ohne Positionen kann nicht gestellt werden.");
+            }
+
+            var inv = await repo.GetAsync(id, ct);
+            await audit.AppendAsync(http.ActorUserId(), "invoice.status_changed", "invoice", id.ToString(),
+                $"Rechnung {(inv!.Number is { } n ? "Nr. " + n : "(Entwurf)")}: Status auf {req.Status}.", ct);
+            return Results.Ok(inv);
+        });
+    }
+
+    private static IResult NotFound()
+        => Results.Problem(statusCode: 404, title: "Nicht gefunden", detail: "Rechnung nicht gefunden.");
+}

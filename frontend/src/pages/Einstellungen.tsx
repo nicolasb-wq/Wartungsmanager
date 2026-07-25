@@ -327,7 +327,9 @@ function VersandEinstellungen() {
 
 // D1c (ADR-0062): Betriebsangaben (Absender) — Anschrift, Kontakt, Steuer-Identität.
 // Erscheinen im Angebots-PDF (Kopf/Fuß). Alle Felder optional; leer bleibt leer.
-const COMPANY_FIELDS: { key: keyof CompanyProfile; label: string; placeholder: string }[] = [
+// Nur die Text-Felder; das Zahlungsziel (Zahl) wird separat behandelt.
+type CompanyTextKey = Exclude<keyof CompanyProfile, 'defaultPaymentTermDays'>
+const COMPANY_FIELDS: { key: CompanyTextKey; label: string; placeholder: string }[] = [
   { key: 'street', label: 'Straße & Hausnr.', placeholder: 'z. B. Handwerkerweg 5' },
   { key: 'postalCode', label: 'PLZ', placeholder: 'z. B. 20095' },
   { key: 'city', label: 'Ort', placeholder: 'z. B. Hamburg' },
@@ -335,6 +337,9 @@ const COMPANY_FIELDS: { key: keyof CompanyProfile; label: string; placeholder: s
   { key: 'email', label: 'E-Mail', placeholder: 'z. B. info@betrieb.de' },
   { key: 'vatId', label: 'USt-IdNr.', placeholder: 'z. B. DE123456789' },
   { key: 'taxNumber', label: 'Steuernummer', placeholder: 'z. B. 12/345/67890' },
+  { key: 'iban', label: 'IBAN', placeholder: 'z. B. DE02 1203 0000 0000 2020 51' },
+  { key: 'bic', label: 'BIC', placeholder: 'z. B. BYLADEM1001' },
+  { key: 'bankName', label: 'Bank', placeholder: 'z. B. Sparkasse Musterstadt' },
 ]
 
 function BetriebsAngaben() {
@@ -358,16 +363,20 @@ function BetriebsAngaben() {
   }
 
   const emailUngueltig = !!form.email?.trim() && !/^[^\s@]+@[^\s@]+$/.test(form.email.trim())
-  const geaendert = !data || COMPANY_FIELDS.some((f) => (form[f.key] ?? '') !== (data[f.key] ?? ''))
-  const set = (key: keyof CompanyProfile, value: string) =>
+  const termUngueltig = !(Number.isInteger(form.defaultPaymentTermDays)
+    && form.defaultPaymentTermDays >= 0 && form.defaultPaymentTermDays <= 365)
+  const geaendert = !data
+    || COMPANY_FIELDS.some((f) => (form[f.key] ?? '') !== (data[f.key] ?? ''))
+    || form.defaultPaymentTermDays !== data.defaultPaymentTermDays
+  const set = (key: CompanyTextKey, value: string) =>
     setForm({ ...form, [key]: value })
 
   return (
     <div className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
-      <h2 className="font-semibold">Betriebsangaben (Absender)</h2>
+      <h2 className="font-semibold">Betriebsangaben (Absender &amp; Bank)</h2>
       <p className="mt-1 text-sm text-(--color-ink-muted)">
-        Erscheinen als Absender im Angebots-PDF (Kopf und Fußzeile). Alles optional — leere
-        Felder werden nicht gedruckt.
+        Erscheinen als Absender/Zahlungsangaben im Angebots- und Rechnungs-PDF. Alles optional —
+        leere Felder werden nicht gedruckt.
       </p>
 
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -384,9 +393,21 @@ function BetriebsAngaben() {
         ))}
       </div>
 
+      <label className="mt-3 block text-sm text-(--color-ink-muted)">
+        Standard-Zahlungsziel (Tage)
+        <input type="number" min={0} max={365} value={form.defaultPaymentTermDays}
+          aria-label="Standard-Zahlungsziel in Tagen"
+          onChange={(e) => setForm({ ...form, defaultPaymentTermDays: Math.trunc(Number(e.target.value)) || 0 })}
+          className={`mt-1 block w-32 rounded border px-3 py-2 text-sm bg-(--color-surface) ${
+            termUngueltig ? 'border-(--color-overdue)' : 'border-(--color-line)'}`} />
+        <span className="mt-1 block text-xs text-(--color-ink-muted)">
+          Fälligkeit einer Rechnung = Rechnungsdatum + Zahlungsziel (0–365). Standard: 14 Tage.
+        </span>
+      </label>
+
       <div className="mt-4 flex items-center gap-3">
         <button
-          disabled={emailUngueltig || save.isPending || !geaendert}
+          disabled={emailUngueltig || termUngueltig || save.isPending || !geaendert}
           onClick={() => save.mutate(form)}
           className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
           {save.isPending ? 'Speichert …' : 'Speichern'}

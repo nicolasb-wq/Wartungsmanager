@@ -2,8 +2,8 @@
 // editierbar solange „Entwurf"; Summen live; Statuswechsel per Knopf. Kein PDF (Folge D1b).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { quotesApi } from '../api'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { invoicesApi, quotesApi } from '../api'
 import { ApiError } from '../api/http/client'
 import { formatCents, grossCents, parseEuroToCents, subtotalCents, taxCents } from '../lib/money'
 import type { QuoteStatus } from '../api/types'
@@ -21,6 +21,7 @@ const NEXT: Record<QuoteStatus, { to: QuoteStatus; label: string }[]> = {
 export default function AngebotDetail() {
   const { id = '' } = useParams()
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const q = useQuery({ queryKey: ['quote', id], queryFn: () => quotesApi.get(id) })
 
   const [title, setTitle] = useState('')
@@ -67,6 +68,11 @@ export default function AngebotDetail() {
   const status = useMutation({
     mutationFn: (to: QuoteStatus) => quotesApi.setStatus(id, to),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['quote', id] }); qc.invalidateQueries({ queryKey: ['quotes'] }) },
+  })
+  // D2 (ADR-0063): aus einem angenommenen Angebot eine Rechnung erzeugen (Positionen übernommen).
+  const createInvoice = useMutation({
+    mutationFn: () => invoicesApi.create({ sourceQuoteId: id }),
+    onSuccess: (inv) => { qc.invalidateQueries({ queryKey: ['invoices'] }); navigate(`/rechnungen/${inv.id}`) },
   })
 
   // D1b — PDF laden (Bearer-Header) und als Datei anbieten (Object-URL, wie Protokoll).
@@ -199,6 +205,12 @@ export default function AngebotDetail() {
         {invalidLine && <span className="text-sm text-(--color-warn)">Menge &gt; 0 und gültiger Preis je Position nötig.</span>}
 
         <span className="ml-auto flex flex-wrap gap-2">
+          {d.status === 'accepted' && (
+            <button onClick={() => createInvoice.mutate()} disabled={createInvoice.isPending}
+              className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
+              {createInvoice.isPending ? 'Erstellt …' : 'Rechnung erstellen'}
+            </button>
+          )}
           <button onClick={() => void pdfLaden()} disabled={pdfBusy}
             className="rounded border border-(--color-line) px-3 py-2 text-sm font-medium disabled:opacity-40">
             {pdfBusy ? 'PDF wird erzeugt …' : 'PDF herunterladen'}
@@ -225,6 +237,11 @@ export default function AngebotDetail() {
       {status.isError && (
         <p role="alert" className="mt-2 text-sm text-(--color-warn)">
           {status.error instanceof ApiError ? status.error.message : 'Statuswechsel fehlgeschlagen.'}
+        </p>
+      )}
+      {createInvoice.isError && (
+        <p role="alert" className="mt-2 text-sm text-(--color-warn)">
+          {createInvoice.error instanceof ApiError ? createInvoice.error.message : 'Rechnung nicht erstellt.'}
         </p>
       )}
     </section>

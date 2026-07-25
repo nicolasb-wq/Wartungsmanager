@@ -15,17 +15,18 @@ import { createMockJobs } from './mockJobs'
 import { createMockReschedule } from './mockReschedule'
 import { createMockTechnicians } from './mockTechnicians'
 import { createMockQuotes } from './mockQuotes'
+import { createMockInvoices } from './mockInvoices'
 import {
   createHttpAuth, createHttpCustomers, createHttpTasks, createHttpAssets, createHttpProtocols,
   createHttpFeed, createHttpMe, createHttpUsers, createHttpOrgSettings, createHttpAudit,
   createHttpJobs, createHttpReschedule, createHttpTechnicians, createHttpQuotes,
-  createHttpCompanyProfile,
+  createHttpCompanyProfile, createHttpInvoices,
 } from './http/httpApis'
 import { isNativePlatform } from './platform'
 import { capacitorSecureStore, webSessionStore } from './refreshStore'
 import type {
   AssetsApi, AuditApi, AuthApi, CustomersApi, FeedApi, JobsApi, MeApi, OrgSettingsApi, ProtocolsApi,
-  RescheduleApi, TasksApi, TechniciansApi, UsersApi, QuotesApi, CompanyProfileApi,
+  RescheduleApi, TasksApi, TechniciansApi, UsersApi, QuotesApi, CompanyProfileApi, InvoicesApi,
 } from './types'
 
 const useReal = import.meta.env.VITE_API_MODE === 'real'
@@ -45,6 +46,7 @@ let rescheduleApi: RescheduleApi
 let techniciansApi: TechniciansApi
 let quotesApi: QuotesApi
 let companyProfileApi: CompanyProfileApi
+let invoicesApi: InvoicesApi
 
 if (useReal) {
   // Stufe-2.2: In der nativen App (Capacitor) reist der Refresh-Token im Body und
@@ -68,6 +70,7 @@ if (useReal) {
   techniciansApi = createHttpTechnicians()
   quotesApi = createHttpQuotes()
   companyProfileApi = createHttpCompanyProfile()
+  invoicesApi = createHttpInvoices()
 } else {
   authApi = createMockAuth()
   feedApi = createMockFeed()
@@ -98,9 +101,20 @@ if (useReal) {
       taxRatePercent: s.quoteTaxRatePercent, smallBusiness: s.smallBusiness,
     })),
   })
+  // D2: Rechnungen-Mock nutzt den Angebots-Mock (Positionen/MwSt übernehmen), den
+  // Kunden-Mock (Name für freie Rechnungen) und die Org-Vorgaben (MwSt + Zahlungsziel).
+  invoicesApi = createMockInvoices({
+    getQuote: (id) => quotesApi.get(id),
+    customerName: (id) => customersApi.get(id).then((c) => c?.displayName ?? 'Kunde'),
+    orgDefaults: async () => {
+      const [s, c] = await Promise.all([orgSettingsApi.get(), companyProfileApi.get()])
+      return { taxRatePercent: s.quoteTaxRatePercent, smallBusiness: s.smallBusiness, paymentTermDays: c.defaultPaymentTermDays }
+    },
+  })
 }
 
 export {
   authApi, customersApi, tasksApi, assetsApi, protocolsApi, feedApi, meApi, usersApi,
   orgSettingsApi, auditApi, jobsApi, rescheduleApi, techniciansApi, quotesApi, companyProfileApi,
+  invoicesApi,
 }

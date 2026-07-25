@@ -1,0 +1,141 @@
+// D2 (ADR-0063) — Rechnungen-Mock (Demo). In-Memory; „aus Angebot" kopiert Positionen/MwSt
+// aus dem Angebots-Mock, „frei" nutzt Kunde + Org-Vorgaben. Summen über dieselbe money-Logik.
+import { ApiError } from './http/client'
+import { grossCents, lineCents, subtotalCents, taxCents } from '../lib/money'
+import type {
+  InvoiceDetail, InvoiceListRow, InvoiceStatus, InvoicesApi, QuoteDetail,
+} from './types'
+
+interface StoredLine {
+  id: string; position: number; description: string; quantity: number; unitPriceCents: number
+}
+interface StoredInvoice {
+  id: string; number: number | null; customerId: string; customerName: string; status: InvoiceStatus
+  taxRatePercent: number; smallBusiness: boolean; paymentTermDays: number
+  title: string | null; notes: string | null; sourceQuoteId: string | null
+  issuedOn: string | null; dueOn: string | null; paidOn: string | null
+  createdAt: string; lines: StoredLine[]
+}
+
+const ALLOWED: Record<InvoiceStatus, InvoiceStatus[]> = {
+  draft: ['issued', 'cancelled'], issued: ['paid', 'cancelled'], paid: [], cancelled: [],
+}
+
+const isoDate = (d: Date) => d.toISOString().slice(0, 10)
+
+export function createMockInvoices(deps: {
+  getQuote: (id: string) => Promise<QuoteDetail>
+  customerName: (id: string) => Promise<string>
+  orgDefaults: () => Promise<{ taxRatePercent: number; smallBusiness: boolean; paymentTermDays: number }>
+}): InvoicesApi {
+  const invoices: StoredInvoice[] = []
+  let counter = 1
+
+  const detail = (inv: StoredInvoice): InvoiceDetail => {
+    const sub = subtotalCents(inv.lines)
+    return {
+      id: inv.id, number: inv.number, customerId: inv.customerId, customerName: inv.customerName,
+      status: inv.status, taxRatePercent: inv.taxRatePercent, smallBusiness: inv.smallBusiness,
+      paymentTermDays: inv.paymentTermDays, title: inv.title, notes: inv.notes,
+      sourceQuoteId: inv.sourceQuoteId, issuedOn: inv.issuedOn, dueOn: inv.dueOn, paidOn: inv.paidOn,
+      createdAt: inv.createdAt,
+      lines: inv.lines.map((l) => ({
+        id: l.id, position: l.position, description: l.description, quantity: l.quantity,
+        unitPriceCents: l.unitPriceCents, lineCents: lineCents(l.quantity, l.unitPriceCents),
+      })),
+      subtotalCents: sub, taxCents: taxCents(sub, inv.taxRatePercent, inv.smallBusiness),
+      grossCents: grossCents(sub, inv.taxRatePercent, inv.smallBusiness),
+    }
+  }
+
+  return {
+    async list(page, pageSize = 20) {
+      const sorted = [...invoices].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      const start = (page - 1) * pageSize
+      const items: InvoiceListRow[] = sorted.slice(start, start + pageSize).map((inv) => {
+        const sub = subtotalCents(inv.lines)
+        return {
+          id: inv.id, number: inv.number, customerName: inv.customerName, status: inv.status,
+          grossCents: grossCents(sub, inv.taxRatePercent, inv.smallBusiness),
+          issuedOn: inv.issuedOn, dueOn: inv.dueOn, paidOn: inv.paidOn, createdAt: inv.createdAt,
+        }
+      })
+      return { items, page, pageSize, total: invoices.length }
+    },
+
+    async get(id) {
+      const inv = invoices.find((x) => x.id === id)
+      if (!inv) throw new ApiError(404, 'Rechnung nicht gefunden.')
+      return detail(inv)
+    },
+
+    async create(input) {
+      const org = await deps.orgDefaults()
+      const inv: StoredInvoice = {
+        id: crypto.randomUUID(), number: null, customerId: '', customerName: 'Kunde', status: 'draft',
+        taxRatePercent: org.taxRatePercent, smallBusiness: org.smallBusiness,
+        paymentTermDays: org.paymentTermDays, title: input.title?.trim() || null, notes: null,
+        sourceQuoteId: null, issuedOn: null, dueOn: null, paidOn: null,
+        createdAt: new Date().toISOString(), lines: [],
+      }
+
+      if (input.sourceQuoteId) {
+        const q = await deps.getQuote(input.sourceQuoteId)
+        if (q.status !== 'accepted') throw new ApiError(422, 'Nur ein angenommenes Angebot kann übernommen werden.')
+        if (invoices.some((x) => x.sourceQuoteId === q.id && x.status !== 'cancelled'))
+          throw new ApiError(422, 'Zu diesem Angebot besteht bereits eine Rechnung.')
+        inv.customerId = q.customerId
+        inv.customerName = q.customerName
+        inv.sourceQuoteId = q.id
+        inv.taxRatePercent = q.taxRatePercent
+        inv.smallBusiness = q.smallBusiness
+        inv.title = inv.title ?? q.title
+        inv.lines = q.lines.map((l, i) => ({
+          id: crypto.randomUUID(), position: i + 1, description: l.description,
+          quantity: l.quantity, unitPriceCents: l.unitPriceCents,
+        }))
+      } else if (input.customerId) {
+        inv.customerId = input.customerId
+        inv.customerName = await deps.customerName(input.customerId)
+      } else {
+        throw new ApiError(422, 'Bitte einen Kunden wählen oder ein Angebot übernehmen.')
+      }
+
+      invoices.push(inv)
+      return detail(inv)
+    },
+
+    async update(id, input) {
+      const inv = invoices.find((x) => x.id === id)
+      if (!inv) throw new ApiError(404, 'Rechnung nicht gefunden.')
+      if (inv.status !== 'draft') throw new ApiError(409, 'Nur Rechnungen im Status Entwurf sind bearbeitbar.')
+      inv.title = input.title?.trim() || null
+      inv.notes = input.notes?.trim() || null
+      inv.lines = input.lines.map((l, i) => ({
+        id: crypto.randomUUID(), position: i + 1, description: l.description.trim(),
+        quantity: l.quantity, unitPriceCents: l.unitPriceCents,
+      }))
+      return detail(inv)
+    },
+
+    async setStatus(id, status) {
+      const inv = invoices.find((x) => x.id === id)
+      if (!inv) throw new ApiError(404, 'Rechnung nicht gefunden.')
+      if (inv.status !== status && !ALLOWED[inv.status].includes(status))
+        throw new ApiError(422, 'Dieser Statuswechsel ist nicht erlaubt.')
+
+      if (inv.status !== status && status === 'issued') {
+        if (inv.lines.length === 0) throw new ApiError(422, 'Eine Rechnung ohne Positionen kann nicht gestellt werden.')
+        inv.number = counter++
+        const now = new Date()
+        inv.issuedOn = isoDate(now)
+        const due = new Date(now); due.setDate(due.getDate() + inv.paymentTermDays)
+        inv.dueOn = isoDate(due)
+      } else if (inv.status !== status && status === 'paid') {
+        inv.paidOn = isoDate(new Date())
+      }
+      inv.status = status
+      return detail(inv)
+    },
+  }
+}
