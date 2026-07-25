@@ -76,10 +76,13 @@ public sealed class ContractBillingService(WmDbContext ctx, ITenantContext tenan
             Number = org.NextInvoiceNumber, IssuedOn = periodStart, DueOn = periodStart.AddDays(org.DefaultPaymentTermDays),
         };
         org.NextInvoiceNumber++;
+        // Effektiver Preis nach Vertragsrabatt (P8); Rabatt transparent in der Positionsbeschreibung.
+        var effective = (int)ContractMath.EffectivePriceCents(c.PriceCents, c.DiscountPercent);
+        var rabattText = c.DiscountPercent > 0 ? $", abzgl. {c.DiscountPercent} % Rabatt" : "";
         invoice.Lines.Add(new InvoiceLine
         {
             Id = Guid.NewGuid(), InvoiceId = invoice.Id, Position = 1,
-            Description = $"Wartungsvertrag {c.Title} ({zeitraum})", Quantity = 1m, UnitPriceCents = c.PriceCents,
+            Description = $"Wartungsvertrag {c.Title} ({zeitraum}{rabattText})", Quantity = 1m, UnitPriceCents = effective,
         });
         // OrganizationId setzt der SaveChanges-Interceptor automatisch (ITenantEntity) — im Org-Scope.
         ctx.Invoices.Add(invoice);

@@ -72,6 +72,9 @@ export default function VertragDetail() {
       {/* Konditionen */}
       <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-3 text-sm sm:grid-cols-3">
         <Info label="Preis" value={`${formatCents(c.priceCents)} / ${INTERVAL_LABEL[c.billingInterval]}`} />
+        {c.discountPercent > 0 && (
+          <Info label="Rabatt" value={`${c.discountPercent} % → ${formatCents(c.effectivePriceCents)} / ${INTERVAL_LABEL[c.billingInterval]}`} />
+        )}
         <Info label="Laufzeit" value={termLabel(c.termMonths)} />
         <Info label="MwSt" value={c.smallBusiness ? 'Kleinunternehmer' : `${c.taxRatePercent} %`} />
         <Info label="Start" value={formatDate(c.startOn)} />

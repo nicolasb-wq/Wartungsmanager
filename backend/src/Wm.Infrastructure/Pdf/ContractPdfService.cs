@@ -27,7 +27,7 @@ public sealed class ContractPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
                 select new
                 {
                     c.Number, c.Status, c.Title, c.Notes, c.CreatedAt, c.TermMonths, c.StartOn, c.EndOn,
-                    c.PriceCents, c.BillingInterval, c.TaxRatePercent, c.SmallBusiness, c.AutoRenew,
+                    c.PriceCents, c.DiscountPercent, c.BillingInterval, c.TaxRatePercent, c.SmallBusiness, c.AutoRenew,
                     c.RenewTermMonths, c.NoticePeriodDays, c.NextInvoiceOn,
                     OrgName = o.Name, CustomerName = cust.DisplayName,
                     cust.Street, cust.PostalCode, cust.City,
@@ -44,7 +44,8 @@ public sealed class ContractPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
                 CustomerName: head.CustomerName, CustomerAddress: JoinAddress(head.Street, head.PostalCode, head.City),
                 Title: head.Title, Notes: head.Notes,
                 TermMonths: head.TermMonths, StartOn: head.StartOn, EndOn: head.EndOn,
-                PriceCents: head.PriceCents, IntervalLabel: IntervalLabel(head.BillingInterval),
+                PriceCents: head.PriceCents, DiscountPercent: head.DiscountPercent,
+                IntervalLabel: IntervalLabel(head.BillingInterval),
                 TaxRatePercent: head.TaxRatePercent, SmallBusiness: head.SmallBusiness,
                 AutoRenew: head.AutoRenew, RenewTermMonths: head.RenewTermMonths,
                 NoticePeriodDays: head.NoticePeriodDays, NextInvoiceOn: head.NextInvoiceOn,

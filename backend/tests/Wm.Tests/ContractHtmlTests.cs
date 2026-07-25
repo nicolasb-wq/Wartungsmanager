@@ -11,7 +11,7 @@ public static class ContractHtmlTests
         bool draft = false, int? number = 7, bool smallBusiness = false, int taxRate = 19,
         string customer = "Familie Sanft", string title = "Wartung Heizung", string? notes = null,
         int termMonths = 24, bool autoRenew = false, int? renewTermMonths = null,
-        int noticePeriodDays = 90, Sender? sender = null)
+        int noticePeriodDays = 90, int discountPercent = 0, Sender? sender = null)
         => new(
             OrgName: "Heizungsbau Andersen", Number: number,
             IsDraft: draft, StatusLabel: draft ? "Entwurf" : "Aktiv",
@@ -19,7 +19,7 @@ public static class ContractHtmlTests
             CustomerName: customer, CustomerAddress: "Musterweg 1, 20095 Hamburg",
             Title: title, Notes: notes,
             TermMonths: termMonths, StartOn: new DateOnly(2026, 3, 1), EndOn: new DateOnly(2028, 3, 1),
-            PriceCents: 30000, IntervalLabel: "jährlich", TaxRatePercent: taxRate, SmallBusiness: smallBusiness,
+            PriceCents: 30000, DiscountPercent: discountPercent, IntervalLabel: "jährlich", TaxRatePercent: taxRate, SmallBusiness: smallBusiness,
             AutoRenew: autoRenew, RenewTermMonths: renewTermMonths,
             NoticePeriodDays: noticePeriodDays, NextInvoiceOn: new DateOnly(2026, 3, 1),
             Sender: sender);
@@ -111,6 +111,15 @@ public static class ContractHtmlTests
             var ohne = Render(Basis(sender: null));
             Assert.False(ohne.Contains("class=\"absender-zeile\""));
             Assert.False(ohne.Contains("USt-IdNr."));
+        }),
+
+        ("Rabatt: erscheint mit effektivem Preis nur wenn > 0", () =>
+        {
+            Assert.False(Render(Basis(discountPercent: 0)).Contains(">Rabatt</th>"));
+            var mit = Render(Basis(discountPercent: 10));   // 300,00 € − 10 % = 270,00 €
+            Assert.True(mit.Contains(">Rabatt</th>"));
+            Assert.True(mit.Contains("10 %"));
+            Assert.True(mit.Contains("270,00 €"));
         }),
 
         ("Notiz: erscheint nur wenn gesetzt", () =>

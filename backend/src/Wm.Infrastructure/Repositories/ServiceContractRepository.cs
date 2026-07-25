@@ -15,14 +15,15 @@ public sealed record ContractListRow(
 public sealed record ContractDetail(
     Guid Id, int? Number, Guid CustomerId, string CustomerName, string Status,
     string Title, string? Notes, int TermMonths, DateOnly? StartOn, DateOnly? EndOn,
-    int PriceCents, string BillingInterval, int TaxRatePercent, bool SmallBusiness,
+    int PriceCents, int DiscountPercent, int EffectivePriceCents,
+    string BillingInterval, int TaxRatePercent, bool SmallBusiness,
     bool AutoRenew, int? RenewTermMonths, int NoticePeriodDays,
     DateOnly? NextInvoiceOn, DateOnly? LastInvoicedOn, DateOnly? CancelledOn, string? CancelNote,
     DateTimeOffset CreatedAt);
 
 /// <summary>Eingabe zum Anlegen/Bearbeiten eines Vertrags (Entwurf).</summary>
 public sealed record ContractInput(
-    Guid? CustomerId, string Title, string? Notes, int TermMonths, int PriceCents,
+    Guid? CustomerId, string Title, string? Notes, int TermMonths, int PriceCents, int DiscountPercent,
     BillingInterval BillingInterval, bool AutoRenew, int? RenewTermMonths, int NoticePeriodDays);
 
 /// <summary>Ein Vertrag, der bald ausläuft (aktiv, Ende innerhalb des Fensters). <see cref="AutoRenew"/>
@@ -71,6 +72,7 @@ public sealed class ServiceContractRepository(WmDbContext ctx, ITenantContext te
                 Id = Guid.NewGuid(), CustomerId = cid, Status = ContractStatus.Draft,
                 Title = input.Title.Trim(), Notes = Clean(input.Notes),
                 TermMonths = input.TermMonths, PriceCents = input.PriceCents,
+                DiscountPercent = input.DiscountPercent,
                 BillingInterval = input.BillingInterval,
                 TaxRatePercent = org.QuoteTaxRatePercent, SmallBusiness = org.SmallBusiness,
                 AutoRenew = input.AutoRenew, RenewTermMonths = input.RenewTermMonths,
@@ -109,11 +111,13 @@ public sealed class ServiceContractRepository(WmDbContext ctx, ITenantContext te
                 .Where(c => c.Status == ContractStatus.Active)
                 .Select(c => new
                 {
-                    c.Id, c.Number, c.CustomerId, c.Title, c.PriceCents, c.BillingInterval,
+                    c.Id, c.Number, c.CustomerId, c.Title, c.PriceCents, c.DiscountPercent, c.BillingInterval,
                     c.EndOn, c.AutoRenew, c.NoticePeriodDays,
                 }).ToListAsync(ct);
 
-            long arr = active.Sum(c => ContractMath.AnnualizedCents(c.PriceCents, c.BillingInterval));
+            // MRR/ARR auf den EFFEKTIVEN Preis (nach Rabatt, P8).
+            long arr = active.Sum(c => ContractMath.AnnualizedCents(
+                ContractMath.EffectivePriceCents(c.PriceCents, c.DiscountPercent), c.BillingInterval));
             var mrr = ContractMath.MonthlyFromAnnual(arr);
 
             var limit = Today.AddDays(windowDays);
@@ -204,7 +208,9 @@ public sealed class ServiceContractRepository(WmDbContext ctx, ITenantContext te
             var name = (await CustomerNames([c.CustomerId], ct)).GetValueOrDefault(c.CustomerId, "—");
             return new ContractDetail(
                 c.Id, c.Number, c.CustomerId, name, Wire(c.Status), c.Title, c.Notes, c.TermMonths,
-                c.StartOn, c.EndOn, c.PriceCents, WireInterval(c.BillingInterval), c.TaxRatePercent, c.SmallBusiness,
+                c.StartOn, c.EndOn, c.PriceCents, c.DiscountPercent,
+                (int)ContractMath.EffectivePriceCents(c.PriceCents, c.DiscountPercent),
+                WireInterval(c.BillingInterval), c.TaxRatePercent, c.SmallBusiness,
                 c.AutoRenew, c.RenewTermMonths, c.NoticePeriodDays, c.NextInvoiceOn, c.LastInvoicedOn,
                 c.CancelledOn, c.CancelNote, c.CreatedAt);
         }, ct);
@@ -220,6 +226,7 @@ public sealed class ServiceContractRepository(WmDbContext ctx, ITenantContext te
             c.Notes = Clean(input.Notes);
             c.TermMonths = input.TermMonths;
             c.PriceCents = input.PriceCents;
+            c.DiscountPercent = input.DiscountPercent;
             c.BillingInterval = input.BillingInterval;
             c.AutoRenew = input.AutoRenew;
             c.RenewTermMonths = input.RenewTermMonths;

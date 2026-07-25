@@ -16,7 +16,7 @@ function neu() {
 }
 
 const basis: ContractInput = {
-  customerId: 'c1', title: 'Heizungswartung', termMonths: 24, priceCents: 30000,
+  customerId: 'c1', title: 'Heizungswartung', termMonths: 24, priceCents: 30000, discountPercent: 0,
   billingInterval: 'yearly', autoRenew: false, renewTermMonths: null, noticePeriodDays: 90,
 }
 
@@ -114,6 +114,16 @@ describe('mockContracts Lebenszyklus', () => {
     expect((await api.generatePlans(c.id)).created).toBe(0)   // idempotent
     cover = await api.assets(c.id)
     expect(cover.find((r) => r.assetId === 'a1')!.hasActivePlan).toBe(true)
+  })
+
+  it('Rabatt: effektiver Preis reduziert; ARR nutzt den effektiven Preis', async () => {
+    const api = neu()
+    const c = await api.create({ ...basis, priceCents: 30000, discountPercent: 10 })
+    expect(c.discountPercent).toBe(10)
+    expect(c.effectivePriceCents).toBe(27000)   // 300 € − 10 %
+    await api.activate(c.id)
+    const s = await api.summary()
+    expect(s.arrCents).toBe(27000)   // jährlich, effektiv 270 €
   })
 
   it('PDF liefert einen application/pdf-Blob (Entwurf trägt ENTWURF-Marke)', async () => {

@@ -6,7 +6,7 @@ using Wm.Infrastructure.Repositories;
 namespace Wm.Api.Sales;
 
 public sealed record ContractRequest(
-    Guid? CustomerId, string? Title, string? Notes, int TermMonths, int PriceCents,
+    Guid? CustomerId, string? Title, string? Notes, int TermMonths, int PriceCents, int DiscountPercent,
     string? BillingInterval, bool AutoRenew, int? RenewTermMonths, int NoticePeriodDays);
 public sealed record SetAssetsRequest(IReadOnlyList<Guid>? AssetIds);
 public sealed record ActivateContractRequest(DateOnly? StartOn);
@@ -175,6 +175,7 @@ public static class ContractEndpoints
         v.Check(!string.IsNullOrWhiteSpace(req.Title) && req.Title.Length <= 200, "title", "Titel fehlt oder ist zu lang.");
         v.Check(req.TermMonths is >= 1 and <= 600, "termMonths", "Laufzeit muss zwischen 1 und 600 Monaten liegen.");
         v.Check(req.PriceCents >= 0, "priceCents", "Der Preis darf nicht negativ sein.");
+        v.Check(req.DiscountPercent is >= 0 and <= 100, "discountPercent", "Der Rabatt muss zwischen 0 und 100 % liegen.");
         v.Check(req.NoticePeriodDays is >= 0 and <= 365, "noticePeriodDays", "Kündigungsfrist muss zwischen 0 und 365 Tagen liegen.");
         v.Check(req.RenewTermMonths is null or (>= 1 and <= 600), "renewTermMonths", "Verlängerungslaufzeit muss zwischen 1 und 600 Monaten liegen.");
         var okInterval = EnumWire.TryParse(req.BillingInterval ?? "yearly", out BillingInterval interval);
@@ -182,7 +183,7 @@ public static class ContractEndpoints
         if (v.ToResult() is { } problem) return problem;
 
         input = new ContractInput(req.CustomerId, req.Title!, req.Notes, req.TermMonths, req.PriceCents,
-            interval, req.AutoRenew, req.RenewTermMonths, req.NoticePeriodDays);
+            req.DiscountPercent, interval, req.AutoRenew, req.RenewTermMonths, req.NoticePeriodDays);
         return null;
     }
 

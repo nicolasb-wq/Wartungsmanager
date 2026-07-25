@@ -784,6 +784,8 @@ export interface ContractDetail {
   startOn: string | null
   endOn: string | null
   priceCents: number
+  discountPercent: number
+  effectivePriceCents: number
   billingInterval: BillingInterval
   taxRatePercent: number
   smallBusiness: boolean
@@ -804,6 +806,7 @@ export interface ContractInput {
   notes?: string | null
   termMonths: number
   priceCents: number
+  discountPercent: number
   billingInterval: BillingInterval
   autoRenew: boolean
   renewTermMonths?: number | null

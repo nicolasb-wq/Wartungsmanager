@@ -101,6 +101,32 @@ public sealed class ContractBillingTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Vertragsrabatt_reduziert_die_Rechnung()
+    {
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        // 300 € jährlich, 10 % Rabatt ⇒ effektiv 270 € netto + 19 % = 321,30 € brutto.
+        var id = (await (await client.PostAsJsonAsync("/api/v1/contracts", new
+        {
+            customerId, title = "Rabattwartung", termMonths = 24, priceCents = 30000, discountPercent = 10,
+            billingInterval = "yearly", autoRenew = false, renewTermMonths = (int?)null, noticePeriodDays = 90,
+        })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var detail = await Get(client, id);
+        Assert.Equal(10, detail.GetProperty("discountPercent").GetInt32());
+        Assert.Equal(27000, detail.GetProperty("effectivePriceCents").GetInt32());
+
+        await client.PostAsJsonAsync($"/api/v1/contracts/{id}/activate", new { });
+        await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { });
+
+        var inv = (await Invoices(client)).GetProperty("items")[0];
+        Assert.Equal(32130, inv.GetProperty("grossCents").GetInt64());   // 27.000 × 1,19
+        var invDetail = await (await client.GetAsync($"/api/v1/invoices/{inv.GetProperty("id").GetGuid()}"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("abzgl. 10 % Rabatt", invDetail.GetProperty("lines")[0].GetProperty("description").GetString());
+    }
+
+    [Fact]
     public async Task Entwurf_kann_nicht_abgerechnet_werden()
     {
         var (client, orgId) = await RegisterAsync();

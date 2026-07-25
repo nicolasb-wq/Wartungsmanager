@@ -49,6 +49,16 @@ public static class ServiceContractTests
             Assert.Equal(30000, ContractMath.AnnualizedCents(30000, BillingInterval.Yearly));       // 300 €/Jahr
         }),
 
+        ("ContractMath.DiscountCents/EffectivePriceCents: Rabatt kaufmännisch gerundet", () =>
+        {
+            Assert.Equal(3000, ContractMath.DiscountCents(30000, 10));    // 10 % von 300 € = 30 €
+            Assert.Equal(27000, ContractMath.EffectivePriceCents(30000, 10));
+            Assert.Equal(0, ContractMath.DiscountCents(30000, 0));
+            Assert.Equal(30000, ContractMath.EffectivePriceCents(30000, 0));
+            Assert.Equal(2, ContractMath.DiscountCents(150, 1));          // 1 % von 1,50 € = 0,015 € ⇒ 0,02 € (gerundet)
+            Assert.Equal(0, ContractMath.EffectivePriceCents(30000, 100)); // 100 % ⇒ 0
+        }),
+
         ("ContractMath.MonthlyFromAnnual: Jahreswert/12, kaufmännisch gerundet", () =>
         {
             Assert.Equal(2500, ContractMath.MonthlyFromAnnual(30000));   // 300 €/Jahr ⇒ 25,00 €/Monat

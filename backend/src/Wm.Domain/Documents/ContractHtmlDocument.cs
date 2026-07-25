@@ -20,7 +20,7 @@ public static class ContractHtmlDocument
         DateOnly CreatedOn, string CustomerName, string? CustomerAddress,
         string Title, string? Notes,
         int TermMonths, DateOnly? StartOn, DateOnly? EndOn,
-        long PriceCents, string IntervalLabel, int TaxRatePercent, bool SmallBusiness,
+        long PriceCents, int DiscountPercent, string IntervalLabel, int TaxRatePercent, bool SmallBusiness,
         bool AutoRenew, int? RenewTermMonths, int NoticePeriodDays, DateOnly? NextInvoiceOn,
         Sender? Sender = null);
 
@@ -61,6 +61,11 @@ public static class ContractHtmlDocument
         var preis = FormatEuro(m.PriceCents) + " " + (m.SmallBusiness ? "(inkl., §19 UStG)" : $"zzgl. {m.TaxRatePercent} % MwSt")
             + " / " + m.IntervalLabel;
         MetaRow(sb, "Preis", preis);
+        if (m.DiscountPercent > 0)
+        {
+            var eff = m.PriceCents - (m.PriceCents * m.DiscountPercent + 50) / 100;
+            MetaRow(sb, "Rabatt", $"{m.DiscountPercent} % — effektiv {FormatEuro(eff)} / {m.IntervalLabel}");
+        }
         MetaRow(sb, "Automatische Verlängerung", m.AutoRenew
             ? "ja" + (m.RenewTermMonths is { } r ? $" (um {TermLabel(r)})" : "")
             : "nein");

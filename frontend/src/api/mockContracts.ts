@@ -49,6 +49,8 @@ export function createMockContracts(deps: {
     c.notes = input.notes?.trim() || null
     c.termMonths = input.termMonths
     c.priceCents = input.priceCents
+    c.discountPercent = input.discountPercent
+    c.effectivePriceCents = input.priceCents - Math.round((input.priceCents * input.discountPercent) / 100)
     c.billingInterval = input.billingInterval
     c.autoRenew = input.autoRenew
     c.renewTermMonths = input.renewTermMonths ?? null
@@ -75,6 +77,7 @@ export function createMockContracts(deps: {
         id: crypto.randomUUID(), number: null, customerId: input.customerId,
         customerName: await deps.customerName(input.customerId), status: 'draft',
         title: '', notes: null, termMonths: 12, startOn: null, endOn: null, priceCents: 0,
+        discountPercent: 0, effectivePriceCents: 0,
         billingInterval: 'yearly', taxRatePercent: tax.taxRatePercent, smallBusiness: tax.smallBusiness,
         autoRenew: false, renewTermMonths: null, noticePeriodDays: 90, nextInvoiceOn: null,
         lastInvoicedOn: null, cancelledOn: null, cancelNote: null, createdAt: new Date().toISOString(),
@@ -174,7 +177,7 @@ export function createMockContracts(deps: {
 
     async summary(windowDays = 90): Promise<ContractRevenueSummary> {
       const active = contracts.filter((c) => c.status === 'active')
-      const arrCents = active.reduce((s, c) => s + annualizedCents(c.priceCents, c.billingInterval), 0)
+      const arrCents = active.reduce((s, c) => s + annualizedCents(c.effectivePriceCents, c.billingInterval), 0)
       const mrrCents = Math.round(arrCents / 12)
       const limit = addMonths(isoDate(new Date()), 0)   // heute
       const limitDate = new Date(limit + 'T00:00:00Z')

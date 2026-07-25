@@ -28,6 +28,8 @@ public class ServiceContract : ITenantEntity
     public DateOnly? StartOn { get; set; }
     public DateOnly? EndOn { get; set; }
     public int PriceCents { get; set; }
+    /// <summary>Prozentualer Rabatt (0–100) auf den Preis je Intervall (ADR-0076 P8).</summary>
+    public int DiscountPercent { get; set; }
     public BillingInterval BillingInterval { get; set; } = BillingInterval.Yearly;
     public int TaxRatePercent { get; set; }
     public bool SmallBusiness { get; set; }
@@ -71,6 +73,14 @@ public static class ContractMath
 
     /// <summary>Vertragsende = Start + Laufzeit (Monate).</summary>
     public static DateOnly EndOn(DateOnly start, int termMonths) => start.AddMonths(termMonths);
+
+    /// <summary>Rabattbetrag in Cent (P8): Preis × Rabatt% / 100, kaufmännisch gerundet.</summary>
+    public static long DiscountCents(long priceCents, int discountPercent)
+        => (priceCents * discountPercent + 50) / 100;
+
+    /// <summary>Effektiver Preis je Intervall nach Rabatt (P8): Preis − Rabattbetrag.</summary>
+    public static long EffectivePriceCents(long priceCents, int discountPercent)
+        => priceCents - DiscountCents(priceCents, discountPercent);
 
     /// <summary>Auf ein Jahr normierter Vertragswert in Cent (netto): der Preis GILT je Intervall,
     /// also monatlich ×12, quartalsweise ×4, jährlich ×1. Exakt, ohne Rundung — Grundlage für ARR.</summary>

@@ -95,6 +95,7 @@ export function VertragForm({ initial, onClose, onSaved }: {
   const [monate, setMonate] = useState(String((initial?.termMonths ?? 12) % 12))
   const [preis, setPreis] = useState(initial ? (initial.priceCents / 100).toFixed(2).replace('.', ',') : '')
   const [interval, setInterval] = useState<BillingInterval>(initial?.billingInterval ?? 'yearly')
+  const [rabatt, setRabatt] = useState(String(initial?.discountPercent ?? 0))
   const [autoRenew, setAutoRenew] = useState(initial?.autoRenew ?? false)
   const [kuendigung, setKuendigung] = useState(String(initial?.noticePeriodDays ?? 90))
   const [notiz, setNotiz] = useState(initial?.notes ?? '')
@@ -106,6 +107,7 @@ export function VertragForm({ initial, onClose, onSaved }: {
 
   const termMonths = (Number(jahre) || 0) * 12 + (Number(monate) || 0)
   const priceCents = parseEuroToCents(preis)
+  const discountPercent = Math.min(100, Math.max(0, Number(rabatt) || 0))
   const gueltig = customerId !== null && title.trim() !== '' && termMonths >= 1 && termMonths <= 600
     && priceCents !== null && priceCents >= 0
 
@@ -113,7 +115,7 @@ export function VertragForm({ initial, onClose, onSaved }: {
     mutationFn: () => {
       const input: ContractInput = {
         customerId: customerId ?? undefined, title: title.trim(), notes: notiz.trim() || null,
-        termMonths, priceCents: priceCents ?? 0, billingInterval: interval, autoRenew,
+        termMonths, priceCents: priceCents ?? 0, discountPercent, billingInterval: interval, autoRenew,
         renewTermMonths: null, noticePeriodDays: Number(kuendigung) || 0,
       }
       return editing ? contractsApi.update(initial!.id, input) : contractsApi.create(input)
@@ -186,6 +188,16 @@ export function VertragForm({ initial, onClose, onSaved }: {
           </label>
         </div>
         <p className="mt-1 text-xs text-(--color-ink-muted)">Der Preis gilt je Abrechnung ({INTERVAL_LABEL[interval]}).</p>
+
+        <label className="mt-3 block text-sm text-(--color-ink-muted)">Rabatt (%)
+          <input inputMode="numeric" value={rabatt} onChange={(e) => setRabatt(e.target.value)}
+            placeholder="0" className={feld} data-testid="vertrag-rabatt" />
+        </label>
+        {discountPercent > 0 && priceCents !== null && (
+          <p className="mt-1 text-xs text-(--color-ink-muted)">
+            Effektiv {formatCents(priceCents - Math.round((priceCents * discountPercent) / 100))} / {INTERVAL_LABEL[interval]}
+          </p>
+        )}
 
         <label className="mt-3 flex items-center gap-2 text-sm">
           <input type="checkbox" checked={autoRenew} onChange={(e) => setAutoRenew(e.target.checked)} />

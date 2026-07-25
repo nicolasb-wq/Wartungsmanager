@@ -92,6 +92,13 @@ try {
   check(cover.length === 1 && cover[0].inContract === true, `Anlage dem Vertrag zugeordnet`)
   const gen = await (await R.post(`${API}/contracts/${contractId}/assets/plans`, { headers: auth(), data: {} })).json()
   check(gen.created === 1, `Wartungsplan aus Vertrag erzeugt (${gen.created})`)
+
+  // Vertragsrabatt (P8): 300 € mit 10 % ⇒ effektiv 270 € (270,00 ct = 27000).
+  const rab = await (await R.post(`${API}/contracts`, { headers: auth(), data: {
+    customerId: custId, title: 'Rabattvertrag', termMonths: 12, priceCents: 30000, discountPercent: 10,
+    billingInterval: 'yearly', autoRenew: false, renewTermMonths: null, noticePeriodDays: 90 } })).json()
+  check(rab.discountPercent === 10 && rab.effectivePriceCents === 27000,
+    `Vertragsrabatt effektiv 270 € (${rab.effectivePriceCents})`)
 } catch (e) {
   console.error('FEHLER:', e.message); ok = false
 } finally {
