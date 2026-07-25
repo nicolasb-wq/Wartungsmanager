@@ -1,0 +1,139 @@
+/* Wartungsmanager · Design-Tokens · v1.1
+   EINZIGE Quelle der Wahrheit. Tailwind wird hiergegen gemappt.
+   Keine Hex-, px- oder ms-Werte in Komponenten.
+   Kontrastwerte: WCAG-Luminanzformel, geprüft gegen ALLE Flächen.
+   Angegeben: jeweils SCHLECHTESTER Fall. */
+
+:root {
+  --bg-surface:     #FFFFFF;
+  --bg-canvas:      #F7F8FA;
+  --bg-subtle:      #F1F3F6;
+  --bg-inset:       #EDEFF3;
+
+  --text-primary:   #101828;
+  --text-secondary: #475467;
+  --text-muted:     #5C6675;
+  --text-inverse:   #FFFFFF;
+
+  --border-subtle:  #E4E7EC;
+  --border-strong:  #798294;
+
+  --primary:        #0B5B63;
+  --primary-hover:  #08464C;
+  --primary-subtle: #E6F2F3;
+  --on-primary:     var(--text-inverse);
+
+  --status-ok:      #067647;
+  --status-due:     #B54708;
+  --status-over:    #B42318;
+  --status-info:    #175CD3;
+  --status-active:  var(--primary);
+  --status-idle:    #5C6675;
+
+  --status-ok-bg:     #ECFDF3;
+  --status-due-bg:    #FFFAEB;
+  --status-over-bg:   #FEF3F2;
+  --status-info-bg:   #EFF4FF;
+  --status-active-bg: var(--primary-subtle);
+  --status-idle-bg:   #F1F3F6;
+
+  --focus-ring:     #0B5B63;
+
+  --font-ui:   'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --text-2xs:  11px;
+  --text-xs:   12px;
+  --text-sm:   13px;
+  --text-base: 14px;
+  --text-md:   16px;
+  --text-lg:   18px;
+  --text-xl:   22px;
+  --text-2xl:  28px;
+  --text-3xl:  36px;
+
+  --leading-tight: 1.25;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.65;
+
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semi:   600;
+
+  --space-1: 4px;   --space-2: 8px;   --space-3: 12px;  --space-4: 16px;
+  --space-5: 20px;  --space-6: 24px;  --space-8: 32px;  --space-10: 40px;
+  --space-12: 48px; --space-16: 64px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-full: 999px;
+
+  --shadow-dropdown: 0 4px 12px -2px rgb(16 24 40 / 0.10), 0 2px 4px -2px rgb(16 24 40 / 0.06);
+  --shadow-modal:    0 20px 32px -8px rgb(16 24 40 / 0.18), 0 4px 8px -4px rgb(16 24 40 / 0.08);
+
+  --z-sticky: 10; --z-dropdown: 100; --z-modal: 200; --z-toast: 300;
+
+  --sidebar-w: 240px;  --sidebar-w-collapsed: 56px;
+  --topbar-h: 56px;
+  --content-max: 1440px;
+  --prose-max: 680px;
+  --form-max: 560px;
+  --aside-w: 320px;
+  --row-h: 44px;  --row-h-compact: 36px;
+  --touch-min: 44px;
+  --touch-glove: 56px;
+
+  --dur-instant: 80ms;
+  --dur-fast:   120ms;
+  --dur-normal: 180ms;
+  --dur-slow:   240ms;
+  --ease-out:    cubic-bezier(0.2, 0, 0, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --spinner-delay: 400ms;
+}
+
+[data-theme="dark"] {
+  --bg-canvas:      #0C0E12;
+  --bg-surface:     #16181D;
+  --bg-subtle:      #1E2128;
+  --bg-inset:       #23272F;
+
+  --text-primary:   #F5F6F7;
+  --text-secondary: #A0A6B1;
+  --text-muted:     #949CAA;
+  --text-inverse:   #101828;
+
+  --border-subtle:  #2A2E36;
+  --border-strong:  #737D8E;
+
+  --primary:        #5FD3DE;
+  --primary-hover:  #86E2EA;
+  --primary-subtle: #12333A;
+  --on-primary:     var(--text-inverse);
+  /* WICHTIG: auf #5FD3DE gehört DUNKLER Text. Weiß = 1.77:1 = durchgefallen. */
+
+  --status-ok:      #4BC57F;
+  --status-due:     #F5A524;
+  --status-over:    #FF7A70;
+  --status-info:    #7FB0FF;
+  --status-active:  var(--primary);
+  --status-idle:    #949CAA;
+
+  --status-ok-bg:     #10291C;
+  --status-due-bg:    #2B2008;
+  --status-over-bg:   #2E1513;
+  --status-info-bg:   #131F33;
+  --status-active-bg: var(--primary-subtle);
+  --status-idle-bg:   #1E2128;
+
+  --focus-ring:     #5FD3DE;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
