@@ -5,7 +5,8 @@ using Wm.Infrastructure.Auth;
 namespace Wm.Api.Users;
 
 public sealed record OrgSettingsDto(
-    bool ExternalMailTestMode, bool ExternalRemindersEnabled, IReadOnlyList<int> ReminderLeadDaysList);
+    bool ExternalMailTestMode, bool ExternalRemindersEnabled, IReadOnlyList<int> ReminderLeadDaysList,
+    int DefaultWeeklyCapacity);   // C2 (ADR-0057)
 
 /// <summary>
 /// D4 — Versand-Einstellungen der eigenen Org (admin-only). Der Testmodus ist der
@@ -26,7 +27,8 @@ public static class OrgSettingsEndpoints
                 ? Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
                     detail: "Organisation nicht gefunden.")
                 : Results.Ok(new OrgSettingsDto(
-                    s.ExternalMailTestMode, s.ExternalRemindersEnabled, s.ReminderLeadDaysList));
+                    s.ExternalMailTestMode, s.ExternalRemindersEnabled, s.ReminderLeadDaysList,
+                    s.DefaultWeeklyCapacity));
         });
 
         api.MapPut("/", async (
@@ -38,10 +40,15 @@ public static class OrgSettingsEndpoints
             if (leads is null)
                 return Validator.Single("reminderLeadDaysList",
                     "Bitte 1 bis 5 Vorlauf-Stufen angeben, jede zwischen 1 und 90 Tagen.");
+            // C2 (ADR-0057): Soll-Kapazität 1..200.
+            var capacity = OrgSettingsService.NormalizeCapacity(req.DefaultWeeklyCapacity);
+            if (capacity is null)
+                return Validator.Single("defaultWeeklyCapacity",
+                    "Die Soll-Kapazität muss zwischen 1 und 200 Terminen pro Woche liegen.");
 
             var before = await svc.GetAsync(ct);
             var s = await svc.UpdateAsync(
-                req.ExternalMailTestMode, req.ExternalRemindersEnabled, leads, ct);
+                req.ExternalMailTestMode, req.ExternalRemindersEnabled, leads, capacity.Value, ct);
             if (s is null)
                 return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
                     detail: "Organisation nicht gefunden.");
@@ -49,7 +56,8 @@ public static class OrgSettingsEndpoints
             await audit.AppendAsync(http.ActorUserId(), "org.settings_changed", "organization",
                 http.User.FindFirst("org")?.Value ?? "", SummariseSettings(before, s), ct);
             return Results.Ok(new OrgSettingsDto(
-                s.ExternalMailTestMode, s.ExternalRemindersEnabled, s.ReminderLeadDaysList));
+                s.ExternalMailTestMode, s.ExternalRemindersEnabled, s.ReminderLeadDaysList,
+                s.DefaultWeeklyCapacity));
         });
     }
 
@@ -65,6 +73,8 @@ public static class OrgSettingsEndpoints
             parts.Add(after.ExternalRemindersEnabled ? "Erinnerungen aktiviert" : "Erinnerungen deaktiviert");
         if (before is null || !before.ReminderLeadDaysList.SequenceEqual(after.ReminderLeadDaysList))
             parts.Add($"Erinnerungs-Vorlauf auf {string.Join("/", after.ReminderLeadDaysList)} Tage gesetzt");
+        if (before is null || before.DefaultWeeklyCapacity != after.DefaultWeeklyCapacity)
+            parts.Add($"Soll-Kapazität auf {after.DefaultWeeklyCapacity} Termine/Woche gesetzt");
         return parts.Count == 0 ? "Versand-Einstellungen gespeichert (unverändert)." : string.Join("; ", parts) + ".";
     }
 }

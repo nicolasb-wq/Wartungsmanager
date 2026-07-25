@@ -15,5 +15,8 @@ public class AppUser : ITenantEntity
     public bool IsActive { get; set; } = true;
     /// <summary>AP 5.3: ICS-Feed-Widerruf — hochzählen macht alte Feed-URLs ungültig (Migration 010).</summary>
     public int IcsTokenVersion { get; set; } = 1;
+    /// <summary>C2 (ADR-0057): Soll-Kapazität dieses Technikers (Termine/Woche); null ⇒ es gilt
+    /// der org-weite <see cref="Organization.DefaultWeeklyCapacity"/> (Migration 033, CHECK 1–200).</summary>
+    public int? WeeklyCapacity { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }

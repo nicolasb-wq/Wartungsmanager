@@ -18,13 +18,13 @@ public sealed record TechnicianOverviewDto(
     IReadOnlyList<string> Customers,
     IReadOnlyList<TechnicianAppointmentDto> Upcoming,
     IReadOnlyList<TechnicianAppointmentDto> RecentPast,
-    int UnreadCount)
+    int UnreadCount, int CapacityPerWeek)
 {
     public static TechnicianOverviewDto From(TechnicianOverview o) => new(
         o.Id, o.Name, o.UpcomingCount, o.Next7Count, o.OpenCount, o.Customers,
         o.Upcoming.Select(TechnicianAppointmentDto.From).ToList(),
         o.RecentPast.Select(TechnicianAppointmentDto.From).ToList(),
-        o.UnreadCount);
+        o.UnreadCount, o.CapacityPerWeek);
 }
 
 /// <summary>

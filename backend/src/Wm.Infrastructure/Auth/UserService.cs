@@ -27,11 +27,13 @@ public sealed class UserService(WmDbContext ctx, IPasswordHasher<AppUser> hasher
     /// <summary>Legt einen Benutzer in der EIGENEN Org an (org_id setzt der Interceptor).
     /// Doppelte E-Mail ⇒ DuplicateEmailException (Vertrag: 409).</summary>
     public async Task<AppUser> CreateAsync(
-        string email, string displayName, UserRole role, string password, CancellationToken ct = default)
+        string email, string displayName, UserRole role, string password, int? weeklyCapacity,
+        CancellationToken ct = default)
     {
         var user = new AppUser
         {
             Id = Guid.NewGuid(), Email = email, DisplayName = displayName, Role = role,
+            WeeklyCapacity = weeklyCapacity,   // C2 (ADR-0057): null ⇒ org-weiter Standard
         };
         user.PasswordHash = hasher.HashPassword(user, password);
         try
@@ -50,9 +52,11 @@ public sealed class UserService(WmDbContext ctx, IPasswordHasher<AppUser> hasher
         }
     }
 
-    /// <summary>Ändert Anzeigename, Rolle und Aktiv-Status; null, wenn nicht in der Org.</summary>
+    /// <summary>Ändert Anzeigename, Rolle, Aktiv-Status und Soll-Kapazität; null, wenn nicht
+    /// in der Org. <paramref name="weeklyCapacity"/> null ⇒ org-weiter Standard (C2, ADR-0057).</summary>
     public Task<AppUser?> UpdateAsync(
-        Guid id, string displayName, UserRole role, bool isActive, CancellationToken ct = default)
+        Guid id, string displayName, UserRole role, bool isActive, int? weeklyCapacity,
+        CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
             var user = await ctx.Users.SingleOrDefaultAsync(u => u.Id == id, ct);
@@ -60,6 +64,7 @@ public sealed class UserService(WmDbContext ctx, IPasswordHasher<AppUser> hasher
             user.DisplayName = displayName;
             user.Role = role;
             user.IsActive = isActive;
+            user.WeeklyCapacity = weeklyCapacity;
             await ctx.SaveChangesAsync(ct);
             return user;
         }, ct);

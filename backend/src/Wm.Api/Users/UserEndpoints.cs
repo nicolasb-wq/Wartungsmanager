@@ -5,14 +5,17 @@ using Wm.Infrastructure.Auth;
 
 namespace Wm.Api.Users;
 
-public sealed record UserDto(Guid Id, string Email, string DisplayName, string Role, bool IsActive)
+public sealed record UserDto(
+    Guid Id, string Email, string DisplayName, string Role, bool IsActive, int? WeeklyCapacity)
 {
     public static UserDto From(AppUser u)
-        => new(u.Id, u.Email, u.DisplayName, EnumWire.ToWire(u.Role), u.IsActive);
+        => new(u.Id, u.Email, u.DisplayName, EnumWire.ToWire(u.Role), u.IsActive, u.WeeklyCapacity);
 }
 
-public sealed record CreateUserRequest(string? Email, string? DisplayName, string? Role, string? Password);
-public sealed record UpdateUserRequest(string? DisplayName, string? Role, bool IsActive);
+public sealed record CreateUserRequest(
+    string? Email, string? DisplayName, string? Role, string? Password, int? WeeklyCapacity);
+public sealed record UpdateUserRequest(
+    string? DisplayName, string? Role, bool IsActive, int? WeeklyCapacity);
 public sealed record SetPasswordRequest(string? Password);
 
 /// <summary>
@@ -39,12 +42,15 @@ public static class UserEndpoints
                 .Email("email", req.Email)
                 .Require("email", req.Email, "Bitte eine gültige E-Mail-Adresse angeben.")
                 .Check(req.Password is { Length: >= 10 }, "password", "Das Passwort braucht mindestens 10 Zeichen.")
+                .Check(req.WeeklyCapacity is null or (>= 1 and <= 200), "weeklyCapacity",
+                    "Die Kapazität muss leer oder zwischen 1 und 200 Terminen/Woche liegen.")
                 .Check(TryRole(req.Role, out var role), "role", "Ungültige Rolle (admin, office oder technician).");
             if (v.ToResult() is { } problem) return problem;
 
             try
             {
-                var user = await svc.CreateAsync(req.Email!.Trim(), req.DisplayName!.Trim(), role, req.Password!, ct);
+                var user = await svc.CreateAsync(
+                    req.Email!.Trim(), req.DisplayName!.Trim(), role, req.Password!, req.WeeklyCapacity, ct);
                 await audit.AppendAsync(http.ActorUserId(), "user.created", "app_user", user.Id.ToString(),
                     $"Benutzer {user.DisplayName} ({user.Email}) als {RoleLabel(user.Role)} angelegt.", ct);
                 return Results.Created($"/api/v1/users/{user.Id}", UserDto.From(user));
@@ -62,6 +68,8 @@ public static class UserEndpoints
         {
             var v = new Validator()
                 .Require("displayName", req.DisplayName, "Der Name darf nicht leer sein.")
+                .Check(req.WeeklyCapacity is null or (>= 1 and <= 200), "weeklyCapacity",
+                    "Die Kapazität muss leer oder zwischen 1 und 200 Terminen/Woche liegen.")
                 .Check(TryRole(req.Role, out var role), "role", "Ungültige Rolle (admin, office oder technician).");
             if (v.ToResult() is { } problem) return problem;
 
@@ -71,7 +79,7 @@ public static class UserEndpoints
                 return Validator.Single("role",
                     "Du kannst dir nicht selbst die Admin-Rolle entziehen oder dich deaktivieren.");
 
-            var user = await svc.UpdateAsync(id, req.DisplayName!.Trim(), role, req.IsActive, ct);
+            var user = await svc.UpdateAsync(id, req.DisplayName!.Trim(), role, req.IsActive, req.WeeklyCapacity, ct);
             if (user is null)
                 return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
                     detail: "Benutzer nicht gefunden.");

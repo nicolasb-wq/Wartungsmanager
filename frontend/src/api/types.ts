@@ -103,6 +103,8 @@ export interface TechnicianOverview {
   upcoming: TechnicianAppointment[]
   recentPast: TechnicianAppointment[]
   unreadCount: number   // ADR-0052 (④b): ungelesene Nachrichten VOM Techniker
+  /** C2 (ADR-0057): Soll-Kapazität (Termine/Woche). Auslastung „diese Woche" = next7Count/capacityPerWeek. */
+  capacityPerWeek: number
 }
 
 // ---- ADR-0052 (④b): Büro↔Techniker-Nachrichten ----
@@ -176,6 +178,8 @@ export interface UserRow {
   displayName: string
   role: UserRole
   isActive: boolean
+  /** C2 (ADR-0057): Soll-Kapazität dieses Technikers (Termine/Woche); null ⇒ org-weiter Standard. */
+  weeklyCapacity: number | null
 }
 
 export interface UserInput {
@@ -183,6 +187,8 @@ export interface UserInput {
   displayName: string
   role: UserRole
   password: string
+  /** C2 (ADR-0057): optionale Kapazität (Termine/Woche); null/leer ⇒ org-weiter Standard. */
+  weeklyCapacity?: number | null
 }
 
 export interface MeApi {
@@ -193,7 +199,9 @@ export interface MeApi {
 export interface UsersApi {
   list(): Promise<UserRow[]>
   create(input: UserInput): Promise<UserRow>
-  update(id: string, patch: { displayName: string; role: UserRole; isActive: boolean }): Promise<UserRow>
+  update(id: string, patch: {
+    displayName: string; role: UserRole; isActive: boolean; weeklyCapacity?: number | null
+  }): Promise<UserRow>
   setPassword(id: string, password: string): Promise<void>
 }
 
@@ -204,6 +212,8 @@ export interface OrgSettings {
   externalRemindersEnabled: boolean
   /** Staffel-Vorlauf (ADR-0048): je Wert eine Erinnerungsmail vor dem Termin (z. B. [7,2,1]). */
   reminderLeadDaysList: number[]
+  /** C2 (ADR-0057): org-weite Soll-Kapazität je Techniker (Termine/Woche), 1..200. */
+  defaultWeeklyCapacity: number
 }
 
 export interface OrgSettingsApi {

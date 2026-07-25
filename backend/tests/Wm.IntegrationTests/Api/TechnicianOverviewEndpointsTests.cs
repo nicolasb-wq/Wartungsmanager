@@ -56,6 +56,49 @@ public sealed class TechnicianOverviewEndpointsTests(PostgresFixture fx) : ApiTe
         Assert.Equal(1, t.GetProperty("upcoming").GetArrayLength());
         Assert.Equal(1, t.GetProperty("recentPast").GetArrayLength());
         Assert.Equal("Meier", t.GetProperty("upcoming")[0].GetProperty("customerName").GetString());
+        Assert.Equal(15, t.GetProperty("capacityPerWeek").GetInt32());   // C2: org-Standard (kein eigener Wert)
+    }
+
+    [Fact]
+    public async Task Overview_Kapazitaet_Standard_und_pro_Techniker()   // C2 (ADR-0057)
+    {
+        var (client, orgId) = await RegisterAsync();
+
+        // Org-Standard auf 20 setzen.
+        var put = await client.PutAsJsonAsync("/api/v1/org/settings", new
+        {
+            externalMailTestMode = true, externalRemindersEnabled = true,
+            reminderLeadDaysList = new[] { 7, 2, 1 }, defaultWeeklyCapacity = 20,
+        });
+        put.EnsureSuccessStatusCode();
+
+        // Techniker A ohne eigenen Wert (⇒ Standard 20); Techniker B mit eigener Kapazität 8.
+        var techA = await MaintenanceAdapterTests.SeedTechnician(fx, orgId, $"a-{Guid.NewGuid():N}@x.de");
+        var createB = await client.PostAsJsonAsync("/api/v1/users", new
+        {
+            email = $"b-{Guid.NewGuid():N}@x.de", displayName = "Berta B", role = "technician",
+            password = "passwort-123456", weeklyCapacity = 8,
+        });
+        createB.EnsureSuccessStatusCode();
+        var techB = (await createB.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var list = await client.GetFromJsonAsync<JsonElement>("/api/v1/technicians/overview");
+        var capById = list.EnumerateArray().ToDictionary(
+            t => t.GetProperty("id").GetGuid(), t => t.GetProperty("capacityPerWeek").GetInt32());
+        Assert.Equal(20, capById[techA]);   // Standard greift
+        Assert.Equal(8, capById[techB]);    // eigener Wert überschreibt
+    }
+
+    [Fact]
+    public async Task Kapazitaet_ausserhalb_1_bis_200_ist_422()   // C2 (ADR-0057)
+    {
+        var (client, _) = await RegisterAsync();
+        var r = await client.PostAsJsonAsync("/api/v1/users", new
+        {
+            email = $"x-{Guid.NewGuid():N}@x.de", displayName = "X", role = "technician",
+            password = "passwort-123456", weeklyCapacity = 0,
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
     }
 
     [Fact]

@@ -28,10 +28,11 @@ public static class TechnicianWorkloadTests
                 Row(A, null,            TaskStatus.Due,       "Meier"),   // offen, kein Termin
                 Row(A, At(2026, 7, 20), TaskStatus.Cancelled, "Storno"),  // storniert ⇒ zählt NICHT
             };
-            var techs = new List<(Guid, string)> { (A, "Anton") };
+            var techs = new List<(Guid, string, int)> { (A, "Anton", 15) };
 
             var o = TechnicianWorkload.Compute(techs, rows, Today).Single();
             Assert.Equal("Anton", o.Name);
+            Assert.Equal(15, o.CapacityPerWeek);   // C2 (ADR-0057): Kapazität reicht durch
             Assert.Equal(2, o.UpcomingCount);   // scheduled morgen + confirmed in 13 Tagen
             Assert.Equal(1, o.Next7Count);      // nur morgen
             Assert.Equal(3, o.OpenCount);       // scheduled, confirmed, due (nicht completed/cancelled)
@@ -43,7 +44,7 @@ public static class TechnicianWorkloadTests
 
         ("Techniker ohne Aufgaben: alles null/leer (erscheint trotzdem)", () =>
         {
-            var o = TechnicianWorkload.Compute(new List<(Guid, string)> { (B, "Berta") },
+            var o = TechnicianWorkload.Compute(new List<(Guid, string, int)> { (B, "Berta", 20) },
                 new List<AssignedTaskRow>(), Today).Single();
             Assert.Equal((0, 0, 0), (o.UpcomingCount, o.Next7Count, o.OpenCount));
             Assert.Empty(o.Customers);
@@ -55,7 +56,7 @@ public static class TechnicianWorkloadTests
         {
             var rows = Enumerable.Range(1, 8)
                 .Select(i => Row(A, At(2026, 7, i), TaskStatus.Completed)).ToList();
-            var o = TechnicianWorkload.Compute(new List<(Guid, string)> { (A, "Anton") }, rows, Today, pastMax: 3).Single();
+            var o = TechnicianWorkload.Compute(new List<(Guid, string, int)> { (A, "Anton", 15) }, rows, Today, pastMax: 3).Single();
             Assert.Equal(3, o.RecentPast.Count);
             Assert.True(o.RecentPast[0].Start > o.RecentPast[1].Start);   // neueste zuerst
         }),
@@ -64,7 +65,7 @@ public static class TechnicianWorkloadTests
         {
             var rows = new List<AssignedTaskRow> { Row(A, null, TaskStatus.Due, "Nur-A") };
             var res = TechnicianWorkload.Compute(
-                new List<(Guid, string)> { (A, "Anton"), (B, "Berta") }, rows, Today);
+                new List<(Guid, string, int)> { (A, "Anton", 15), (B, "Berta", 20) }, rows, Today);
             Assert.Equal(1, res.Single(x => x.Id == A).OpenCount);
             Assert.Equal(0, res.Single(x => x.Id == B).OpenCount);
         }),

@@ -3,6 +3,18 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Auslastung gegen Soll-Kapazität (C2)** (2026-07-23, ADR-0057): die Techniker-Übersicht
+   zeigt statt eines relativen Balkens eine echte Auslastung — geplante Termine der nächsten
+   7 Tage gegen eine **Soll-Kapazität in Terminen/Woche** („12/15 diese Woche · 80 %", über
+   100 % = überbucht in Warnfarbe). Nutzerwahl: **pro Techniker mit Standardwert.** Migration
+   033: `organization.default_weekly_capacity` (Default 15, CHECK 1–200) + optional
+   `app_user.weekly_capacity` (leer ⇒ Standard). Effektiv = eigener Wert oder Standard.
+   Einstellbar unter „Einstellungen → Versand" (Org-Standard) und je Techniker in der
+   Benutzerverwaltung. API additiv erweitert (`capacityPerWeek`/`defaultWeeklyCapacity`/
+   `weeklyCapacity`). **Ehrliche Grenze:** „diese Woche" = rollierende nächste 7 Tage (nicht
+   Kalenderwoche); keine Stunden/Dauer (bewusst — kein Dauer-Modell). **Bewiesen:** +2
+   Integration (Standard greift / eigener Wert überschreibt / 422 bei 0) → 201 Integration;
+   214 Unit; tsc+Build; 175 Vitest; Playwright-Smoke der Techniker-Seite grün.
 - ✅ **Nachrichten-Lesestand pro Nutzer (C1)** (2026-07-23, ADR-0056): behebt, dass bei
    MEHREREN Büro-Nutzern der Erste, der einen Techniker-Verlauf öffnet, alle als gelesen
    quittierte — die anderen bekamen nie ihren „neu"-Hinweis. Neu: ein Lesestand JE (Verlauf,

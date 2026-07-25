@@ -47,7 +47,7 @@ export function createHttpUsers(): UsersApi {
   return {
     list: () => apiFetch<UserRow[]>('/users'),
     create: (input: UserInput) => apiFetch<UserRow>('/users', { method: 'POST', body: input }),
-    update: (id, patch: { displayName: string; role: UserRole; isActive: boolean }) =>
+    update: (id, patch: { displayName: string; role: UserRole; isActive: boolean; weeklyCapacity?: number | null }) =>
       apiFetch<UserRow>(`/users/${id}`, { method: 'PUT', body: patch }),
     setPassword: (id, password) =>
       apiFetch<void>(`/users/${id}/password`, { method: 'POST', body: { password } }),

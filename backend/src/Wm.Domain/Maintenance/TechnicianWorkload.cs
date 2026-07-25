@@ -24,7 +24,7 @@ public static class TechnicianWorkload
     /// begrenzen die Listen fürs UI.
     /// </summary>
     public static IReadOnlyList<TechnicianOverview> Compute(
-        IReadOnlyList<(Guid Id, string Name)> technicians,
+        IReadOnlyList<(Guid Id, string Name, int CapacityPerWeek)> technicians,
         IReadOnlyList<AssignedTaskRow> rows,
         DateOnly today,
         int customersMax = 20,
@@ -34,7 +34,7 @@ public static class TechnicianWorkload
         var in7 = today.AddDays(7);
 
         var result = new List<TechnicianOverview>();
-        foreach (var (id, name) in technicians)
+        foreach (var (id, name, capacity) in technicians)
         {
             var mine = byTech[id].ToList();
 
@@ -74,7 +74,8 @@ public static class TechnicianWorkload
                 Customers: customers,
                 Upcoming: upcoming.Select(Appt).ToList(),
                 RecentPast: recentPast.Select(Appt).ToList(),
-                UnreadCount: 0));   // ADR-0052 (④b): der Adapter füllt den Nachrichten-Zähler nach
+                UnreadCount: 0,   // ADR-0052 (④b): der Adapter füllt den Nachrichten-Zähler nach
+                CapacityPerWeek: capacity));   // C2 (ADR-0057): effektive Soll-Kapazität (Termine/Woche)
         }
         return result;
     }
@@ -100,4 +101,5 @@ public sealed record TechnicianOverview(
     IReadOnlyList<string> Customers,
     IReadOnlyList<TechnicianAppointment> Upcoming,
     IReadOnlyList<TechnicianAppointment> RecentPast,
-    int UnreadCount);
+    int UnreadCount,
+    int CapacityPerWeek);   // C2 (ADR-0057): Soll-Kapazität (Termine/Woche); Next7Count/CapacityPerWeek = Auslastung

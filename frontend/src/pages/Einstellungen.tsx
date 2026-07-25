@@ -9,7 +9,7 @@ import { calendarSubscribeLinks } from '../lib/calendarLinks'
 import { formatLeadDays, parseLeadDays, sameLeadDays } from '../lib/reminderLeadDays'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
-import type { DigestPreview, OrgSettings, ReminderRun, UserRole } from '../api/types'
+import type { DigestPreview, OrgSettings, ReminderRun, UserRole, UserRow } from '../api/types'
 
 const PROTOKOLL_SEITE = 20
 
@@ -178,6 +178,10 @@ function VersandEinstellungen() {
   const leads = parseLeadDays(leadText)
   const leadUngueltig = leads === null
   const leadGeaendert = !data || leads === null || !sameLeadDays(leads, data.reminderLeadDaysList)
+  // C2 (ADR-0057): Soll-Kapazität (Termine/Woche), 1..200.
+  const kapUngueltig = !(Number.isInteger(form.defaultWeeklyCapacity)
+    && form.defaultWeeklyCapacity >= 1 && form.defaultWeeklyCapacity <= 200)
+  const kapGeaendert = !data || form.defaultWeeklyCapacity !== data.defaultWeeklyCapacity
   return (
     <div className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
       <h2 className="font-semibold">Versand</h2>
@@ -223,12 +227,24 @@ function VersandEinstellungen() {
         </span>
       </label>
 
+      <label className="mt-3 block text-sm text-(--color-ink-muted)">
+        Soll-Kapazität je Techniker (Termine pro Woche)
+        <input type="number" min={1} max={200} value={form.defaultWeeklyCapacity}
+          aria-label="Standard-Soll-Kapazität in Terminen pro Woche"
+          onChange={(e) => setForm({ ...form, defaultWeeklyCapacity: Math.trunc(Number(e.target.value)) || 0 })}
+          className={`mt-1 block w-32 rounded border px-3 py-2 text-sm bg-(--color-surface) ${
+            kapUngueltig ? 'border-(--color-overdue)' : 'border-(--color-line)'}`} />
+        <span className="mt-1 block text-xs text-(--color-ink-muted)">
+          Standard für die Auslastungsanzeige (1–200). Je Techniker unter „Benutzer" überschreibbar.
+        </span>
+      </label>
+
       <div className="mt-4 flex items-center gap-3">
         <button
-          disabled={leadUngueltig || save.isPending
+          disabled={leadUngueltig || kapUngueltig || save.isPending
             || (data && form.externalMailTestMode === data.externalMailTestMode
               && form.externalRemindersEnabled === data.externalRemindersEnabled
-              && !leadGeaendert)}
+              && !leadGeaendert && !kapGeaendert)}
           onClick={() => save.mutate({ ...form, reminderLeadDaysList: leads ?? form.reminderLeadDaysList })}
           className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
           {save.isPending ? 'Speichert …' : 'Speichern'}
@@ -315,8 +331,11 @@ function Benutzerverwaltung() {
   }
 
   const update = useMutation({
-    mutationFn: (p: { id: string; displayName: string; role: UserRole; isActive: boolean }) =>
-      usersApi.update(p.id, { displayName: p.displayName, role: p.role, isActive: p.isActive }),
+    mutationFn: (p: {
+      id: string; displayName: string; role: UserRole; isActive: boolean; weeklyCapacity: number | null
+    }) => usersApi.update(p.id, {
+      displayName: p.displayName, role: p.role, isActive: p.isActive, weeklyCapacity: p.weeklyCapacity,
+    }),
     onSuccess: invalidate,
   })
 
@@ -342,11 +361,12 @@ function Benutzerverwaltung() {
             <tr className="border-b border-(--color-line) text-left text-(--color-ink-muted)">
               <th className="p-2 font-medium">Name / E-Mail</th>
               <th className="p-2 font-medium">Rolle</th>
+              <th className="p-2 font-medium">Kapazität/Woche</th>
               <th className="p-2 font-medium">Aktiv</th>
             </tr>
           </thead>
           <tbody>
-            {isPending && <tr><td className="p-2 text-(--color-ink-muted)" colSpan={3}>Lädt …</td></tr>}
+            {isPending && <tr><td className="p-2 text-(--color-ink-muted)" colSpan={4}>Lädt …</td></tr>}
             {users?.map((u) => {
               const self = u.id === me?.id
               return (
@@ -362,18 +382,25 @@ function Benutzerverwaltung() {
                       aria-label={`Rolle von ${u.displayName}`}
                       onChange={(e) => update.mutate({
                         id: u.id, displayName: u.displayName,
-                        role: e.target.value as UserRole, isActive: u.isActive,
+                        role: e.target.value as UserRole, isActive: u.isActive, weeklyCapacity: u.weeklyCapacity,
                       })}
                       className="rounded border border-(--color-line) bg-(--color-surface) px-2 py-1 text-sm disabled:opacity-60">
                       {ROLLEN.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
                     </select>
                   </td>
                   <td className="p-2">
+                    <KapazitaetZelle u={u} disabled={update.isPending}
+                      onSave={(v) => update.mutate({
+                        id: u.id, displayName: u.displayName, role: u.role, isActive: u.isActive, weeklyCapacity: v,
+                      })} />
+                  </td>
+                  <td className="p-2">
                     <input
                       type="checkbox" checked={u.isActive} disabled={self || update.isPending}
                       aria-label={`${u.displayName} aktiv`}
                       onChange={(e) => update.mutate({
-                        id: u.id, displayName: u.displayName, role: u.role, isActive: e.target.checked,
+                        id: u.id, displayName: u.displayName, role: u.role,
+                        isActive: e.target.checked, weeklyCapacity: u.weeklyCapacity,
                       })} />
                   </td>
                 </tr>
@@ -391,21 +418,53 @@ function Benutzerverwaltung() {
   )
 }
 
+/** C2 (ADR-0057): Kapazität eines Technikers (Termine/Woche); leer ⇒ org-weiter Standard.
+ *  Nur für Techniker editierbar; Übernahme bei Verlassen/Enter, ungültig ⇒ zurücksetzen. */
+function KapazitaetZelle(
+  { u, disabled, onSave }: { u: UserRow; disabled: boolean; onSave: (v: number | null) => void }) {
+  const [val, setVal] = useState(u.weeklyCapacity?.toString() ?? '')
+  useEffect(() => { setVal(u.weeklyCapacity?.toString() ?? '') }, [u.weeklyCapacity])
+  if (u.role !== 'technician') return <span className="text-(--color-ink-muted)">—</span>
+
+  const commit = () => {
+    const t = val.trim()
+    const next = t === '' ? null : Math.trunc(Number(t))
+    const gueltig = next === null || (Number.isFinite(next) && next >= 1 && next <= 200)
+    if (!gueltig) { setVal(u.weeklyCapacity?.toString() ?? ''); return }   // ungültig ⇒ zurück
+    if (next !== (u.weeklyCapacity ?? null)) onSave(next)
+  }
+  return (
+    <input type="number" min={1} max={200} value={val} disabled={disabled} placeholder="Standard"
+      aria-label={`Kapazität von ${u.displayName} in Terminen pro Woche`}
+      onChange={(e) => setVal(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+      className="w-24 rounded border border-(--color-line) bg-(--color-surface) px-2 py-1 text-sm disabled:opacity-60" />
+  )
+}
+
 function BenutzerAnlegen(props: { onClose: () => void; onSaved: () => void }) {
   const [email, setEmail] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [role, setRole] = useState<UserRole>('technician')
   const [password, setPassword] = useState('')
+  const [kapazitaet, setKapazitaet] = useState('')   // C2 (ADR-0057): leer ⇒ org-weiter Standard
   const [fehler, setFehler] = useState<string | null>(null)
 
+  const kapWert = kapazitaet.trim() === '' ? null : Math.trunc(Number(kapazitaet))
+  const kapGueltig = kapWert === null || (Number.isFinite(kapWert) && kapWert >= 1 && kapWert <= 200)
+
   const create = useMutation({
-    mutationFn: () => usersApi.create({ email: email.trim(), displayName: displayName.trim(), role, password }),
+    mutationFn: () => usersApi.create({
+      email: email.trim(), displayName: displayName.trim(), role, password,
+      weeklyCapacity: role === 'technician' ? kapWert : null,
+    }),
     onSuccess: props.onSaved,
     onError: (e) => setFehler(e instanceof ApiError ? e.message : 'Anlegen fehlgeschlagen.'),
   })
   const feld = 'mt-1 w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm'
   const label = 'mt-2 block text-sm text-(--color-ink-muted)'
-  const bereit = displayName.trim() !== '' && email.trim() !== '' && password.length >= 10
+  const bereit = displayName.trim() !== '' && email.trim() !== '' && password.length >= 10 && kapGueltig
 
   return (
     <div className="mt-3 rounded border border-(--color-accent) p-3">
@@ -427,6 +486,12 @@ function BenutzerAnlegen(props: { onClose: () => void; onSaved: () => void }) {
         <input className={feld} type="password" value={password}
           autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} />
       </label>
+      {role === 'technician' && (
+        <label className={label}>Kapazität (Termine/Woche, leer = Standard)
+          <input className={feld} type="number" min={1} max={200} value={kapazitaet}
+            placeholder="Standard" onChange={(e) => setKapazitaet(e.target.value)} />
+        </label>
+      )}
       {fehler && <p role="alert" className="mt-2 text-sm text-(--color-overdue)">{fehler}</p>}
       <div className="mt-3 flex justify-end gap-2">
         <button onClick={props.onClose} className="rounded border border-(--color-line) px-3 py-2 text-sm">Abbrechen</button>

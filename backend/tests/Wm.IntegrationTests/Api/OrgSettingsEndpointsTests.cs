@@ -28,7 +28,7 @@ public sealed class OrgSettingsEndpointsTests(PostgresFixture fx) : ApiTestBase(
         var client = await RegisterClientAsync();
 
         var put = await client.PutAsJsonAsync("/api/v1/org/settings",
-            new { externalMailTestMode = false, externalRemindersEnabled = true, reminderLeadDaysList = new[] { 14, 3 } });
+            new { externalMailTestMode = false, externalRemindersEnabled = true, reminderLeadDaysList = new[] { 14, 3 }, defaultWeeklyCapacity = 15 });
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         var body = await put.Content.ReadFromJsonAsync<JsonElement>();
         Assert.False(body.GetProperty("externalMailTestMode").GetBoolean());
@@ -44,7 +44,7 @@ public sealed class OrgSettingsEndpointsTests(PostgresFixture fx) : ApiTestBase(
     {
         var client = await RegisterClientAsync();
         var put = await client.PutAsJsonAsync("/api/v1/org/settings",
-            new { externalMailTestMode = true, externalRemindersEnabled = true, reminderLeadDaysList = new[] { 1, 7, 2, 7 } });
+            new { externalMailTestMode = true, externalRemindersEnabled = true, reminderLeadDaysList = new[] { 1, 7, 2, 7 }, defaultWeeklyCapacity = 15 });
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         Assert.Equal(new[] { 7, 2, 1 }, LeadList(await put.Content.ReadFromJsonAsync<JsonElement>()));
     }
@@ -84,7 +84,7 @@ public sealed class OrgSettingsEndpointsTests(PostgresFixture fx) : ApiTestBase(
         Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync("/api/v1/org/settings")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,
             (await tech.PutAsJsonAsync("/api/v1/org/settings",
-                new { externalMailTestMode = false, externalRemindersEnabled = true, reminderLeadDaysList = new[] { 7, 2, 1 } })).StatusCode);
+                new { externalMailTestMode = false, externalRemindersEnabled = true, reminderLeadDaysList = new[] { 7, 2, 1 }, defaultWeeklyCapacity = 15 })).StatusCode);
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public sealed class OrgSettingsEndpointsTests(PostgresFixture fx) : ApiTestBase(
     {
         var orgA = await RegisterClientAsync();
         await orgA.PutAsJsonAsync("/api/v1/org/settings",
-            new { externalMailTestMode = false, externalRemindersEnabled = false, reminderLeadDaysList = new[] { 30 } });
+            new { externalMailTestMode = false, externalRemindersEnabled = false, reminderLeadDaysList = new[] { 30 }, defaultWeeklyCapacity = 15 });
 
         var orgB = await RegisterClientAsync();   // eigener Betrieb, unberührt
         var b = await orgB.GetFromJsonAsync<JsonElement>("/api/v1/org/settings");

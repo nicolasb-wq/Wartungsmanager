@@ -25,7 +25,7 @@ export function createMockTechnicians(): TechniciansApi {
   const overviews: TechnicianOverview[] = [
     {
       id: 'tech-1', name: 'Jan Bauer',
-      upcomingCount: 3, next7Count: 2, openCount: 5, unreadCount: 0,
+      upcomingCount: 3, next7Count: 2, openCount: 5, unreadCount: 0, capacityPerWeek: 15,
       customers: ['Bäckerei Krause', 'Familie Meier', 'Hausverwaltung Nord'],
       upcoming: [
         appt(1, 'Familie Meier', 'Gastherme Keller', 'Hamburg', 'scheduled'),
@@ -39,7 +39,7 @@ export function createMockTechnicians(): TechniciansApi {
     },
     {
       id: 'tech-2', name: 'Petra Schulz',
-      upcomingCount: 1, next7Count: 1, openCount: 2, unreadCount: 0,
+      upcomingCount: 1, next7Count: 1, openCount: 2, unreadCount: 0, capacityPerWeek: 12,
       customers: ['Kanzlei Vogt'],
       upcoming: [appt(2, 'Kanzlei Vogt', 'Klimagerät Serverraum', 'Norderstedt', 'scheduled')],
       recentPast: [appt(-4, 'Kanzlei Vogt', 'Klimagerät Serverraum', 'Norderstedt', 'completed')],

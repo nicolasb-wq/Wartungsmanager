@@ -11,6 +11,7 @@ const ADMIN_ID = '00000000-0000-0000-0000-0000000000a1'
 // mockOrgSettings gelesen/geschrieben, damit ein Umschalten im Demo sofort wirkt.
 const demoOrg: OrgSettings = {
   externalMailTestMode: true, externalRemindersEnabled: true, reminderLeadDaysList: [7, 2, 1],
+  defaultWeeklyCapacity: 15,   // C2 (ADR-0057)
 }
 
 export function createMockMe(): MeApi {
@@ -32,6 +33,7 @@ export function createMockOrgSettings(): OrgSettingsApi {
       demoOrg.externalMailTestMode = settings.externalMailTestMode
       demoOrg.externalRemindersEnabled = settings.externalRemindersEnabled
       demoOrg.reminderLeadDaysList = settings.reminderLeadDaysList
+      demoOrg.defaultWeeklyCapacity = settings.defaultWeeklyCapacity
       return { ...demoOrg }
     },
   }
@@ -39,9 +41,9 @@ export function createMockOrgSettings(): OrgSettingsApi {
 
 export function createMockUsers(): UsersApi {
   const users: UserRow[] = [
-    { id: ADMIN_ID, email: 'chef@demo-betrieb.de', displayName: 'Chef (Demo)', role: 'admin', isActive: true },
-    { id: crypto.randomUUID(), email: 'meyer@demo-betrieb.de', displayName: 'Thomas Meyer', role: 'technician', isActive: true },
-    { id: crypto.randomUUID(), email: 'buero@demo-betrieb.de', displayName: 'Sabine Büro', role: 'office', isActive: true },
+    { id: ADMIN_ID, email: 'chef@demo-betrieb.de', displayName: 'Chef (Demo)', role: 'admin', isActive: true, weeklyCapacity: null },
+    { id: crypto.randomUUID(), email: 'meyer@demo-betrieb.de', displayName: 'Thomas Meyer', role: 'technician', isActive: true, weeklyCapacity: 12 },
+    { id: crypto.randomUUID(), email: 'buero@demo-betrieb.de', displayName: 'Sabine Büro', role: 'office', isActive: true, weeklyCapacity: null },
   ]
   const clone = () => users.map((u) => ({ ...u }))
   return {
@@ -52,16 +54,20 @@ export function createMockUsers(): UsersApi {
       const u: UserRow = {
         id: crypto.randomUUID(), email: input.email,
         displayName: input.displayName, role: input.role, isActive: true,
+        weeklyCapacity: input.weeklyCapacity ?? null,
       }
       users.push(u)
       return { ...u }
     },
-    async update(id, patch: { displayName: string; role: UserRole; isActive: boolean }) {
+    async update(id, patch: {
+      displayName: string; role: UserRole; isActive: boolean; weeklyCapacity?: number | null
+    }) {
       const u = users.find((x) => x.id === id)
       if (!u) throw new Error('Benutzer nicht gefunden.')
       if (id === ADMIN_ID && (patch.role !== 'admin' || !patch.isActive))
         throw new Error('Du kannst dir nicht selbst die Admin-Rolle entziehen oder dich deaktivieren.')
       u.displayName = patch.displayName; u.role = patch.role; u.isActive = patch.isActive
+      u.weeklyCapacity = patch.weeklyCapacity ?? null
       return { ...u }
     },
     async setPassword(id) {

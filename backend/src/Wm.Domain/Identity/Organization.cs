@@ -19,5 +19,8 @@ public class Organization
     /// <summary>ADR-0048: Staffel-Vorlauf — je Wert eine Erinnerungsmail vor dem Termin
     /// (Standard {7,2,1}; Migration 028). Element-Bereich 1..90 prüft der OrgSettingsService.</summary>
     public int[] ReminderLeadDaysList { get; set; } = [7, 2, 1];
+    /// <summary>C2 (ADR-0057): org-weite Soll-Kapazität je Techniker (Termine/Woche); von
+    /// <see cref="AppUser.WeeklyCapacity"/> je Techniker überschreibbar (Migration 033, CHECK 1–200).</summary>
+    public int DefaultWeeklyCapacity { get; set; } = 15;
     public DateTimeOffset CreatedAt { get; set; }
 }

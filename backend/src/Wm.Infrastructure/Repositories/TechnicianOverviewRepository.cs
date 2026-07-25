@@ -3,6 +3,7 @@ using Wm.Domain.Identity;
 using Wm.Domain.Maintenance;
 using Wm.Domain.Maintenance.Application;
 using Wm.Infrastructure.Persistence;
+using Wm.Infrastructure.Tenancy;
 using TaskStatus = Wm.Domain.Maintenance.TaskStatus;
 
 namespace Wm.Infrastructure.Repositories;
@@ -13,7 +14,7 @@ namespace Wm.Infrastructure.Repositories;
 /// Zählregeln liegen zentral in <see cref="TechnicianWorkload"/>, hier nur der Datenzugriff.
 /// </summary>
 public sealed class TechnicianOverviewRepository(
-    WmDbContext ctx, IClock clock, TechnicianMessageRepository messages)
+    WmDbContext ctx, IClock clock, TechnicianMessageRepository messages, ITenantContext tenant)
 {
     public Task<IReadOnlyList<TechnicianOverview>> GetAsync(
         Guid viewerUserId, CancellationToken ct = default)
@@ -22,11 +23,18 @@ public sealed class TechnicianOverviewRepository(
             var technicians = await ctx.Users.AsNoTracking()
                 .Where(u => u.Role == UserRole.Technician && u.IsActive)
                 .OrderBy(u => u.DisplayName)
-                .Select(u => new { u.Id, u.DisplayName })
+                .Select(u => new { u.Id, u.DisplayName, u.WeeklyCapacity })
                 .ToListAsync(ct);
 
             if (technicians.Count == 0)
                 return [];
+
+            // C2 (ADR-0057): effektive Soll-Kapazität je Techniker = eigener Wert oder,
+            // falls leer, der org-weite Standard.
+            var orgDefaultCapacity = await ctx.Organizations.AsNoTracking()
+                .Where(o => o.Id == tenant.RequiredOrganizationId)
+                .Select(o => o.DefaultWeeklyCapacity)
+                .SingleAsync(ct);
 
             // Grobfilter: zugewiesene Aufgaben, die entweder noch offen sind ODER einen
             // Termin im jüngeren Vergangenheits-/Zukunftsfenster tragen (begrenzt die Menge;
@@ -49,7 +57,8 @@ public sealed class TechnicianOverviewRepository(
             ).ToListAsync(ct);
 
             var overview = TechnicianWorkload.Compute(
-                technicians.Select(u => (u.Id, u.DisplayName)).ToList(), rows, clock.Today);
+                technicians.Select(u => (u.Id, u.DisplayName, u.WeeklyCapacity ?? orgDefaultCapacity)).ToList(),
+                rows, clock.Today);
 
             // ADR-0052 (④b) + C1 (ADR-0056): ungelesene Nachrichten VOM Techniker fürs Büro-
             // Badge — AUS SICHT DES aktuellen Büro-Nutzers (pro-Nutzer-Lesestand).

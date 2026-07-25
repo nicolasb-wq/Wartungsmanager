@@ -15,7 +15,7 @@ public sealed class AuditEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         var client = await RegisterClientAsync();
         var put = await client.PutAsJsonAsync("/api/v1/org/settings",
-            new { externalMailTestMode = false, externalRemindersEnabled = true, reminderLeadDaysList = new[] { 7, 2, 1 } });
+            new { externalMailTestMode = false, externalRemindersEnabled = true, reminderLeadDaysList = new[] { 7, 2, 1 }, defaultWeeklyCapacity = 15 });
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
 
         var page = await client.GetFromJsonAsync<JsonElement>("/api/v1/audit");
@@ -66,7 +66,7 @@ public sealed class AuditEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         var orgA = await RegisterClientAsync();
         await orgA.PutAsJsonAsync("/api/v1/org/settings",
-            new { externalMailTestMode = false, externalRemindersEnabled = true, reminderLeadDaysList = new[] { 7, 2, 1 } });
+            new { externalMailTestMode = false, externalRemindersEnabled = true, reminderLeadDaysList = new[] { 7, 2, 1 }, defaultWeeklyCapacity = 15 });
 
         var orgB = await RegisterClientAsync();   // eigener Betrieb, hat nichts getan
         var page = await orgB.GetFromJsonAsync<JsonElement>("/api/v1/audit");

@@ -38,18 +38,17 @@ export default function Techniker() {
       )}
       {q.isSuccess && q.data.length > 0 && (
         <div className="mt-4 space-y-4">
-          {(() => {
-            const maxUpcoming = Math.max(1, ...q.data.map((t) => t.upcomingCount))
-            return q.data.map((t) => <TechCard key={t.id} t={t} maxUpcoming={maxUpcoming} />)
-          })()}
+          {q.data.map((t) => <TechCard key={t.id} t={t} />)}
         </div>
       )}
     </section>
   )
 }
 
-function TechCard({ t, maxUpcoming }: { t: TechnicianOverview; maxUpcoming: number }) {
-  const pct = Math.round((t.upcomingCount / maxUpcoming) * 100)
+function TechCard({ t }: { t: TechnicianOverview }) {
+  // C2 (ADR-0057): Auslastung „diese Woche" gegen die Soll-Kapazität (Termine/Woche).
+  const pct = Math.round((t.next7Count / t.capacityPerWeek) * 100)
+  const over = pct > 100
   const [showChat, setShowChat] = useState(false)
   return (
     <article className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
@@ -64,15 +63,23 @@ function TechCard({ t, maxUpcoming }: { t: TechnicianOverview; maxUpcoming: numb
           )}
         </h2>
         <span className="text-xs text-(--color-ink-muted)">
-          {t.upcomingCount} kommend · {t.next7Count} diese Woche · {t.openCount} offen
+          {t.upcomingCount} kommend · {t.next7Count}/{t.capacityPerWeek} diese Woche · {t.openCount} offen
         </span>
       </header>
 
-      {/* Auslastungsanzeige — RELATIV zum meistausgelasteten Techniker (ehrlich, ohne
-          erfundene Kapazitätszahl). */}
-      <div className="mt-2" aria-label={`Auslastung ${pct}% (relativ)`}>
-        <div className="h-2 w-full overflow-hidden rounded-full bg-(--color-surface)">
-          <div className="h-full rounded-full bg-(--color-accent)" style={{ width: `${pct}%` }} />
+      {/* Auslastungsanzeige — echte Soll-Kapazität (Termine/Woche, C2/ADR-0057):
+          geplante Termine der nächsten 7 Tage gegen die Kapazität. Über 100 % = überbucht. */}
+      <div className="mt-2"
+        aria-label={`Auslastung ${pct} Prozent (${t.next7Count} von ${t.capacityPerWeek} diese Woche)`}>
+        <div className="flex items-center justify-between text-xs text-(--color-ink-muted)">
+          <span>Auslastung diese Woche</span>
+          <span className={over ? 'font-medium text-(--color-warn)' : ''}>
+            {pct}%{over ? ' — über Kapazität' : ''}
+          </span>
+        </div>
+        <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-(--color-surface)">
+          <div className={`h-full rounded-full ${over ? 'bg-(--color-warn)' : 'bg-(--color-accent)'}`}
+            style={{ width: `${Math.min(100, pct)}%` }} />
         </div>
       </div>
 
