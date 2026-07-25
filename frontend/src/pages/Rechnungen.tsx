@@ -7,6 +7,7 @@ import { customersApi, invoicesApi } from '../api'
 import { ApiError } from '../api/http/client'
 import { formatCents } from '../lib/money'
 import StatusBadge from '../components/StatusBadge'
+import { EmptyState, ListSkeleton, LoadError } from '../components/ListStates'
 import { INVOICE_TONE } from '../lib/statusBadge'
 import type { InvoiceStatus } from '../api/types'
 
@@ -38,10 +39,15 @@ export default function Rechnungen() {
 
       {neu && <FreieRechnung onClose={() => setNeu(false)} />}
 
-      {q.isPending && <p role="status" className="mt-4 text-(--color-ink-muted)">Lädt …</p>}
-      {q.isError && <p role="alert" className="mt-4 text-sm text-(--color-warn)">Rechnungen konnten nicht geladen werden.</p>}
+      {q.isPending && <ListSkeleton rows={5} label="Rechnungen werden geladen …" />}
+      {q.isError && (
+        <LoadError message="Rechnungen konnten nicht geladen werden." onRetry={() => void q.refetch()} />
+      )}
       {q.isSuccess && q.data.items.length === 0 && (
-        <p className="mt-4 text-sm text-(--color-ink-muted)">Noch keine Rechnungen.</p>
+        <EmptyState
+          title="Noch keine Rechnungen."
+          hint="Rechnungen entstehen aus angenommenen Angeboten oder frei für einen Kunden."
+          action={{ label: 'Freie Rechnung', onClick: () => setNeu(true) }} />
       )}
 
       {q.isSuccess && q.data.items.length > 0 && (

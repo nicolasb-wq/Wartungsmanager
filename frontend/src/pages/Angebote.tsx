@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { quotesApi } from '../api'
 import { formatCents } from '../lib/money'
 import StatusBadge from '../components/StatusBadge'
+import { EmptyState, ListSkeleton, LoadError } from '../components/ListStates'
 import { QUOTE_TONE } from '../lib/statusBadge'
 import type { QuoteStatus } from '../api/types'
 
@@ -22,10 +23,15 @@ export default function Angebote() {
         Neue Angebote entstehen aus offenen Mängeln (Seite „Chancen").
       </p>
 
-      {q.isPending && <p role="status" className="mt-4 text-(--color-ink-muted)">Lädt …</p>}
-      {q.isError && <p role="alert" className="mt-4 text-sm text-(--color-warn)">Angebote konnten nicht geladen werden.</p>}
+      {q.isPending && <ListSkeleton rows={5} label="Angebote werden geladen …" />}
+      {q.isError && (
+        <LoadError message="Angebote konnten nicht geladen werden." onRetry={() => void q.refetch()} />
+      )}
       {q.isSuccess && q.data.items.length === 0 && (
-        <p className="mt-4 text-sm text-(--color-ink-muted)">Noch keine Angebote.</p>
+        <EmptyState
+          title="Noch keine Angebote."
+          hint={'Angebote entstehen aus offenen Mängeln auf der Seite „Chancen".'}
+          action={{ label: 'Zu den Chancen', to: '/chancen' }} />
       )}
 
       {q.isSuccess && q.data.items.length > 0 && (
