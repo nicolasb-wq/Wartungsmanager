@@ -102,6 +102,43 @@ public static class InvoiceEndpoints
             return await DocumentEmail.FinishAsync(r, "invoice", id, "Rechnung", audit, http, ct);
         });
 
+        // Mahnwesen (ADR-0070) — manuell eine Mahnung zur überfälligen Rechnung senden (office-only).
+        // Eskaliert die Mahnstufe, setzt die Mahngebühr und hängt das Rechnungs-PDF an; Testmodus
+        // leitet an die Betriebsadresse um. Nicht gestellt/nicht überfällig ⇒ 409.
+        api.MapPost("/{id:guid}/reminder", async (
+            Guid id, SendDocumentEmailRequest req, InvoiceReminderService reminder, AuditLogger audit,
+            HttpContext http, CancellationToken ct) =>
+        {
+            if (DocumentEmail.Validate(req) is { } problem) return problem;
+            var r = await reminder.SendAsync(id, req.To, req.Subject.Trim(), req.Body, ct);
+            switch (r.Status)
+            {
+                case ReminderStatus.NotFound:
+                    return NotFound();
+                case ReminderStatus.NotIssued:
+                    return Results.Problem(statusCode: 409, title: "Nicht mahnbar",
+                        detail: "Nur eine gestellte Rechnung kann gemahnt werden.");
+                case ReminderStatus.NotOverdue:
+                    return Results.Problem(statusCode: 409, title: "Noch nicht fällig",
+                        detail: "Diese Rechnung ist noch nicht überfällig — eine Mahnung ist erst nach dem Fälligkeitsdatum sinnvoll.");
+                case ReminderStatus.NoRecipient:
+                    return Results.Problem(statusCode: 422, title: "Keine Empfängeradresse",
+                        detail: "Keine E-Mail-Adresse: bitte eine Adresse angeben oder beim Kunden hinterlegen. "
+                              + "(Im Testmodus wird die Betriebsadresse verwendet — bitte in den Einstellungen hinterlegen.)");
+            }
+
+            var testMode = r.Status == ReminderStatus.RedirectedTestMode;
+            await audit.AppendAsync(http.ActorUserId(), "invoice.reminded", "invoice", id.ToString(),
+                testMode
+                    ? $"{r.StageLabel} verschickt (Testmodus → {r.SentTo})."
+                    : $"{r.StageLabel} verschickt an {r.SentTo}.", ct);
+            return Results.Ok(new
+            {
+                sentTo = r.SentTo, testMode, level = r.Level, stageLabel = r.StageLabel,
+                feeCents = r.FeeCents, totalCents = r.TotalCents,
+            });
+        });
+
         api.MapPost("/{id:guid}/status", async (
             Guid id, SetInvoiceStatusRequest req, InvoiceRepository repo, AuditLogger audit, HttpContext http, CancellationToken ct) =>
         {

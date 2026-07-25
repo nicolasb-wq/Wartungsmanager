@@ -28,6 +28,11 @@ public class Invoice : ITenantEntity
     public DateOnly? IssuedOn { get; set; }
     public DateOnly? DueOn { get; set; }
     public DateOnly? PaidOn { get; set; }
+    /// <summary>Mahnwesen (ADR-0070): erreichte Mahnstufe (0..3; <see cref="Dunning"/>),
+    /// Datum der letzten Mahnung und die aktuell fällige Mahngebühr in Cent (Migration 040).</summary>
+    public int ReminderLevel { get; set; }
+    public DateOnly? LastRemindedOn { get; set; }
+    public int ReminderFeeCents { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public List<InvoiceLine> Lines { get; set; } = [];
 }
@@ -74,4 +79,35 @@ public sealed class InvalidInvoiceTransitionException(InvoiceStatus from, Invoic
 {
     public InvoiceStatus From { get; } = from;
     public InvoiceStatus To { get; } = to;
+}
+
+/// <summary>
+/// Mahnwesen (ADR-0070) — die reine Mahn-Mathematik/Benennung, getrennt von IO/DB, damit sie
+/// unit-testbar ist und Backend wie Frontend dieselbe Logik abbilden. Stufen:
+/// 0 = nicht gemahnt · 1 = Zahlungserinnerung (gebührenfrei) · 2 = 1. Mahnung · 3 = 2. Mahnung.
+/// Die Mahngebühr ist deterministisch aus der Stufe: <c>max(0, Stufe-1) × Gebühr-je-Stufe</c>
+/// (Zahlungserinnerung frei; 1. Mahnung 1×, 2. Mahnung 2×). Dadurch ist erneutes Senden
+/// derselben Stufe idempotent (keine doppelte Gebühr).
+/// </summary>
+public static class Dunning
+{
+    /// <summary>Höchste Mahnstufe (2. Mahnung). Weiter wird nicht eskaliert.</summary>
+    public const int MaxLevel = 3;
+
+    /// <summary>Nächste Stufe bei einem Mahn-Klick (gedeckelt bei <see cref="MaxLevel"/>).</summary>
+    public static int NextLevel(int current) => Math.Min(Math.Max(current, 0) + 1, MaxLevel);
+
+    /// <summary>Fällige Mahngebühr (Cent) auf der gegebenen Stufe: 0 bis Stufe 1, danach je Stufe
+    /// eine Gebühr (Stufe 2 → 1×, Stufe 3 → 2×).</summary>
+    public static int FeeCents(int level, int perLevelFeeCents)
+        => Math.Max(0, level - 1) * Math.Max(0, perLevelFeeCents);
+
+    /// <summary>Bezeichnung der Mahnstufe für Betreff/Anzeige.</summary>
+    public static string StageLabel(int level) => level switch
+    {
+        1 => "Zahlungserinnerung",
+        2 => "1. Mahnung",
+        3 => "2. Mahnung",
+        _ => "—",
+    };
 }

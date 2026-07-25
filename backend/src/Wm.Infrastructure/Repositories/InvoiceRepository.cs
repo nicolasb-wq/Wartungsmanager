@@ -11,12 +11,15 @@ public sealed record InvoiceLineView(
     Guid Id, int Position, string Description, decimal Quantity, int UnitPriceCents, long LineCents,
     Guid? SourceMaterialId);
 
-/// <summary>Vollständige Rechnung (Kopf + Positionen + Summen + Zahlungsdaten).</summary>
+/// <summary>Vollständige Rechnung (Kopf + Positionen + Summen + Zahlungsdaten + Mahnstand).</summary>
 public sealed record InvoiceDetail(
     Guid Id, int? Number, Guid CustomerId, string CustomerName, string? CustomerEmail, string Status,
     int TaxRatePercent, bool SmallBusiness, int PaymentTermDays, string? Title, string? Notes,
     Guid? SourceQuoteId, DateOnly? IssuedOn, DateOnly? DueOn, DateOnly? PaidOn, DateTimeOffset CreatedAt,
-    IReadOnlyList<InvoiceLineView> Lines, long SubtotalCents, long TaxCents, long GrossCents);
+    IReadOnlyList<InvoiceLineView> Lines, long SubtotalCents, long TaxCents, long GrossCents,
+    // Mahnwesen (ADR-0070): erreichte Stufe + Datum + fällige Gebühr; OrgReminderFeeCents = die am
+    // Betrieb hinterlegte Gebühr je Stufe (damit das Büro die nächste Stufe vorab beziffern kann).
+    int ReminderLevel, DateOnly? LastRemindedOn, int ReminderFeeCents, int OrgReminderFeeCents);
 
 /// <summary>Listenzeile (Übersicht).</summary>
 public sealed record InvoiceListRow(
@@ -134,6 +137,7 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
                     x.Id, x.Number, x.CustomerId, x.Status, x.TaxRatePercent, x.SmallBusiness,
                     x.PaymentTermDays, x.Title, x.Notes, x.SourceQuoteId,
                     x.IssuedOn, x.DueOn, x.PaidOn, x.CreatedAt,
+                    x.ReminderLevel, x.LastRemindedOn, x.ReminderFeeCents,
                     Lines = x.Lines.OrderBy(l => l.Position).Select(l => new
                     {
                         l.Id, l.Position, l.Description, l.Quantity, l.UnitPriceCents, l.SourceMaterialId,
@@ -145,6 +149,10 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
             // A2: Kunden-E-Mail fürs Vorbelegen des Empfängers beim Mailversand.
             var email = await ctx.Customers.AsNoTracking()
                 .Where(c => c.Id == i.CustomerId).Select(c => c.Email).SingleOrDefaultAsync(ct);
+            // Mahnwesen: Gebühr je Stufe des Betriebs (für die Vorschau der nächsten Mahnstufe).
+            var orgFee = await ctx.Organizations.AsNoTracking()
+                .Where(o => o.Id == tenant.RequiredOrganizationId)
+                .Select(o => o.ReminderFeeCents).SingleAsync(ct);
             var lines = i.Lines.Select(l => new InvoiceLineView(
                 l.Id, l.Position, l.Description, l.Quantity, l.UnitPriceCents,
                 QuoteMath.LineCents(l.Quantity, l.UnitPriceCents), l.SourceMaterialId)).ToList();
@@ -153,7 +161,8 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
                 i.TaxRatePercent, i.SmallBusiness, i.PaymentTermDays, i.Title, i.Notes, i.SourceQuoteId,
                 i.IssuedOn, i.DueOn, i.PaidOn, i.CreatedAt, lines,
                 sub, QuoteMath.TaxCents(sub, i.TaxRatePercent, i.SmallBusiness),
-                QuoteMath.GrossCents(sub, i.TaxRatePercent, i.SmallBusiness));
+                QuoteMath.GrossCents(sub, i.TaxRatePercent, i.SmallBusiness),
+                i.ReminderLevel, i.LastRemindedOn, i.ReminderFeeCents, orgFee);
         }, ct);
 
     /// <summary>Entwurf bearbeiten: Betreff/Notiz + Positionen ersetzen. Nur im Status

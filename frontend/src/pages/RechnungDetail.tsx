@@ -14,7 +14,11 @@ import { INVOICE_TONE } from '../lib/statusBadge'
 import MaterialPicker from '../components/MaterialPicker'
 import ObjektKopf from '../components/ObjektKopf'
 import SendDocumentDialog from '../components/SendDocumentDialog'
+import SendReminderDialog from '../components/SendReminderDialog'
 import { defaultInvoiceEmail } from '../lib/documentEmail'
+import {
+  defaultReminderEmail, dunningFeeCents, dunningStageLabel, isOverdue, nextDunningLevel,
+} from '../lib/dunning'
 import { useAuth } from '../auth/AuthContext'
 
 interface EditLine { description: string; quantityInput: string; priceInput: string; sourceMaterialId: string | null }
@@ -41,6 +45,7 @@ export default function RechnungDetail() {
   const [lines, setLines] = useState<EditLine[]>([])
   const [pickerOpen, setPickerOpen] = useState(false)
   const [emailOpen, setEmailOpen] = useState(false)
+  const [mahnOpen, setMahnOpen] = useState(false)
 
   useEffect(() => {
     if (!q.data) return
@@ -115,6 +120,16 @@ export default function RechnungDetail() {
   if (q.isError || !q.data) return <p role="alert" className="mt-4 text-sm text-(--color-warn)">Rechnung nicht gefunden.</p>
   const d = q.data
 
+  // Mahnwesen: mahnbar, sobald gestellt + überfällig. Nächste Stufe + Gebühr für Knopf/Dialog vorab.
+  const overdue = isOverdue(d.status, d.dueOn)
+  const nextLevel = nextDunningLevel(d.reminderLevel)
+  const nextFee = dunningFeeCents(nextLevel, d.orgReminderFeeCents)
+  const nextTotal = d.grossCents + nextFee
+  const mahnDefault = defaultReminderEmail({
+    orgName: me?.orgName ?? '', number: d.number, level: nextLevel,
+    grossCents: d.grossCents, feeCents: nextFee, totalCents: nextTotal, dueOn: d.dueOn,
+  })
+
   return (
     <section className="mx-auto max-w-3xl">
       <ObjektKopf
@@ -132,7 +147,20 @@ export default function RechnungDetail() {
           <Info label="Rechnungsdatum" value={formatDate(d.issuedOn)} />
           <Info label={`Fällig (${d.paymentTermDays} T.)`} value={formatDate(d.dueOn)} />
           <Info label="Bezahlt am" value={formatDate(d.paidOn)} />
+          {d.reminderLevel > 0 && (
+            <Info label="Gemahnt"
+              value={`${dunningStageLabel(d.reminderLevel)}${d.lastRemindedOn ? ' · ' + formatDate(d.lastRemindedOn) : ''}`} />
+          )}
+          {d.reminderFeeCents > 0 && <Info label="Mahngebühr" value={formatCents(d.reminderFeeCents)} />}
         </div>
+      )}
+
+      {/* Überfällig-Hinweis: mahnbar */}
+      {overdue && (
+        <p role="status" className="mt-3 rounded-lg border border-(--color-overdue) bg-(--color-surface-raised) px-3 py-2 text-sm text-(--color-overdue)">
+          Überfällig seit {formatDate(d.dueOn)}. Nächster Schritt: {dunningStageLabel(nextLevel)}
+          {nextFee > 0 ? ` (Mahngebühr ${formatCents(nextFee)})` : ' (gebührenfrei)'}.
+        </p>
       )}
 
       <label className="mt-4 block text-sm text-(--color-ink-muted)">
@@ -251,6 +279,12 @@ export default function RechnungDetail() {
             className="rounded border border-(--color-line) px-3 py-2 text-sm font-medium">
             Per E-Mail senden
           </button>
+          {overdue && (
+            <button onClick={() => setMahnOpen((o) => !o)} data-testid="rechnung-mahnen"
+              className="rounded border border-(--color-overdue) px-3 py-2 text-sm font-medium text-(--color-overdue)">
+              {dunningStageLabel(nextLevel)} senden
+            </button>
+          )}
           {NEXT[d.status].map((t) => (
             <button key={t.to} onClick={() => status.mutate(t.to)} disabled={status.isPending}
               className={`rounded border px-3 py-2 text-sm font-medium disabled:opacity-40 ${
@@ -270,6 +304,17 @@ export default function RechnungDetail() {
           defaultBody={defaultInvoiceEmail(me?.orgName ?? '', d.number).body}
           onSend={(input) => invoicesApi.sendEmail(id, input)}
           onClose={() => setEmailOpen(false)} />
+      )}
+      {mahnOpen && overdue && (
+        <SendReminderDialog
+          stageLabel={dunningStageLabel(nextLevel)}
+          grossCents={d.grossCents} feeCents={nextFee} totalCents={nextTotal}
+          defaultTo={d.customerEmail ?? ''}
+          defaultSubject={mahnDefault.subject}
+          defaultBody={mahnDefault.body}
+          onSend={(input) => invoicesApi.sendReminder(id, input)}
+          onSent={() => { qc.invalidateQueries({ queryKey: ['invoice', id] }); qc.invalidateQueries({ queryKey: ['invoices'] }) }}
+          onClose={() => setMahnOpen(false)} />
       )}
       {d.status === 'draft' && (
         <p className="mt-2 text-xs text-(--color-ink-muted)">

@@ -2,9 +2,13 @@
 // aus dem Angebots-Mock, „frei" nutzt Kunde + Org-Vorgaben. Summen über dieselbe money-Logik.
 import { ApiError } from './http/client'
 import { grossCents, lineCents, subtotalCents, taxCents } from '../lib/money'
+import { dunningFeeCents, nextDunningLevel, dunningStageLabel } from '../lib/dunning'
 import type {
   InvoiceDetail, InvoiceListRow, InvoiceStatus, InvoicesApi, QuoteDetail,
 } from './types'
+
+// Mahnwesen-Mock: feste Beispiel-Mahngebühr je Stufe (Demo ohne Org-Einstellungen-Backend).
+const MOCK_ORG_FEE_CENTS = 500
 
 interface StoredLine {
   id: string; position: number; description: string; quantity: number; unitPriceCents: number
@@ -16,6 +20,7 @@ interface StoredInvoice {
   title: string | null; notes: string | null; sourceQuoteId: string | null
   issuedOn: string | null; dueOn: string | null; paidOn: string | null
   createdAt: string; lines: StoredLine[]
+  reminderLevel: number; lastRemindedOn: string | null; reminderFeeCents: number
 }
 
 const ALLOWED: Record<InvoiceStatus, InvoiceStatus[]> = {
@@ -49,6 +54,8 @@ export function createMockInvoices(deps: {
       })),
       subtotalCents: sub, taxCents: taxCents(sub, inv.taxRatePercent, inv.smallBusiness),
       grossCents: grossCents(sub, inv.taxRatePercent, inv.smallBusiness),
+      reminderLevel: inv.reminderLevel, lastRemindedOn: inv.lastRemindedOn,
+      reminderFeeCents: inv.reminderFeeCents, orgReminderFeeCents: MOCK_ORG_FEE_CENTS,
     }
   }
 
@@ -81,6 +88,7 @@ export function createMockInvoices(deps: {
         paymentTermDays: org.paymentTermDays, title: input.title?.trim() || null, notes: null,
         sourceQuoteId: null, issuedOn: null, dueOn: null, paidOn: null,
         createdAt: new Date().toISOString(), lines: [],
+        reminderLevel: 0, lastRemindedOn: null, reminderFeeCents: 0,
       }
 
       if (input.sourceQuoteId) {
@@ -160,6 +168,26 @@ export function createMockInvoices(deps: {
       const to = input.to?.trim()
       if (!to) throw new ApiError(422, 'Bitte eine E-Mail-Adresse angeben.')
       return { sentTo: to, testMode: false }
+    },
+
+    // Mahnwesen: eskaliert die Stufe (nur bei gestellt + überfällig) und setzt die Mahngebühr.
+    async sendReminder(id, input) {
+      const inv = invoices.find((x) => x.id === id)
+      if (!inv) throw new ApiError(404, 'Rechnung nicht gefunden.')
+      if (inv.status !== 'issued') throw new ApiError(409, 'Nur eine gestellte Rechnung kann gemahnt werden.')
+      if (!inv.dueOn || inv.dueOn >= isoDate(new Date()))
+        throw new ApiError(409, 'Diese Rechnung ist noch nicht überfällig.')
+      const to = input.to?.trim()
+      if (!to) throw new ApiError(422, 'Bitte eine E-Mail-Adresse angeben.')
+
+      const level = nextDunningLevel(inv.reminderLevel)
+      const fee = dunningFeeCents(level, MOCK_ORG_FEE_CENTS)
+      const sub = subtotalCents(inv.lines)
+      const total = grossCents(sub, inv.taxRatePercent, inv.smallBusiness) + fee
+      inv.reminderLevel = level
+      inv.lastRemindedOn = isoDate(new Date())
+      inv.reminderFeeCents = fee
+      return { sentTo: to, testMode: false, level, stageLabel: dunningStageLabel(level), feeCents: fee, totalCents: total }
     },
   }
 }

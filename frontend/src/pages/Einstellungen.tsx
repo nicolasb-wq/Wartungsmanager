@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom'
 import { auditApi, companyProfileApi, customersApi, feedApi, jobsApi, legalApi, orgSettingsApi, usersApi } from '../api'
 import { calendarSubscribeLinks } from '../lib/calendarLinks'
 import { formatLeadDays, parseLeadDays, sameLeadDays } from '../lib/reminderLeadDays'
+import { parseEuroToCents } from '../lib/money'
 import { buildAgb, buildDatenschutz, buildImpressum, type LegalTemplateData } from '../lib/legalTemplates'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
@@ -348,7 +349,7 @@ function VersandEinstellungen() {
 // D1c (ADR-0062): Betriebsangaben (Absender) — Anschrift, Kontakt, Steuer-Identität.
 // Erscheinen im Angebots-PDF (Kopf/Fuß). Alle Felder optional; leer bleibt leer.
 // Nur die Text-Felder; das Zahlungsziel (Zahl) wird separat behandelt.
-type CompanyTextKey = Exclude<keyof CompanyProfile, 'defaultPaymentTermDays'>
+type CompanyTextKey = Exclude<keyof CompanyProfile, 'defaultPaymentTermDays' | 'reminderFeeCents'>
 const COMPANY_FIELDS: { key: CompanyTextKey; label: string; placeholder: string }[] = [
   { key: 'street', label: 'Straße & Hausnr.', placeholder: 'z. B. Handwerkerweg 5' },
   { key: 'postalCode', label: 'PLZ', placeholder: 'z. B. 20095' },
@@ -366,7 +367,11 @@ function BetriebsAngaben() {
   const { data, isPending } = useQuery({ queryKey: ['company-profile'], queryFn: companyProfileApi.get })
   const qc = useQueryClient()
   const [form, setForm] = useState<CompanyProfile | null>(null)
-  useEffect(() => { if (data) setForm(data) }, [data])
+  // Mahngebühr wird in Euro getippt, im Modell in Cent gehalten.
+  const [feeInput, setFeeInput] = useState('')
+  useEffect(() => {
+    if (data) { setForm(data); setFeeInput((data.reminderFeeCents / 100).toFixed(2).replace('.', ',')) }
+  }, [data])
 
   const save = useMutation({
     mutationFn: (p: CompanyProfile) => companyProfileApi.update(p),
@@ -385,9 +390,12 @@ function BetriebsAngaben() {
   const emailUngueltig = !!form.email?.trim() && !/^[^\s@]+@[^\s@]+$/.test(form.email.trim())
   const termUngueltig = !(Number.isInteger(form.defaultPaymentTermDays)
     && form.defaultPaymentTermDays >= 0 && form.defaultPaymentTermDays <= 365)
+  const feeCents = parseEuroToCents(feeInput)
+  const feeUngueltig = feeCents === null || feeCents > 100_000
   const geaendert = !data
     || COMPANY_FIELDS.some((f) => (form[f.key] ?? '') !== (data[f.key] ?? ''))
     || form.defaultPaymentTermDays !== data.defaultPaymentTermDays
+    || form.reminderFeeCents !== data.reminderFeeCents
   const set = (key: CompanyTextKey, value: string) =>
     setForm({ ...form, [key]: value })
 
@@ -425,9 +433,26 @@ function BetriebsAngaben() {
         </span>
       </label>
 
+      <label className="mt-3 block text-sm text-(--color-ink-muted)">
+        Mahngebühr je Mahnstufe (€)
+        <input inputMode="decimal" value={feeInput}
+          aria-label="Mahngebühr je Mahnstufe in Euro" placeholder="5,00"
+          onChange={(e) => {
+            setFeeInput(e.target.value)
+            const c = parseEuroToCents(e.target.value)
+            if (c !== null) setForm({ ...form, reminderFeeCents: c })
+          }}
+          className={`mt-1 block w-32 rounded border px-3 py-2 text-sm bg-(--color-surface) ${
+            feeUngueltig ? 'border-(--color-overdue)' : 'border-(--color-line)'}`} />
+        <span className="mt-1 block text-xs text-(--color-ink-muted)">
+          Fällt ab der 1. Mahnung an; die Zahlungserinnerung bleibt gebührenfrei. 0 € = gebührenfrei mahnen.
+          Ich bin kein Anwalt — die zulässige Höhe bitte fachlich prüfen.
+        </span>
+      </label>
+
       <div className="mt-4 flex items-center gap-3">
         <button
-          disabled={emailUngueltig || termUngueltig || save.isPending || !geaendert}
+          disabled={emailUngueltig || termUngueltig || feeUngueltig || save.isPending || !geaendert}
           onClick={() => save.mutate(form)}
           className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
           {save.isPending ? 'Speichert …' : 'Speichern'}

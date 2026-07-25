@@ -235,6 +235,8 @@ export interface CompanyProfile {
   bic: string | null
   bankName: string | null
   defaultPaymentTermDays: number
+  /** Mahnwesen (ADR-0070): Mahngebühr je Mahnstufe in Cent (ab 1. Mahnung fällig). */
+  reminderFeeCents: number
 }
 
 export interface CompanyProfileApi {
@@ -676,6 +678,22 @@ export interface InvoiceDetail {
   subtotalCents: number
   taxCents: number
   grossCents: number
+  /** Mahnwesen (ADR-0070): erreichte Mahnstufe (0..3), Datum + aktuell fällige Mahngebühr;
+   * orgReminderFeeCents = die am Betrieb hinterlegte Gebühr je Stufe (für die Vorschau). */
+  reminderLevel: number
+  lastRemindedOn: string | null
+  reminderFeeCents: number
+  orgReminderFeeCents: number
+}
+
+/** Mahnwesen (ADR-0070): Ergebnis eines Mahn-Versands (Stufe, Gebühr, Gesamtforderung). */
+export interface ReminderResult {
+  sentTo: string
+  testMode: boolean
+  level: number
+  stageLabel: string
+  feeCents: number
+  totalCents: number
 }
 
 export interface InvoiceLineInput {
@@ -696,6 +714,8 @@ export interface InvoicesApi {
   downloadPdf(id: string): Promise<Blob>
   /** A2 — Rechnung als PDF per E-Mail (Testmodus ⇒ an die Betriebsadresse). */
   sendEmail(id: string, input: SendDocumentEmailInput): Promise<SendDocumentEmailResult>
+  /** Mahnwesen (ADR-0070) — Mahnung zur überfälligen Rechnung senden (eskaliert die Stufe). */
+  sendReminder(id: string, input: SendDocumentEmailInput): Promise<ReminderResult>
 }
 
 // ---- D4 (ADR-0065): Auswertungen ----

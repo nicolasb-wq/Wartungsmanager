@@ -1,0 +1,88 @@
+using Microsoft.EntityFrameworkCore;
+using Wm.Domain.Sales;
+using Wm.Infrastructure.Persistence;
+
+namespace Wm.Infrastructure.Mail;
+
+/// <summary>Ergebnis eines Mahn-Versands. <see cref="Status"/> unterscheidet Erfolg/Testmodus von
+/// den fachlichen Ablehnungen (nicht gestellt / nicht überfällig / kein Empfänger).</summary>
+public enum ReminderStatus { Sent, RedirectedTestMode, NoRecipient, NotFound, NotIssued, NotOverdue }
+
+/// <summary>Mahn-Ergebnis inkl. der Stufe, auf die eskaliert wurde, der fälligen Mahngebühr und der
+/// Gesamtforderung (Rechnungsbetrag + Gebühr) — für Anzeige und Audit.</summary>
+public sealed record ReminderResult(
+    ReminderStatus Status, string? SentTo, int Level, string StageLabel, int FeeCents, long TotalCents);
+
+/// <summary>
+/// Mahnwesen (ADR-0070) — verschickt manuell eine Mahnung zu einer überfälligen Rechnung
+/// (Status „gestellt", Fälligkeit überschritten) und führt den Mahnstand fort. Jeder Aufruf
+/// eskaliert eine Stufe (Zahlungserinnerung → 1. Mahnung → 2. Mahnung, gedeckelt) und setzt die
+/// deterministische Mahngebühr (<see cref="Dunning"/>). Der eigentliche Versand (Empfänger,
+/// Testmodus-Umleitung an die Betriebsadresse, Rechnungs-PDF im Anhang) läuft über den bestehenden
+/// <see cref="DocumentMailService"/>. Persistiert wird der neue Mahnstand ERST nach erfolgreichem
+/// Versand — schlägt der Versand mangels Empfänger fehl, bleibt die Stufe unverändert (erneut
+/// versuchbar). Alles im Tenant-Scope des Requests (RLS).
+/// </summary>
+public sealed class InvoiceReminderService(WmDbContext ctx, DocumentMailService mail)
+{
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+
+    public async Task<ReminderResult> SendAsync(
+        Guid invoiceId, string? requestedTo, string subject, string body, CancellationToken ct = default)
+    {
+        // 1. Mahnfähigkeit + Beträge im Org-Scope ermitteln (Beleg + Org-Gebühr + Positionen).
+        var head = await ctx.InTxAsync(async () => await (
+            from i in ctx.Invoices.AsNoTracking()
+            join o in ctx.Organizations.AsNoTracking() on i.OrganizationId equals o.Id
+            where i.Id == invoiceId
+            select new
+            {
+                i.Status, i.DueOn, i.ReminderLevel, i.TaxRatePercent, i.SmallBusiness,
+                OrgFee = o.ReminderFeeCents,
+                Lines = i.Lines.Select(l => new { l.Quantity, l.UnitPriceCents }).ToList(),
+            }).SingleOrDefaultAsync(ct), ct);
+
+        if (head is null)
+            return new ReminderResult(ReminderStatus.NotFound, null, 0, Dunning.StageLabel(0), 0, 0);
+
+        var sub = QuoteMath.SubtotalCents(head.Lines.Select(l => (l.Quantity, l.UnitPriceCents)));
+        var gross = QuoteMath.GrossCents(sub, head.TaxRatePercent, head.SmallBusiness);
+
+        var nextLevel = Dunning.NextLevel(head.ReminderLevel);
+        var fee = Dunning.FeeCents(nextLevel, head.OrgFee);
+        var total = gross + fee;
+        var label = Dunning.StageLabel(nextLevel);
+
+        // Nur eine gestellte, überfällige Rechnung wird gemahnt (Entwurf/bezahlt/storniert nicht).
+        if (head.Status != InvoiceStatus.Issued)
+            return new ReminderResult(ReminderStatus.NotIssued, null, nextLevel, label, fee, total);
+        if (head.DueOn is not { } due || due >= Today)
+            return new ReminderResult(ReminderStatus.NotOverdue, null, nextLevel, label, fee, total);
+
+        // 2. Versenden (Empfänger/Testmodus/PDF über den Beleg-Mailweg).
+        var sendResult = await mail.SendAsync(DocumentKind.Invoice, invoiceId, requestedTo, subject, body, ct);
+        switch (sendResult.Status)
+        {
+            case DocumentMailStatus.NotFound:
+                return new ReminderResult(ReminderStatus.NotFound, null, nextLevel, label, fee, total);
+            case DocumentMailStatus.NoRecipient:
+                // Kein Empfänger ⇒ NICHT eskalieren (Stufe bleibt, erneut versuchbar).
+                return new ReminderResult(ReminderStatus.NoRecipient, null, nextLevel, label, fee, total);
+        }
+
+        // 3. Mahnstand fortführen (erst nach erfolgreichem Versand).
+        await ctx.InTxAsync(async () =>
+        {
+            await ctx.Invoices.Where(x => x.Id == invoiceId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.ReminderLevel, nextLevel)
+                    .SetProperty(x => x.LastRemindedOn, Today)
+                    .SetProperty(x => x.ReminderFeeCents, fee), ct);
+            return 0;
+        }, ct);
+
+        var status = sendResult.Status == DocumentMailStatus.RedirectedTestMode
+            ? ReminderStatus.RedirectedTestMode : ReminderStatus.Sent;
+        return new ReminderResult(status, sendResult.SentTo, nextLevel, label, fee, total);
+    }
+}

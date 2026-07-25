@@ -132,6 +132,7 @@ public static class DependencyInjection
             rescheduleSecret ?? [], publicBaseUrl ?? ""));
         services.AddScoped<IInternalMailSender, InternalMailSender>();
         services.AddScoped<DocumentMailService>();   // A2 — Beleg als PDF per Mail (nutzt PDF-Services)
+        services.AddScoped<InvoiceReminderService>();   // Mahnwesen (ADR-0070) — Mahnung senden + Stufe fortführen
         services.AddScoped<ReminderSendService>();
         services.AddScoped<WeeklyDigestService>();
         return services;

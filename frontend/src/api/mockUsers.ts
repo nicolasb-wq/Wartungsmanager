@@ -50,7 +50,7 @@ const demoCompany: CompanyProfile = {
   phone: '040 1234567', email: 'info@demo-betrieb.de',
   vatId: 'DE123456789', taxNumber: '12/345/67890',
   iban: 'DE02 1203 0000 0000 2020 51', bic: 'BYLADEM1001', bankName: 'Demo-Bank',
-  defaultPaymentTermDays: 14,
+  defaultPaymentTermDays: 14, reminderFeeCents: 500,
 }
 
 export function createMockCompanyProfile(): CompanyProfileApi {

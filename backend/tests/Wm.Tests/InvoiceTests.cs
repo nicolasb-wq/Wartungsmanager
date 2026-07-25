@@ -30,5 +30,33 @@ public static class InvoiceTests
                 () => InvoiceStateMachine.EnsureTransition(InvoiceStatus.Draft, InvoiceStatus.Paid));
             InvoiceStateMachine.EnsureTransition(InvoiceStatus.Issued, InvoiceStatus.Issued);   // gleich ⇒ ok
         }),
+
+        // Mahnwesen (ADR-0070) — reine Mahn-Mathematik/Benennung.
+        ("Dunning.NextLevel: eskaliert Schritt für Schritt und deckelt bei der 2. Mahnung (3)", () =>
+        {
+            Assert.Equal(1, Dunning.NextLevel(0));   // → Zahlungserinnerung
+            Assert.Equal(2, Dunning.NextLevel(1));   // → 1. Mahnung
+            Assert.Equal(3, Dunning.NextLevel(2));   // → 2. Mahnung
+            Assert.Equal(3, Dunning.NextLevel(3));   // gedeckelt
+            Assert.Equal(1, Dunning.NextLevel(-5));  // defensiv: negativ ⇒ Stufe 1
+        }),
+
+        ("Dunning.FeeCents: Zahlungserinnerung frei, danach je Stufe eine Gebühr", () =>
+        {
+            Assert.Equal(0, Dunning.FeeCents(0, 500));
+            Assert.Equal(0, Dunning.FeeCents(1, 500));   // Zahlungserinnerung gebührenfrei
+            Assert.Equal(500, Dunning.FeeCents(2, 500));   // 1. Mahnung 1×
+            Assert.Equal(1000, Dunning.FeeCents(3, 500));   // 2. Mahnung 2×
+            Assert.Equal(0, Dunning.FeeCents(3, 0));   // gebührenfrei mahnender Betrieb
+            Assert.Equal(0, Dunning.FeeCents(2, -10));   // defensiv: negative Gebühr ⇒ 0
+        }),
+
+        ("Dunning.StageLabel: benennt die Mahnstufen", () =>
+        {
+            Assert.Equal("—", Dunning.StageLabel(0));
+            Assert.Equal("Zahlungserinnerung", Dunning.StageLabel(1));
+            Assert.Equal("1. Mahnung", Dunning.StageLabel(2));
+            Assert.Equal("2. Mahnung", Dunning.StageLabel(3));
+        }),
     };
 }

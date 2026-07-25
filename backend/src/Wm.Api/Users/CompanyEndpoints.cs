@@ -7,7 +7,8 @@ namespace Wm.Api.Users;
 public sealed record CompanyProfileDto(
     string? Street, string? PostalCode, string? City,
     string? Phone, string? Email, string? VatId, string? TaxNumber,
-    string? Iban, string? Bic, string? BankName, int DefaultPaymentTermDays);
+    string? Iban, string? Bic, string? BankName, int DefaultPaymentTermDays,
+    int ReminderFeeCents);
 
 /// <summary>
 /// D1c (ADR-0062) — Absenderangaben des Betriebs (admin-only). Anschrift, Kontakt und
@@ -47,11 +48,13 @@ public static class CompanyEndpoints
                 "email", "Bitte eine gültige E-Mail-Adresse angeben.");
             v.Check(req.DefaultPaymentTermDays is >= 0 and <= 365,
                 "defaultPaymentTermDays", "Das Zahlungsziel muss zwischen 0 und 365 Tagen liegen.");
+            v.Check(req.ReminderFeeCents is >= 0 and <= 100_000,
+                "reminderFeeCents", "Die Mahngebühr muss zwischen 0 und 1000 € liegen.");
             if (v.ToResult() is { } problem) return problem;
 
             var updated = await svc.UpdateAsync(new CompanyProfile(
                 req.Street, req.PostalCode, req.City, req.Phone, req.Email, req.VatId, req.TaxNumber,
-                req.Iban, req.Bic, req.BankName, req.DefaultPaymentTermDays), ct);
+                req.Iban, req.Bic, req.BankName, req.DefaultPaymentTermDays, req.ReminderFeeCents), ct);
             if (updated is null)
                 return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
                     detail: "Organisation nicht gefunden.");
@@ -70,5 +73,5 @@ public static class CompanyEndpoints
 
     private static CompanyProfileDto ToDto(CompanyProfile p) => new(
         p.Street, p.PostalCode, p.City, p.Phone, p.Email, p.VatId, p.TaxNumber,
-        p.Iban, p.Bic, p.BankName, p.DefaultPaymentTermDays);
+        p.Iban, p.Bic, p.BankName, p.DefaultPaymentTermDays, p.ReminderFeeCents);
 }
