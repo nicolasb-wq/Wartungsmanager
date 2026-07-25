@@ -54,6 +54,8 @@ export function createHttpInvoices(): InvoicesApi {
       apiFetch<InvoiceDetail>(`/invoices/${id}/payments`, { method: 'POST', body: input }),
     deletePayment: (id, paymentId) =>
       apiFetch<InvoiceDetail>(`/invoices/${id}/payments/${paymentId}`, { method: 'DELETE' }),
+    exportCsv: (year) =>
+      apiFetchBlob(year ? `/invoices/export.csv?year=${year}` : '/invoices/export.csv'),
   }
 }
 

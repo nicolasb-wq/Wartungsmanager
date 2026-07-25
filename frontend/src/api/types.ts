@@ -764,6 +764,8 @@ export interface InvoicesApi {
   addPayment(id: string, input: AddPaymentInput): Promise<InvoiceDetail>
   /** Zahlungen (ADR-0071) — eine Zahlung wieder entfernen (Korrektur). */
   deletePayment(id: string, paymentId: string): Promise<InvoiceDetail>
+  /** Buchhaltungs-Export: alle echten Belege (optional je Jahr) als CSV-Blob zum Download. */
+  exportCsv(year?: number): Promise<Blob>
 }
 
 // ---- D4 (ADR-0065): Auswertungen ----

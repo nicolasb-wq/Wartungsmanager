@@ -143,6 +143,40 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
     public Task<int> CountAsync(CancellationToken ct = default)
         => ctx.InTxAsync(() => ctx.Invoices.AsNoTracking().CountAsync(ct));
 
+    /// <summary>Buchhaltungs-Export: alle echten Belege (gestellt/bezahlt/storniert; KEINE Entwürfe),
+    /// optional auf ein Rechnungsjahr gefiltert, älteste zuerst. Beträge inkl. Zahlungen/Mahngebühr.</summary>
+    public Task<IReadOnlyList<Wm.Domain.Sales.Export.InvoiceExportRow>> ForExportAsync(
+        int? year, CancellationToken ct = default)
+        => ctx.InTxAsync<IReadOnlyList<Wm.Domain.Sales.Export.InvoiceExportRow>>(async () =>
+        {
+            var rows = await ctx.Invoices.AsNoTracking()
+                .Where(i => i.Status != InvoiceStatus.Draft)
+                .Where(i => year == null || (i.IssuedOn != null && i.IssuedOn.Value.Year == year))
+                .Select(i => new
+                {
+                    i.Number, i.Status, i.TaxRatePercent, i.SmallBusiness, i.CustomerId,
+                    i.IssuedOn, i.DueOn, i.PaidOn, i.ReminderFeeCents,
+                    Lines = i.Lines.Select(l => new { l.Quantity, l.UnitPriceCents }).ToList(),
+                    Paid = ctx.InvoicePayments.Where(p => p.InvoiceId == i.Id).Sum(p => (long?)p.AmountCents) ?? 0,
+                }).ToListAsync(ct);
+
+            var names = await CustomerNames(rows.Select(r => r.CustomerId), ct);
+            return rows
+                .OrderBy(r => r.IssuedOn ?? DateOnly.MaxValue).ThenBy(r => r.Number ?? int.MaxValue)
+                .Select(r =>
+                {
+                    var net = QuoteMath.SubtotalCents(r.Lines.Select(l => (l.Quantity, l.UnitPriceCents)));
+                    var tax = QuoteMath.TaxCents(net, r.TaxRatePercent, r.SmallBusiness);
+                    var gross = QuoteMath.GrossCents(net, r.TaxRatePercent, r.SmallBusiness);
+                    // Bei Storno keine offene Forderung ausweisen.
+                    var open = r.Status == InvoiceStatus.Cancelled
+                        ? 0 : InvoicePayments.OpenCents(gross + r.ReminderFeeCents, r.Paid);
+                    return new Wm.Domain.Sales.Export.InvoiceExportRow(
+                        r.Number, r.IssuedOn, r.DueOn, names.GetValueOrDefault(r.CustomerId, "—"),
+                        net, tax, gross, r.ReminderFeeCents, r.Paid, open, r.PaidOn, Wire(r.Status));
+                }).ToList();
+        }, ct);
+
     /// <summary>Offene Posten: alle GESTELLTEN (noch nicht bezahlten/stornierten) Rechnungen, die
     /// älteste Fälligkeit zuerst (überfällige oben). Offener Betrag = Rechnungsbetrag + fällige
     /// Mahngebühr. „Überfällig" = Fälligkeit vor heute.</summary>

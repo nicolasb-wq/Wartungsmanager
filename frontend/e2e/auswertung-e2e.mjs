@@ -53,6 +53,16 @@ try {
   check(await page.getByText('Offene Posten').count() > 0, 'Kachel „Offene Posten" vorhanden')
   check(await page.getByText('Offene Mängel').count() > 0, 'Kachel „Offene Mängel" vorhanden')
 
+  // Buchhaltungs-Export: CSV des laufenden Jahres herunterladen und Inhalt prüfen.
+  const [csv] = await Promise.all([
+    page.waitForEvent('download', { timeout: 30000 }),
+    page.getByTestId('rechnungen-export-csv').click(),
+  ])
+  const { readFileSync } = await import('node:fs')
+  const csvText = readFileSync(await csv.path(), 'utf8')
+  check(csvText.includes('Rechnungsnr.') && csvText.includes('Kunde') && csvText.includes('119,00')
+    && csvText.includes('Bezahlt'), 'CSV-Export enthält Kopf, Kunde, Betrag und Status')
+
   // Jahr zurückblättern ⇒ kein Umsatz im Vorjahr.
   await page.getByRole('button', { name: 'Vorjahr' }).click()
   await page.getByText('noch kein bezahlter Umsatz', { exact: false }).first().waitFor({ timeout: 10000 })

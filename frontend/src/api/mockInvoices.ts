@@ -237,6 +237,27 @@ export function createMockInvoices(deps: {
       reconcile(inv)
       return detail(inv)
     },
+
+    async exportCsv(year) {
+      // Demo: echte Belege (keine Entwürfe), optional je Rechnungsjahr; deutsches Format.
+      const euro = (c: number) => (c / 100).toFixed(2).replace('.', ',')
+      const label = (s: InvoiceStatus) =>
+        s === 'issued' ? 'Gestellt' : s === 'paid' ? 'Bezahlt' : s === 'cancelled' ? 'Storniert' : 'Entwurf'
+      const header = 'Rechnungsnr.;Rechnungsdatum;Fällig am;Kunde;Netto;MwSt;Brutto;Mahngebühr;Bezahlt;Offen;Bezahlt am;Status'
+      const rows = invoices
+        .filter((i) => i.status !== 'draft' && (year == null || i.issuedOn?.slice(0, 4) === String(year)))
+        .map((i) => {
+          const net = subtotalCents(i.lines)
+          const gross = grossCents(net, i.taxRatePercent, i.smallBusiness)
+          const paid = i.payments.reduce((s, p) => s + p.amountCents, 0)
+          const open = i.status === 'cancelled' ? 0 : Math.max(0, gross + i.reminderFeeCents - paid)
+          const de = (iso: string | null) => (iso ? iso.split('-').reverse().join('.') : '')
+          return [i.number ?? '', de(i.issuedOn), de(i.dueOn), i.customerName,
+            euro(net), euro(taxCents(net, i.taxRatePercent, i.smallBusiness)), euro(gross),
+            euro(i.reminderFeeCents), euro(paid), euro(open), de(i.paidOn), label(i.status)].join(';')
+        })
+      return new Blob(['﻿' + [header, ...rows].join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' })
+    },
   }
 
   // Auto-Status: volle Deckung ⇒ bezahlt (Zahldatum = spätestes), sonst zurück auf gestellt.

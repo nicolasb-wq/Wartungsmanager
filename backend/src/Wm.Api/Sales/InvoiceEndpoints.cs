@@ -35,6 +35,20 @@ public static class InvoiceEndpoints
         api.MapGet("/open", async (InvoiceRepository repo, CancellationToken ct) =>
             Results.Ok(await repo.OpenItemsAsync(ct)));
 
+        // Buchhaltungs-Export: alle echten Belege als CSV (deutsches Excel), optional je Jahr.
+        api.MapGet("/export.csv", async (int? year, InvoiceRepository repo, HttpContext http, CancellationToken ct) =>
+        {
+            var rows = await repo.ForExportAsync(year, ct);
+            http.Response.ContentType = "text/csv; charset=utf-8";
+            var name = year is { } y ? $"rechnungen-{y}.csv" : "rechnungen.csv";
+            http.Response.Headers.ContentDisposition = $"attachment; filename=\"{name}\"";
+            // CsvExport.Render trägt das BOM in der ersten Zeile; kein separates Preamble (kein Doppel-BOM).
+            await using var writer = new StreamWriter(http.Response.Body, new System.Text.UTF8Encoding(false));
+            foreach (var line in Wm.Domain.Sales.Export.InvoiceCsvExport.Render(rows))
+                await writer.WriteAsync(line);
+            await writer.FlushAsync(ct);
+        });
+
         api.MapGet("/{id:guid}", async (Guid id, InvoiceRepository repo, CancellationToken ct) =>
         {
             var i = await repo.GetAsync(id, ct);

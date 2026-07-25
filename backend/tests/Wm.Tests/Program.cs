@@ -63,6 +63,7 @@ foreach (var (name, test) in WeeklyDigestServiceTests.All) Run(name, test);
 
 Console.WriteLine("\n=== CSV-Export (AP 10.1) ===");
 foreach (var (name, test) in CsvExportTests.All) Run(name, test);
+foreach (var (name, test) in InvoiceCsvExportTests.All) Run(name, test);
 
 Console.WriteLine("\n=== Protokoll-HTML (AP 8.1) ===");
 foreach (var (name, test) in ProtocolHtmlTests.All) Run(name, test);

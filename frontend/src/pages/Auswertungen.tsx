@@ -3,7 +3,7 @@
 // (jahresunabhängig), die Jahres-Kacheln beziehen sich auf das gewählte Jahr.
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { reportsApi } from '../api'
+import { invoicesApi, reportsApi } from '../api'
 import { formatCents } from '../lib/money'
 
 const MONATE = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez']
@@ -14,6 +14,20 @@ export default function Auswertungen() {
   const q = useQuery({ queryKey: ['report', year], queryFn: () => reportsApi.yearly(year) })
   const r = q.data
 
+  // Buchhaltungs-Export: Rechnungen des gewählten Jahres als CSV herunterladen.
+  const [csvBusy, setCsvBusy] = useState(false)
+  async function rechnungenExportieren() {
+    setCsvBusy(true)
+    try {
+      const blob = await invoicesApi.exportCsv(year)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url; a.download = `rechnungen-${year}.csv`
+      document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } finally { setCsvBusy(false) }
+  }
+
   const maxMonth = r ? Math.max(1, ...r.revenueByMonthCents) : 1
   const quote = r ? r.quotesAccepted + r.quotesRejected : 0
   const rate = quote > 0 ? Math.round((r!.quotesAccepted / quote) * 100) : null
@@ -23,6 +37,11 @@ export default function Auswertungen() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">Auswertungen</h1>
         <div className="flex items-center gap-2 text-sm">
+          <button onClick={() => void rechnungenExportieren()} disabled={csvBusy}
+            data-testid="rechnungen-export-csv"
+            className="rounded border border-(--color-line) px-3 py-1 disabled:opacity-40">
+            {csvBusy ? 'Export …' : `Rechnungen ${year} als CSV`}
+          </button>
           <button onClick={() => setYear((y) => y - 1)} aria-label="Vorjahr"
             className="rounded border border-(--color-line) px-2 py-1">←</button>
           <span className="min-w-14 text-center font-medium tabular-nums">{year}</span>
