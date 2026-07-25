@@ -4,6 +4,7 @@
 import { ApiError } from './http/client'
 import type {
   BillingInterval, ContractDetail, ContractInput, ContractListRow, ContractsApi,
+  ContractRevenueSummary,
 } from './types'
 
 const isoDate = (d: Date) => d.toISOString().slice(0, 10)
@@ -13,6 +14,9 @@ const addMonths = (iso: string, months: number) => {
   return isoDate(d)
 }
 const intervalMonths = (i: BillingInterval) => (i === 'monthly' ? 1 : i === 'quarterly' ? 3 : 12)
+// Preis gilt je Intervall ⇒ auf ein Jahr normiert: monatlich ×12, quartalsweise ×4, jährlich ×1.
+const annualizedCents = (priceCents: number, i: BillingInterval) =>
+  priceCents * (i === 'monthly' ? 12 : i === 'quarterly' ? 4 : 1)
 
 interface Stored extends ContractDetail {}
 
@@ -124,6 +128,24 @@ export function createMockContracts(deps: {
       const marke = c.status === 'draft' ? ' (ENTWURF)' : ''
       const text = `%PDF-1.4\n% Wartungsmanager Demo — Wartungsvertrag ${c.number === null ? '(Entwurf)' : 'Nr. ' + c.number}${marke}\n`
       return new Blob([text], { type: 'application/pdf' })
+    },
+
+    async summary(windowDays = 90): Promise<ContractRevenueSummary> {
+      const active = contracts.filter((c) => c.status === 'active')
+      const arrCents = active.reduce((s, c) => s + annualizedCents(c.priceCents, c.billingInterval), 0)
+      const mrrCents = Math.round(arrCents / 12)
+      const limit = addMonths(isoDate(new Date()), 0)   // heute
+      const limitDate = new Date(limit + 'T00:00:00Z')
+      limitDate.setUTCDate(limitDate.getUTCDate() + windowDays)
+      const limitIso = isoDate(limitDate)
+      const expiring = active
+        .filter((c) => c.endOn !== null && c.endOn <= limitIso)
+        .sort((a, b) => (a.endOn ?? '').localeCompare(b.endOn ?? ''))
+        .map((c) => ({
+          id: c.id, number: c.number, customerName: c.customerName, title: c.title,
+          endOn: c.endOn as string, autoRenew: c.autoRenew, noticePeriodDays: c.noticePeriodDays,
+        }))
+      return { activeCount: active.length, mrrCents, arrCents, expiring }
     },
   }
 }

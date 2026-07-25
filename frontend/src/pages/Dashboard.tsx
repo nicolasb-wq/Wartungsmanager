@@ -2,7 +2,7 @@
 // Aufgaben plus eine schlichte /health-Statusanzeige der API.
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { customersApi, invoicesApi, tasksApi } from '../api'
+import { contractsApi, customersApi, invoicesApi, tasksApi } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import { RetentionNotice } from '../components/RetentionNotice'
 import { ampelFor } from '../lib/ampel'
@@ -40,6 +40,10 @@ export default function Dashboard() {
   })
   const { data: retention } = useQuery({
     queryKey: ['retention'], queryFn: customersApi.retentionCandidates, enabled: isAdmin,
+  })
+  // Wiederkehrender Umsatz (P6) — nur fürs Büro.
+  const { data: rev } = useQuery({
+    queryKey: ['contract-summary'], queryFn: () => contractsApi.summary(), enabled: isOffice,
   })
   const today = localDay(new Date())   // lokaler Tag (nicht UTC) — konsistent zu Plan/Aufgaben
   const ueberfaellig = (tasks ?? []).filter(
@@ -84,6 +88,25 @@ export default function Dashboard() {
               {formatCents(open?.overdueOpenCents ?? 0)}
             </p>
             <p className="text-xs text-(--color-ink-muted)">{open?.overdueCount ?? 0} überfällig</p>
+          </Link>
+        </div>
+      )}
+
+      {/* Wiederkehrender Umsatz aus Wartungsverträgen — nur Büro. */}
+      {isOffice && (rev?.activeCount ?? 0) > 0 && (
+        <div className="mt-4 grid gap-3 sm:grid-cols-2" data-testid="dashboard-vertragsumsatz">
+          <Link to="/vertraege"
+            className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4 hover:border-(--color-accent)">
+            <p className="text-sm text-(--color-ink-muted)">Wiederkehrender Umsatz</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums text-(--color-ok)">{formatCents(rev!.mrrCents)}</p>
+            <p className="text-xs text-(--color-ink-muted)">MRR · {formatCents(rev!.arrCents)} ARR · {rev!.activeCount} aktiv</p>
+          </Link>
+          <Link to="/auswertungen"
+            className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4 hover:border-(--color-accent)">
+            <p className="text-sm text-(--color-ink-muted)">Verträge laufen bald aus</p>
+            <p className={`mt-1 text-2xl font-semibold tabular-nums ${
+              rev!.expiring.length > 0 ? 'text-(--color-warn)' : ''}`}>{rev!.expiring.length}</p>
+            <p className="text-xs text-(--color-ink-muted)">in den nächsten 90 Tagen</p>
           </Link>
         </div>
       )}

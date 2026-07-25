@@ -3,16 +3,23 @@
 // (jahresunabhängig), die Jahres-Kacheln beziehen sich auf das gewählte Jahr.
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { invoicesApi, reportsApi } from '../api'
+import { Link } from 'react-router-dom'
+import { contractsApi, invoicesApi, reportsApi } from '../api'
 import { formatCents } from '../lib/money'
 
 const MONATE = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez']
+
+function formatDate(iso: string): string {
+  return new Date(iso + 'T00:00:00Z').toLocaleDateString('de-DE')
+}
 
 export default function Auswertungen() {
   const thisYear = new Date().getFullYear()
   const [year, setYear] = useState(thisYear)
   const q = useQuery({ queryKey: ['report', year], queryFn: () => reportsApi.yearly(year) })
   const r = q.data
+  // Wiederkehrender Umsatz (P6) — Momentanwert, jahresunabhängig.
+  const rev = useQuery({ queryKey: ['contract-summary'], queryFn: () => contractsApi.summary() })
 
   // Buchhaltungs-Export: Rechnungen des gewählten Jahres als CSV herunterladen.
   const [csvBusy, setCsvBusy] = useState(false)
@@ -67,6 +74,41 @@ export default function Auswertungen() {
             <Kachel titel="Offene Mängel" wert={String(r.openDefects)}
               unter="Verkaufschancen (Ausblick)" />
           </div>
+
+          {/* Wiederkehrender Umsatz (Wartungsverträge) — Momentanwert */}
+          <h2 className="mt-6 text-sm font-semibold text-(--color-ink-muted)">Wiederkehrender Umsatz (Wartungsverträge)</h2>
+          {rev.isPending && <p role="status" className="mt-2 text-sm text-(--color-ink-muted)">Lädt …</p>}
+          {rev.isError && <p role="alert" className="mt-2 text-sm text-(--color-warn)">Vertragsumsatz konnte nicht geladen werden.</p>}
+          {rev.data && (
+            <>
+              <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <Kachel titel="MRR (monatlich)" wert={formatCents(rev.data.mrrCents)}
+                  unter={`${rev.data.activeCount} aktive(r) Vertrag/Verträge · netto`} />
+                <Kachel titel="ARR (jährlich)" wert={formatCents(rev.data.arrCents)}
+                  unter="planbarer Jahresumsatz · netto" gross />
+                <Kachel titel="Läuft bald aus" wert={String(rev.data.expiring.length)}
+                  unter="in den nächsten 90 Tagen" warn={rev.data.expiring.length > 0} />
+              </div>
+              {rev.data.expiring.length > 0 && (
+                <div className="mt-3 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-3"
+                  data-testid="auswertung-auslaufende">
+                  <p className="text-sm font-medium">Auslaufende Verträge</p>
+                  <ul className="mt-2 divide-y divide-(--color-line)">
+                    {rev.data.expiring.map((e) => (
+                      <li key={e.id} className="flex items-center justify-between gap-2 py-1.5 text-sm">
+                        <Link to={`/vertraege/${e.id}`} className="min-w-0 truncate hover:underline">
+                          {e.number === null ? '' : `#${e.number} `}{e.customerName} · {e.title}
+                        </Link>
+                        <span className="shrink-0 tabular-nums text-(--color-ink-muted)">
+                          {formatDate(e.endOn)}{e.autoRenew ? ' · verlängert autom.' : ' · läuft aus'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
 
           {/* Jahr */}
           <h2 className="mt-6 text-sm font-semibold text-(--color-ink-muted)">Jahr {year}</h2>

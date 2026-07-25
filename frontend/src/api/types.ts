@@ -822,6 +822,27 @@ export interface ContractsApi {
   billNow(id: string): Promise<ContractDetail>
   /** Vertrag als PDF (Bearer nötig ⇒ Blob, kein <a href>). Entwürfe tragen den Vermerk ENTWURF. */
   downloadPdf(id: string): Promise<Blob>
+  /** Wiederkehrender Umsatz (MRR/ARR) + bald auslaufende Verträge (Standard-Fenster 90 Tage). */
+  summary(windowDays?: number): Promise<ContractRevenueSummary>
+}
+
+/** Ein bald auslaufender Vertrag (aktiv, Ende im Fenster). */
+export interface ExpiringContractRow {
+  id: string
+  number: number | null
+  customerName: string
+  title: string
+  endOn: string
+  autoRenew: boolean
+  noticePeriodDays: number
+}
+
+/** Wiederkehrender Umsatz: MRR/ARR (netto, Cent) über alle aktiven Verträge + auslaufende Verträge. */
+export interface ContractRevenueSummary {
+  activeCount: number
+  mrrCents: number
+  arrCents: number
+  expiring: ExpiringContractRow[]
 }
 
 /** Eine Rechnung in der Kundenakte (Historie + offener Betrag; 0 bei Entwurf/bezahlt/Storno). */

@@ -25,6 +25,17 @@ public sealed record ContractInput(
     Guid? CustomerId, string Title, string? Notes, int TermMonths, int PriceCents,
     BillingInterval BillingInterval, bool AutoRenew, int? RenewTermMonths, int NoticePeriodDays);
 
+/// <summary>Ein Vertrag, der bald ausläuft (aktiv, Ende innerhalb des Fensters). <see cref="AutoRenew"/>
+/// unterscheidet „verlängert sich automatisch" von „läuft aus".</summary>
+public sealed record ExpiringContractRow(
+    Guid Id, int? Number, string CustomerName, string Title,
+    DateOnly EndOn, bool AutoRenew, int NoticePeriodDays);
+
+/// <summary>Wiederkehrender Umsatz (ADR-0076 P6): MRR/ARR (netto) über alle aktiven Verträge plus die
+/// bald auslaufenden Verträge. MRR/ARR sind Momentanwerte, kein Jahresbezug.</summary>
+public sealed record ContractRevenueSummary(
+    int ActiveCount, long MrrCents, long ArrCents, IReadOnlyList<ExpiringContractRow> Expiring);
+
 public enum CreateContractError { None, NoCustomer }
 public enum ActivateContractResult { Ok, NotFound, Forbidden }
 public enum CancelContractResult { Ok, NotFound, Forbidden }
@@ -80,6 +91,35 @@ public sealed class ServiceContractRepository(WmDbContext ctx, ITenantContext te
 
     public Task<int> CountAsync(CancellationToken ct = default)
         => ctx.InTxAsync(() => ctx.ServiceContracts.AsNoTracking().CountAsync(ct));
+
+    /// <summary>Wiederkehrender Umsatz (P6): MRR/ARR (netto) aus allen aktiven Verträgen und die
+    /// aktiven Verträge, deren Ende innerhalb von <paramref name="windowDays"/> Tagen liegt.</summary>
+    public Task<ContractRevenueSummary> RevenueSummaryAsync(int windowDays = 90, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var active = await ctx.ServiceContracts.AsNoTracking()
+                .Where(c => c.Status == ContractStatus.Active)
+                .Select(c => new
+                {
+                    c.Id, c.Number, c.CustomerId, c.Title, c.PriceCents, c.BillingInterval,
+                    c.EndOn, c.AutoRenew, c.NoticePeriodDays,
+                }).ToListAsync(ct);
+
+            long arr = active.Sum(c => ContractMath.AnnualizedCents(c.PriceCents, c.BillingInterval));
+            var mrr = ContractMath.MonthlyFromAnnual(arr);
+
+            var limit = Today.AddDays(windowDays);
+            var expiringSrc = active
+                .Where(c => c.EndOn is { } e && e <= limit)
+                .OrderBy(c => c.EndOn)
+                .ToList();
+            var names = await CustomerNames(expiringSrc.Select(c => c.CustomerId), ct);
+            var expiring = expiringSrc.Select(c => new ExpiringContractRow(
+                c.Id, c.Number, names.GetValueOrDefault(c.CustomerId, "—"), c.Title,
+                c.EndOn!.Value, c.AutoRenew, c.NoticePeriodDays)).ToList();
+
+            return new ContractRevenueSummary(active.Count, mrr, arr, expiring);
+        }, ct);
 
     public Task<ContractDetail?> GetAsync(Guid id, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>

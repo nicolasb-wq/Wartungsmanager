@@ -28,6 +28,13 @@ public static class ContractEndpoints
             return Results.Ok(new Paged<ContractListRow>(items, p.Page, p.PageSize, await repo.CountAsync(ct)));
         });
 
+        // Wiederkehrender Umsatz (P6): MRR/ARR + bald auslaufende Verträge. Für Auswertung + Dashboard.
+        api.MapGet("/summary", async (int? windowDays, ServiceContractRepository repo, CancellationToken ct) =>
+        {
+            var w = Math.Clamp(windowDays ?? 90, 1, 365);
+            return Results.Ok(await repo.RevenueSummaryAsync(w, ct));
+        });
+
         api.MapGet("/{id:guid}", async (Guid id, ServiceContractRepository repo, CancellationToken ct) =>
         {
             var c = await repo.GetAsync(id, ct);

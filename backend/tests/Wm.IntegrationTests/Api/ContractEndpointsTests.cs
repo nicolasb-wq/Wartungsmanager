@@ -86,6 +86,40 @@ public sealed class ContractEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Summary_liefert_MRR_ARR_und_auslaufende_Vertraege()
+    {
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId, "Umsatzkunde");
+
+        // Ein jährlicher Vertrag über 1.200 € mit kurzer Laufzeit (läuft in ~1 Monat aus).
+        var kurz = (await (await client.PostAsJsonAsync("/api/v1/contracts", new
+        {
+            customerId, title = "Jahreswartung", termMonths = 1, priceCents = 120000,
+            billingInterval = "yearly", autoRenew = false, renewTermMonths = (int?)null, noticePeriodDays = 30,
+        })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await client.PostAsJsonAsync($"/api/v1/contracts/{kurz}/activate", new { });   // Start heute ⇒ Ende in 1 Monat
+
+        // Ein monatlicher Vertrag über 100 €/Monat (⇒ 1.200 €/Jahr), lange Laufzeit.
+        var lang = (await (await client.PostAsJsonAsync("/api/v1/contracts", new
+        {
+            customerId, title = "Monatswartung", termMonths = 36, priceCents = 10000,
+            billingInterval = "monthly", autoRenew = true, renewTermMonths = 12, noticePeriodDays = 90,
+        })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await client.PostAsJsonAsync($"/api/v1/contracts/{lang}/activate", new { });
+
+        var s = await (await client.GetAsync("/api/v1/contracts/summary")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, s.GetProperty("activeCount").GetInt32());
+        Assert.Equal(240000, s.GetProperty("arrCents").GetInt32());   // 1.200 € + 1.200 € = 2.400 €/Jahr
+        Assert.Equal(20000, s.GetProperty("mrrCents").GetInt32());    // 2.400 €/Jahr ⇒ 200 €/Monat
+
+        // Nur der kurze Vertrag läuft im 90-Tage-Fenster aus.
+        var expiring = s.GetProperty("expiring");
+        Assert.Equal(1, expiring.GetArrayLength());
+        Assert.Equal("Jahreswartung", expiring[0].GetProperty("title").GetString());
+        Assert.False(expiring[0].GetProperty("autoRenew").GetBoolean());
+    }
+
+    [Fact]
     public async Task Aktivieren_eines_gekuendigten_Vertrags_ist_verboten()
     {
         var (client, orgId) = await RegisterAsync();

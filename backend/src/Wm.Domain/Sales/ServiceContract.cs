@@ -61,6 +61,20 @@ public static class ContractMath
     /// <summary>Vertragsende = Start + Laufzeit (Monate).</summary>
     public static DateOnly EndOn(DateOnly start, int termMonths) => start.AddMonths(termMonths);
 
+    /// <summary>Auf ein Jahr normierter Vertragswert in Cent (netto): der Preis GILT je Intervall,
+    /// also monatlich ×12, quartalsweise ×4, jährlich ×1. Exakt, ohne Rundung — Grundlage für ARR.</summary>
+    public static long AnnualizedCents(long priceCents, BillingInterval interval) => interval switch
+    {
+        BillingInterval.Monthly => priceCents * 12,
+        BillingInterval.Quarterly => priceCents * 4,
+        BillingInterval.Yearly => priceCents,
+        _ => priceCents,
+    };
+
+    /// <summary>Monatlich wiederkehrender Umsatz (MRR) aus einem Jahreswert: Jahreswert/12,
+    /// kaufmännisch gerundet. Aus der Summe der Jahreswerte ableiten, nicht je Vertrag runden.</summary>
+    public static long MonthlyFromAnnual(long annualCents) => (annualCents + 6) / 12;
+
     /// <summary>Nächster Abrechnungstermin nach dem gegebenen (ein Intervall weiter).</summary>
     public static DateOnly NextBillingDate(DateOnly current, BillingInterval interval)
         => current.AddMonths(IntervalMonths(interval));

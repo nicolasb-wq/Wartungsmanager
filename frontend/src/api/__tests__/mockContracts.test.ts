@@ -71,6 +71,23 @@ describe('mockContracts Lebenszyklus', () => {
     await expect(api.billNow(c.id)).rejects.toThrow()
   })
 
+  it('summary: MRR/ARR (netto) über aktive Verträge + auslaufende im Fenster', async () => {
+    const api = neu()
+    // Jährlich 1.200 €, Laufzeit 1 Monat ⇒ läuft bald aus.
+    const kurz = await api.create({ ...basis, termMonths: 1, priceCents: 120000, billingInterval: 'yearly' })
+    await api.activate(kurz.id)
+    // Monatlich 100 € (⇒ 1.200 €/Jahr), lange Laufzeit.
+    const lang = await api.create({ ...basis, termMonths: 36, priceCents: 10000, billingInterval: 'monthly' })
+    await api.activate(lang.id)
+
+    const s = await api.summary()
+    expect(s.activeCount).toBe(2)
+    expect(s.arrCents).toBe(240000)   // 1.200 € + 1.200 €
+    expect(s.mrrCents).toBe(20000)    // 200 €/Monat
+    expect(s.expiring).toHaveLength(1)
+    expect(s.expiring[0].title).toBe(basis.title)
+  })
+
   it('PDF liefert einen application/pdf-Blob (Entwurf trägt ENTWURF-Marke)', async () => {
     const api = neu()
     const c = await api.create(basis)

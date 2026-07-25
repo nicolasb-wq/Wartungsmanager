@@ -73,6 +73,11 @@ try {
   const head = (await pdf.body()).subarray(0, 4).toString('ascii')
   check(pdf.ok() && pdf.headers()['content-type']?.includes('application/pdf') && head === '%PDF',
     `Vertrags-PDF gerendert (${head})`)
+
+  // Wiederkehrender Umsatz (P6): jährlich 300 € ⇒ ARR 30.000 ct, MRR 2.500 ct.
+  const sum = await (await R.get(`${API}/contracts/summary`, { headers: auth() })).json()
+  check(sum.activeCount === 1 && sum.arrCents === 30000 && sum.mrrCents === 2500,
+    `MRR/ARR aus aktivem Vertrag (ARR ${sum.arrCents}, MRR ${sum.mrrCents})`)
 } catch (e) {
   console.error('FEHLER:', e.message); ok = false
 } finally {

@@ -15,7 +15,7 @@ import type {
   QuotesApi, QuoteDetail, QuoteListRow, CompanyProfile, CompanyProfileApi, LegalApi, LegalTexts,
   SendDocumentEmailResult,
   InvoicesApi, InvoiceDetail, InvoiceListRow, ReminderResult, ReminderRunSummary, OpenItemsSummary,
-  CustomerInvoices, ContractsApi, ContractDetail, ContractListRow, ReportsApi, YearlyReport,
+  CustomerInvoices, ContractsApi, ContractDetail, ContractListRow, ContractRevenueSummary, ReportsApi, YearlyReport,
   MaterialsApi, MaterialRow, MaterialDetail,
 } from '../types'
 
@@ -76,6 +76,8 @@ export function createHttpContracts(): ContractsApi {
       apiFetch<ContractDetail>(`/contracts/${id}/cancel`, { method: 'POST', body: { note: note ?? null } }),
     billNow: (id) => apiFetch<ContractDetail>(`/contracts/${id}/invoice`, { method: 'POST', body: {} }),
     downloadPdf: (id) => apiFetchBlob(`/contracts/${id}/pdf`),
+    summary: (windowDays) =>
+      apiFetch<ContractRevenueSummary>(`/contracts/summary${windowDays ? `?windowDays=${windowDays}` : ''}`),
   }
 }
 

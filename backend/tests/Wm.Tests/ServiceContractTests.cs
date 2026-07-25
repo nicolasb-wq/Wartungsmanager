@@ -42,6 +42,22 @@ public static class ServiceContractTests
             Assert.Equal("1 Monat", ContractMath.TermLabel(1));
         }),
 
+        ("ContractMath.AnnualizedCents: Preis je Intervall auf ein Jahr normiert (×12/×4/×1)", () =>
+        {
+            Assert.Equal(120000, ContractMath.AnnualizedCents(10000, BillingInterval.Monthly));    // 100 €/Monat ⇒ 1.200 €/Jahr
+            Assert.Equal(120000, ContractMath.AnnualizedCents(30000, BillingInterval.Quarterly));   // 300 €/Quartal ⇒ 1.200 €/Jahr
+            Assert.Equal(30000, ContractMath.AnnualizedCents(30000, BillingInterval.Yearly));       // 300 €/Jahr
+        }),
+
+        ("ContractMath.MonthlyFromAnnual: Jahreswert/12, kaufmännisch gerundet", () =>
+        {
+            Assert.Equal(2500, ContractMath.MonthlyFromAnnual(30000));   // 300 €/Jahr ⇒ 25,00 €/Monat
+            Assert.Equal(10000, ContractMath.MonthlyFromAnnual(120000)); // 1.200 €/Jahr ⇒ 100 €/Monat
+            Assert.Equal(0, ContractMath.MonthlyFromAnnual(0));
+            Assert.Equal(833, ContractMath.MonthlyFromAnnual(10000));    // 100 €/Jahr ⇒ 8,3333… ⇒ 8,33 € (abgerundet)
+            Assert.Equal(750, ContractMath.MonthlyFromAnnual(9000));     // 90 €/Jahr ⇒ 7,50 €/Monat (exakt)
+        }),
+
         ("ContractStateMachine: Entwurf→Aktiv/Verworfen, Aktiv→Gekündigt/Ausgelaufen; Endzustände dicht", () =>
         {
             Assert.True(ContractStateMachine.CanTransition(ContractStatus.Draft, ContractStatus.Active));
