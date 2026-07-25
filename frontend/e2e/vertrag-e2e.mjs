@@ -67,6 +67,12 @@ try {
   const inv = (await (await R.get(`${API}/invoices?page=1&pageSize=20`, { headers: auth() })).json()).items?.[0]
   check(inv?.status === 'issued' && inv?.grossCents === 35700,
     `Vertragsrechnung 357,00 € gestellt (${inv?.grossCents})`)
+
+  // Vertrags-PDF (P5): Button lädt ein echtes, per Chromium gerendertes PDF.
+  const pdf = await R.get(`${API}/contracts/${contractId}/pdf`, { headers: { Authorization: `Bearer ${token}` } })
+  const head = (await pdf.body()).subarray(0, 4).toString('ascii')
+  check(pdf.ok() && pdf.headers()['content-type']?.includes('application/pdf') && head === '%PDF',
+    `Vertrags-PDF gerendert (${head})`)
 } catch (e) {
   console.error('FEHLER:', e.message); ok = false
 } finally {

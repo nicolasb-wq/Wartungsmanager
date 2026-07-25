@@ -75,6 +75,7 @@ export function createHttpContracts(): ContractsApi {
     cancel: (id, note) =>
       apiFetch<ContractDetail>(`/contracts/${id}/cancel`, { method: 'POST', body: { note: note ?? null } }),
     billNow: (id) => apiFetch<ContractDetail>(`/contracts/${id}/invoice`, { method: 'POST', body: {} }),
+    downloadPdf: (id) => apiFetchBlob(`/contracts/${id}/pdf`),
   }
 }
 

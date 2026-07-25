@@ -59,6 +59,13 @@ public static class ContractEndpoints
             return Results.Ok(await repo.GetAsync(id, ct));
         });
 
+        // Vertrag als PDF (office-only). Entwürfe tragen den Vermerk ENTWURF. Fremd/unbekannt ⇒ 404.
+        api.MapGet("/{id:guid}/pdf", async (Guid id, Wm.Infrastructure.Pdf.ContractPdfService pdf, CancellationToken ct) =>
+        {
+            var bytes = await pdf.RenderAsync(id, ct);   // ContractNotFoundException ⇒ 404 (Handler)
+            return Results.File(bytes, "application/pdf", $"wartungsvertrag-{id}.pdf");
+        });
+
         api.MapPost("/{id:guid}/activate", async (
             Guid id, ActivateContractRequest req, ServiceContractRepository repo, AuditLogger audit,
             HttpContext http, CancellationToken ct) =>

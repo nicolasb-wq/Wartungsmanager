@@ -23,6 +23,8 @@ export default function VertragDetail() {
   const [startOn, setStartOn] = useState(new Date().toISOString().slice(0, 10))
   const [kuendigenOffen, setKuendigenOffen] = useState(false)
   const [kuendigungsnotiz, setKuendigungsnotiz] = useState('')
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const [pdfError, setPdfError] = useState(false)
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['contract', id] })
@@ -35,6 +37,25 @@ export default function VertragDetail() {
     onSuccess: () => { setKuendigenOffen(false); invalidate() },
   })
   const billNow = useMutation({ mutationFn: () => contractsApi.billNow(id), onSuccess: invalidate })
+
+  async function pdfLaden() {
+    setPdfBusy(true); setPdfError(false)
+    try {
+      const blob = await contractsApi.downloadPdf(id)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `wartungsvertrag-${q.data?.number ?? 'entwurf'}.pdf`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch {
+      setPdfError(true)
+    } finally {
+      setPdfBusy(false)
+    }
+  }
 
   if (q.isPending) return <p role="status" className="mt-4 text-(--color-ink-muted)">Lädt …</p>
   if (q.isError || !q.data) return <p role="alert" className="mt-4 text-sm text-(--color-warn)">Vertrag nicht gefunden.</p>
@@ -94,7 +115,12 @@ export default function VertragDetail() {
               className="rounded border border-(--color-warn) px-3 py-2 text-sm font-medium text-(--color-warn)">Kündigen</button>
           </>
         )}
+        <button onClick={pdfLaden} disabled={pdfBusy} data-testid="vertrag-pdf"
+          className="rounded border border-(--color-line) px-3 py-2 text-sm font-medium disabled:opacity-40">
+          {pdfBusy ? 'PDF wird erzeugt …' : 'PDF herunterladen'}
+        </button>
       </div>
+      {pdfError && <p role="alert" className="mt-2 text-sm text-(--color-overdue)">PDF konnte nicht erstellt werden.</p>}
       {billNow.isSuccess && !billNow.isPending && (
         <p role="status" className="mt-2 text-sm text-(--color-ok)">Rechnung erstellt ✓ Nächste Abrechnung: {formatDate(c.nextInvoiceOn)}</p>
       )}

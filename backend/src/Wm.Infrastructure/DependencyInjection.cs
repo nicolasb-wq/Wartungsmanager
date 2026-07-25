@@ -160,6 +160,7 @@ public static class DependencyInjection
         services.AddScoped<Pdf.ProtocolPdfService>();
         services.AddScoped<Pdf.QuotePdfService>();   // D1b — Angebots-PDF
         services.AddScoped<Pdf.InvoicePdfService>();   // D2b — Rechnungs-PDF
+        services.AddScoped<Pdf.ContractPdfService>();   // ADR-0076 P5 — Vertrags-PDF
         return services;
     }
 }

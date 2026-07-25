@@ -70,4 +70,14 @@ describe('mockContracts Lebenszyklus', () => {
     const c = await api.create(basis)
     await expect(api.billNow(c.id)).rejects.toThrow()
   })
+
+  it('PDF liefert einen application/pdf-Blob (Entwurf trägt ENTWURF-Marke)', async () => {
+    const api = neu()
+    const c = await api.create(basis)
+    const blob = await api.downloadPdf(c.id)
+    expect(blob.type).toBe('application/pdf')
+    const text = await blob.text()
+    expect(text).toContain('%PDF')
+    expect(text).toContain('ENTWURF')
+  })
 })

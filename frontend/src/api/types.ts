@@ -820,6 +820,8 @@ export interface ContractsApi {
   cancel(id: string, note?: string | null): Promise<ContractDetail>
   /** „Jetzt abrechnen": anstehende Periode sofort in Rechnung stellen. */
   billNow(id: string): Promise<ContractDetail>
+  /** Vertrag als PDF (Bearer nötig ⇒ Blob, kein <a href>). Entwürfe tragen den Vermerk ENTWURF. */
+  downloadPdf(id: string): Promise<Blob>
 }
 
 /** Eine Rechnung in der Kundenakte (Historie + offener Betrag; 0 bei Entwurf/bezahlt/Storno). */

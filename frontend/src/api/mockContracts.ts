@@ -116,5 +116,14 @@ export function createMockContracts(deps: {
       } else c.nextInvoiceOn = next
       return { ...c }
     },
+
+    // Demo: das echte PDF rendert der Server (Chromium). Im Mock ein Platzhalter-Blob.
+    async downloadPdf(id) {
+      const c = contracts.find((x) => x.id === id)
+      if (!c) throw new ApiError(404, 'Wartungsvertrag nicht gefunden.')
+      const marke = c.status === 'draft' ? ' (ENTWURF)' : ''
+      const text = `%PDF-1.4\n% Wartungsmanager Demo — Wartungsvertrag ${c.number === null ? '(Entwurf)' : 'Nr. ' + c.number}${marke}\n`
+      return new Blob([text], { type: 'application/pdf' })
+    },
   }
 }
