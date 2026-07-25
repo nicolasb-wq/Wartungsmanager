@@ -91,7 +91,7 @@ try {
 
   // 6) Aufgabe → Wartung starten ----------------------------------------------
   step('Aufgabe öffnen und Wartung starten')
-  await page.getByRole('link', { name: 'Aufgaben' }).first().click()
+  await page.getByRole('link', { name: 'Planung' }).first().click()   // Bereich Planung → Standard-Tab „Aufgaben"
   const startBtn = page.getByRole('button', { name: 'Wartung starten' }).first()
   await startBtn.waitFor()
   await startBtn.click()

@@ -74,7 +74,7 @@ try {
   await page.waitForSelector('nav', { timeout: 15000 })
 
   // Chancen öffnen und „Angebot erstellen" -----------------------------------
-  await page.getByRole('link', { name: 'Chancen' }).first().click()
+  await page.getByRole('link', { name: 'Verkauf' }).first().click()   // Bereich Verkauf → Standard-Tab „Chancen"
   await page.getByText('Wärmetauscher undicht').first().waitFor({ timeout: 15000 })
   await page.getByRole('button', { name: 'Angebot erstellen' }).first().click()
 

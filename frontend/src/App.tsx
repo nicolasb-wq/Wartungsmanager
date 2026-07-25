@@ -1,7 +1,10 @@
 // AP 2.3: App-Shell — Sidebar (Desktop) / Bottom-Tabs (Mobil), Dark-Mode-Umschalter.
 // AP 2.1 (C5): Die Shell ist jetzt hinter Auth — ohne Sitzung erscheint die
 // Anmeldeseite, mit Sitzung die geschützten Routen (+ Abmelden-Knopf).
-import { NavLink, Route, Routes } from 'react-router-dom'
+// Design-System Schritt 3: verwandte Bereiche unter „Planung" und „Verkauf"
+// gruppiert (Sidebar zeigt max. Bereiche, Unterseiten als Tab-Leiste am Seitenkopf,
+// SPEC §3). Die Pfade der Unterseiten bleiben unverändert (Lesezeichen/Links gültig).
+import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useAuth } from './auth/AuthContext'
 import { useOfflineStatus } from './api/offline'
@@ -26,20 +29,30 @@ import Lager from './pages/Lager'
 import LagerDetail from './pages/LagerDetail'
 import Nachrichten from './pages/Nachrichten'
 
-// `office` ⇒ nur Büro/Admin (Techniker-Übersicht), `tech` ⇒ nur Techniker
-// (eigener Nachrichten-Verlauf) — ADR-0051/0052.
-const nav: { to: string; label: string; office?: boolean; tech?: boolean }[] = [
+// `office` ⇒ nur Büro/Admin, `tech` ⇒ nur Techniker (ADR-0051/0052).
+type NavLeaf = { to: string; label: string; office?: boolean; tech?: boolean }
+type NavGroup = { label: string; children: NavLeaf[] }
+type NavEntry = NavLeaf | NavGroup
+const isGroup = (e: NavEntry): e is NavGroup => 'children' in e
+
+// Bereiche der Reihe nach. „Planung" und „Verkauf" bündeln verwandte Seiten; hat eine
+// Gruppe für die Rolle nur EIN sichtbares Kind, wird sie zum direkten Eintrag (s. u.),
+// damit z. B. Techniker nicht eine Gruppe „Verkauf" mit nur „Chancen" sehen.
+const NAV: NavEntry[] = [
   { to: '/', label: 'Übersicht' },
-  { to: '/heute', label: 'Heute' },
+  { to: '/heute', label: 'Heute', tech: true },
   { to: '/kunden', label: 'Kunden' },
-  { to: '/aufgaben', label: 'Aufgaben' },
-  { to: '/plan', label: 'Plan' },
-  { to: '/techniker', label: 'Techniker', office: true },
-  { to: '/einsatzplan', label: 'Einsatzplan', office: true },
+  { label: 'Planung', children: [
+    { to: '/aufgaben', label: 'Aufgaben' },
+    { to: '/plan', label: 'Plan' },
+    { to: '/einsatzplan', label: 'Einsatzplan', office: true },
+  ] },
+  { label: 'Verkauf', children: [
+    { to: '/chancen', label: 'Chancen' },
+    { to: '/angebote', label: 'Angebote', office: true },
+    { to: '/rechnungen', label: 'Rechnungen', office: true },
+  ] },
   { to: '/nachrichten', label: 'Nachrichten', tech: true },
-  { to: '/chancen', label: 'Chancen' },
-  { to: '/angebote', label: 'Angebote', office: true },
-  { to: '/rechnungen', label: 'Rechnungen', office: true },
   { to: '/lager', label: 'Lager', office: true },
   { to: '/auswertungen', label: 'Auswertungen', office: true },
   { to: '/einstellungen', label: 'Einstellungen' },
@@ -47,6 +60,7 @@ const nav: { to: string; label: string; office?: boolean; tech?: boolean }[] = [
 
 export default function App() {
   const { status, logout, me, isOffice } = useAuth()
+  const { pathname } = useLocation()
   const [dark, setDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
   )
@@ -64,16 +78,28 @@ export default function App() {
   if (status === 'anonymous')
     return <Anmelden />
 
-  // Rollen-Gate: office-Einträge nur Büro/Admin, tech-Einträge nur Techniker.
+  // Rollen-Gate + Gruppen-Auflösung: leere Gruppen entfallen, Ein-Kind-Gruppen werden
+  // zum direkten Eintrag.
   const isTech = me?.role === 'technician'
-  const visibleNav = nav.filter((n) => (!n.office || isOffice) && (!n.tech || isTech))
+  const canSee = (l: NavLeaf) => (!l.office || isOffice) && (!l.tech || isTech)
+  const entries: NavEntry[] = []
+  for (const e of NAV) {
+    if (isGroup(e)) {
+      const kids = e.children.filter(canSee)
+      if (kids.length === 0) continue
+      entries.push(kids.length === 1 ? kids[0] : { label: e.label, children: kids })
+    } else if (canSee(e)) {
+      entries.push(e)
+    }
+  }
+  const inGroup = (g: NavGroup) =>
+    g.children.some((c) => pathname === c.to || pathname.startsWith(c.to + '/'))
+  const activeGroup = entries.find((e): e is NavGroup => isGroup(e) && inGroup(e)) ?? null
 
-  const linkStyle = ({ isActive }: { isActive: boolean }) =>
-    `block rounded px-3 py-2 text-sm ${
-      isActive
-        ? 'bg-(--color-accent) text-(--color-accent-ink) font-medium'
-        : 'text-(--color-ink-muted) hover:text-(--color-ink)'
-    }`
+  const base = 'block rounded px-3 py-2 text-sm'
+  const activeCls = 'bg-(--color-accent) text-(--color-accent-ink) font-medium'
+  const idleCls = 'text-(--color-ink-muted) hover:text-(--color-ink)'
+  const leafStyle = ({ isActive }: { isActive: boolean }) => `${base} ${isActive ? activeCls : idleCls}`
 
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[13rem_1fr]">
@@ -86,9 +112,15 @@ export default function App() {
           <span className="font-semibold">Wartungsmanager</span>
         </div>
         <nav className="space-y-1" aria-label="Hauptnavigation">
-          {visibleNav.map((n) => (
-            <NavLink key={n.to} to={n.to} end className={linkStyle}>
-              {n.label}
+          {entries.map((e) => isGroup(e) ? (
+            // Gruppe: führt auf die erste Unterseite; aktiv, wenn eine Unterseite offen ist.
+            <NavLink key={e.label} to={e.children[0].to}
+              className={`${base} ${activeGroup === e ? activeCls : idleCls}`}>
+              {e.label}
+            </NavLink>
+          ) : (
+            <NavLink key={e.to} to={e.to} end className={leafStyle}>
+              {e.label}
             </NavLink>
           ))}
         </nav>
@@ -125,6 +157,23 @@ export default function App() {
             </span>
           </div>
         )}
+        {/* Zweite Ebene: Unterseiten der aktiven Gruppe als Tab-Leiste (SPEC §3). */}
+        {activeGroup && (
+          <nav aria-label={`${activeGroup.label} — Unterbereiche`}
+            className="mb-4 flex gap-1 overflow-x-auto border-b border-(--color-line)">
+            {activeGroup.children.map((c) => (
+              <NavLink key={c.to} to={c.to}
+                className={({ isActive }) =>
+                  `-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm ${
+                    isActive
+                      ? 'border-(--color-accent) font-medium text-(--color-ink)'
+                      : 'border-transparent text-(--color-ink-muted) hover:text-(--color-ink)'
+                  }`}>
+                {c.label}
+              </NavLink>
+            ))}
+          </nav>
+        )}
         {/* Relative Pfade: diese <Routes> sind Nachfahren der /*-Route in main.tsx
             (login-lose /termin/:token liegt davor). Absolute Pfade wären hier
             unter dem Splat-Parent ungültig. Die NavLinks bleiben absolut. */}
@@ -151,25 +200,25 @@ export default function App() {
         </Routes>
       </main>
 
-      {/* Bottom-Tabs (Mobil) */}
+      {/* Bottom-Tabs (Mobil) — Bereiche wie in der Sidebar; Unterseiten über die Tab-Leiste oben. */}
       <nav aria-label="Hauptnavigation (mobil)"
         className="shell-tabs fixed inset-x-0 bottom-0 flex border-t border-(--color-line) bg-(--color-surface-raised) md:hidden">
-        {visibleNav.map((n) => (
-          <NavLink
-            key={n.to}
-            to={n.to}
-            end
-            className={({ isActive }) =>
-              // min-w-0: Tabs dürfen unter ihre Wortbreite schrumpfen (Text bricht um),
-              // sonst überliefe die Leiste bei vielen Einträgen horizontal (ADR-0051).
-              `min-w-0 flex-1 px-0.5 py-3 text-center text-xs ${
-                isActive ? 'font-semibold text-(--color-accent)' : 'text-(--color-ink-muted)'
-              }`
-            }
-          >
-            {n.label}
-          </NavLink>
-        ))}
+        {entries.map((e) => {
+          // min-w-0: Tabs dürfen unter ihre Wortbreite schrumpfen (Text bricht um),
+          // sonst überliefe die Leiste bei vielen Einträgen horizontal (ADR-0051).
+          const cls = (active: boolean) =>
+            `min-w-0 flex-1 px-0.5 py-3 text-center text-xs ${
+              active ? 'font-semibold text-(--color-accent)' : 'text-(--color-ink-muted)'}`
+          return isGroup(e) ? (
+            <NavLink key={e.label} to={e.children[0].to} className={cls(activeGroup === e)}>
+              {e.label}
+            </NavLink>
+          ) : (
+            <NavLink key={e.to} to={e.to} end className={({ isActive }) => cls(isActive)}>
+              {e.label}
+            </NavLink>
+          )
+        })}
       </nav>
     </div>
   )

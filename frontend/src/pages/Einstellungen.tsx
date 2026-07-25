@@ -4,6 +4,7 @@
 // Benutzerverwaltung) kommen hier dazu.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { auditApi, companyProfileApi, customersApi, feedApi, jobsApi, legalApi, orgSettingsApi, usersApi } from '../api'
 import { calendarSubscribeLinks } from '../lib/calendarLinks'
 import { formatLeadDays, parseLeadDays, sameLeadDays } from '../lib/reminderLeadDays'
@@ -21,11 +22,12 @@ const ROLLEN: { value: UserRole; label: string }[] = [
 ]
 
 export default function Einstellungen() {
-  const { isAdmin } = useAuth()
+  const { isAdmin, isOffice } = useAuth()
   return (
     <section className="mx-auto max-w-2xl">
       <h1 className="text-xl font-semibold">Einstellungen</h1>
       <KalenderAbo />
+      {isOffice && <TechnikerHinweis />}
       {isAdmin && <VersandEinstellungen />}
       {isAdmin && <BetriebsAngaben />}
       {isAdmin && <Rechtstexte />}
@@ -34,6 +36,22 @@ export default function Einstellungen() {
       {isAdmin && <Datenaufbewahrung />}
       {isAdmin && <Aktivitaetsprotokoll />}
     </section>
+  )
+}
+
+// Design-System Schritt 3: Die Techniker-Übersicht ist nicht mehr eigener Menüpunkt,
+// sondern über die Einstellungen erreichbar (Büro/Admin).
+function TechnikerHinweis() {
+  return (
+    <div className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
+      <h2 className="font-semibold">Techniker</h2>
+      <p className="mt-1 text-sm text-(--color-ink-muted)">
+        Auslastung und Wochenkapazität der Techniker ansehen und pflegen.
+      </p>
+      <Link to="/techniker" className="mt-2 inline-block text-sm text-(--color-accent) hover:underline">
+        Techniker-Übersicht öffnen →
+      </Link>
+    </div>
   )
 }
 

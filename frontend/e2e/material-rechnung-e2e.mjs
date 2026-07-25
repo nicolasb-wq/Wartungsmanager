@@ -37,7 +37,8 @@ try {
   await page.waitForSelector('nav', { timeout: 15000 })
 
   // Freie Rechnung anlegen.
-  await page.getByRole('link', { name: 'Rechnungen' }).first().click()
+  await page.getByRole('link', { name: 'Verkauf' }).first().click()      // Bereich Verkauf …
+  await page.getByRole('link', { name: 'Rechnungen' }).first().click()   // … dann Tab „Rechnungen"
   await page.getByRole('button', { name: 'Freie Rechnung' }).click()
   await page.getByPlaceholder('Kunde suchen …').fill('Käufer')
   await page.getByRole('button', { name: 'Rechnung anlegen' }).click()

@@ -38,7 +38,8 @@ try {
   await page.waitForSelector('nav', { timeout: 15000 })
 
   // Über die Liste zur (Entwurfs-)Rechnung navigieren (Sitzung bleibt erhalten).
-  await page.getByRole('link', { name: 'Rechnungen' }).first().click()
+  await page.getByRole('link', { name: 'Verkauf' }).first().click()      // Bereich Verkauf …
+  await page.getByRole('link', { name: 'Rechnungen' }).first().click()   // … dann Tab „Rechnungen"
   await page.getByRole('link', { name: '(Entwurf)' }).first().click()
   await page.waitForURL(/\/rechnungen\/[0-9a-f-]+$/i, { timeout: 15000 })
   await page.getByRole('button', { name: 'Per E-Mail senden' }).click()
