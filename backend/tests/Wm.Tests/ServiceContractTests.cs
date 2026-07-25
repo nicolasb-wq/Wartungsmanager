@@ -1,0 +1,56 @@
+using Wm.Domain.Sales;
+
+namespace Wm.Tests;
+
+/// <summary>Wartungsvertrag (ADR-0076) — Laufzeit-/Abrechnungs-Mathematik + Zustandsautomat (rein).</summary>
+public static class ServiceContractTests
+{
+    public static IEnumerable<(string, Action)> All => new (string, Action)[]
+    {
+        ("ContractMath.IntervalMonths: monatlich=1, quartalsweise=3, jährlich=12", () =>
+        {
+            Assert.Equal(1, ContractMath.IntervalMonths(BillingInterval.Monthly));
+            Assert.Equal(3, ContractMath.IntervalMonths(BillingInterval.Quarterly));
+            Assert.Equal(12, ContractMath.IntervalMonths(BillingInterval.Yearly));
+        }),
+
+        ("ContractMath.EndOn: Start + Laufzeit (Monate)", () =>
+        {
+            Assert.Equal(new DateOnly(2028, 7, 15), ContractMath.EndOn(new DateOnly(2026, 1, 15), 30));   // 2 J 6 M
+            Assert.Equal(new DateOnly(2027, 1, 1), ContractMath.EndOn(new DateOnly(2026, 1, 1), 12));
+        }),
+
+        ("ContractMath.NextBillingDate: rückt um ein Intervall weiter", () =>
+        {
+            Assert.Equal(new DateOnly(2027, 1, 1), ContractMath.NextBillingDate(new DateOnly(2026, 1, 1), BillingInterval.Yearly));
+            Assert.Equal(new DateOnly(2026, 4, 1), ContractMath.NextBillingDate(new DateOnly(2026, 1, 1), BillingInterval.Quarterly));
+            Assert.Equal(new DateOnly(2026, 2, 1), ContractMath.NextBillingDate(new DateOnly(2026, 1, 1), BillingInterval.Monthly));
+        }),
+
+        ("ContractMath.RenewedEnd: um Verlängerungslaufzeit, sonst um die ursprüngliche Laufzeit", () =>
+        {
+            Assert.Equal(new DateOnly(2028, 1, 1), ContractMath.RenewedEnd(new DateOnly(2027, 1, 1), 12, null));   // Fallback = Laufzeit
+            Assert.Equal(new DateOnly(2027, 7, 1), ContractMath.RenewedEnd(new DateOnly(2027, 1, 1), 12, 6));      // explizit 6 Monate
+        }),
+
+        ("ContractMath.TermLabel: Monate zu Jahre/Monate-Text", () =>
+        {
+            Assert.Equal("2 Jahre 6 Monate", ContractMath.TermLabel(30));
+            Assert.Equal("1 Jahr", ContractMath.TermLabel(12));
+            Assert.Equal("2 Jahre", ContractMath.TermLabel(24));
+            Assert.Equal("6 Monate", ContractMath.TermLabel(6));
+            Assert.Equal("1 Monat", ContractMath.TermLabel(1));
+        }),
+
+        ("ContractStateMachine: Entwurf→Aktiv/Verworfen, Aktiv→Gekündigt/Ausgelaufen; Endzustände dicht", () =>
+        {
+            Assert.True(ContractStateMachine.CanTransition(ContractStatus.Draft, ContractStatus.Active));
+            Assert.True(ContractStateMachine.CanTransition(ContractStatus.Draft, ContractStatus.Cancelled));
+            Assert.True(ContractStateMachine.CanTransition(ContractStatus.Active, ContractStatus.Cancelled));
+            Assert.True(ContractStateMachine.CanTransition(ContractStatus.Active, ContractStatus.Expired));
+            Assert.False(ContractStateMachine.CanTransition(ContractStatus.Draft, ContractStatus.Expired));   // kein Sprung
+            Assert.False(ContractStateMachine.CanTransition(ContractStatus.Cancelled, ContractStatus.Active));
+            Assert.False(ContractStateMachine.CanTransition(ContractStatus.Expired, ContractStatus.Active));
+        }),
+    };
+}

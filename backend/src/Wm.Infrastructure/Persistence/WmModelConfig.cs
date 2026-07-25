@@ -87,6 +87,8 @@ internal static class WmModelConfig
         MapEnum(b, (AppUser e) => e.Role, UserRoleMap);
         MapEnum(b, (Wm.Domain.Sales.Quote e) => e.Status, QuoteStatusMap);   // D1 (ADR-0060)
         MapEnum(b, (Wm.Domain.Sales.Invoice e) => e.Status, InvoiceStatusMap);   // D2 (ADR-0063)
+        MapEnum(b, (Wm.Domain.Sales.ServiceContract e) => e.Status, ContractStatusMap);   // ADR-0076
+        MapEnum(b, (Wm.Domain.Sales.ServiceContract e) => e.BillingInterval, BillingIntervalMap);
         MapEnum(b, (Wm.Domain.Inventory.MaterialMovement e) => e.Reason, MovementReasonMap);   // D3 (ADR-0066)
 
         // ProtocolPdf hat kein "Id" — PK ist die ProtocolId (1:1 zum Protokoll).
@@ -287,6 +289,18 @@ internal static class WmModelConfig
     {
         [InvoiceStatus.Draft] = "draft", [InvoiceStatus.Issued] = "issued",
         [InvoiceStatus.Paid] = "paid", [InvoiceStatus.Cancelled] = "cancelled",
+    };
+
+    // Wartungsverträge (ADR-0076).
+    private static readonly Dictionary<ContractStatus, string> ContractStatusMap = new()
+    {
+        [ContractStatus.Draft] = "draft", [ContractStatus.Active] = "active",
+        [ContractStatus.Cancelled] = "cancelled", [ContractStatus.Expired] = "expired",
+    };
+    private static readonly Dictionary<BillingInterval, string> BillingIntervalMap = new()
+    {
+        [BillingInterval.Monthly] = "monthly", [BillingInterval.Quarterly] = "quarterly",
+        [BillingInterval.Yearly] = "yearly",
     };
 
     private static readonly Dictionary<Wm.Domain.Inventory.MovementReason, string> MovementReasonMap = new()

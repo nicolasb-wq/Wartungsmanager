@@ -1,0 +1,99 @@
+using Wm.Domain.Common;
+
+namespace Wm.Domain.Sales;
+
+/// <summary>Wartungsvertrag (ADR-0076) — Status. Fluss: Entwurf → Aktiv → Gekündigt/Ausgelaufen.</summary>
+public enum ContractStatus { Draft, Active, Cancelled, Expired }
+
+/// <summary>Abrechnungsintervall eines Vertrags — der Preis gilt JE Intervall.</summary>
+public enum BillingInterval { Monthly, Quarterly, Yearly }
+
+/// <summary>
+/// Wartungsvertrag (Kopf). Laufzeit als <see cref="TermMonths"/> (Jahre×12+Monate); <see cref="EndOn"/>
+/// = Start + Laufzeit. Preis <see cref="PriceCents"/> gilt je <see cref="BillingInterval"/>.
+/// <see cref="Number"/>/<see cref="StartOn"/>/<see cref="EndOn"/>/<see cref="NextInvoiceOn"/> entstehen
+/// bei „Aktiv". <see cref="TaxRatePercent"/>/<see cref="SmallBusiness"/> sind ein Schnappschuss.
+/// Geld in Cent.
+/// </summary>
+public class ServiceContract : ITenantEntity
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid CustomerId { get; set; }
+    public int? Number { get; set; }
+    public ContractStatus Status { get; set; } = ContractStatus.Draft;
+    public required string Title { get; set; }
+    public string? Notes { get; set; }
+    public int TermMonths { get; set; }
+    public DateOnly? StartOn { get; set; }
+    public DateOnly? EndOn { get; set; }
+    public int PriceCents { get; set; }
+    public BillingInterval BillingInterval { get; set; } = BillingInterval.Yearly;
+    public int TaxRatePercent { get; set; }
+    public bool SmallBusiness { get; set; }
+    public bool AutoRenew { get; set; }
+    /// <summary>Verlängerung um so viele Monate (null ⇒ um die ursprüngliche Laufzeit).</summary>
+    public int? RenewTermMonths { get; set; }
+    public int NoticePeriodDays { get; set; } = 90;
+    public DateOnly? NextInvoiceOn { get; set; }
+    public DateOnly? LastInvoicedOn { get; set; }
+    public DateOnly? CancelledOn { get; set; }
+    public string? CancelNote { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>
+/// Wartungsvertrag (ADR-0076) — reine Laufzeit-/Abrechnungs-Mathematik, getrennt von IO/DB und daher
+/// unit-testbar. „Ein Preis je Intervall": der hinterlegte <see cref="ServiceContract.PriceCents"/>
+/// ist der Betrag PRO Abrechnung (nicht pro Jahr) — bei monatlicher Abrechnung also der Monatspreis.
+/// </summary>
+public static class ContractMath
+{
+    /// <summary>Monate je Abrechnungsintervall (monatlich=1, quartalsweise=3, jährlich=12).</summary>
+    public static int IntervalMonths(BillingInterval interval) => interval switch
+    {
+        BillingInterval.Monthly => 1,
+        BillingInterval.Quarterly => 3,
+        BillingInterval.Yearly => 12,
+        _ => 12,
+    };
+
+    /// <summary>Vertragsende = Start + Laufzeit (Monate).</summary>
+    public static DateOnly EndOn(DateOnly start, int termMonths) => start.AddMonths(termMonths);
+
+    /// <summary>Nächster Abrechnungstermin nach dem gegebenen (ein Intervall weiter).</summary>
+    public static DateOnly NextBillingDate(DateOnly current, BillingInterval interval)
+        => current.AddMonths(IntervalMonths(interval));
+
+    /// <summary>Verlängertes Ende bei Auto-Verlängerung (um die Verlängerungslaufzeit, sonst um die
+    /// ursprüngliche Laufzeit).</summary>
+    public static DateOnly RenewedEnd(DateOnly end, int termMonths, int? renewTermMonths)
+        => end.AddMonths(renewTermMonths ?? termMonths);
+
+    /// <summary>„2 Jahre 6 Monate" / „6 Monate" / „1 Jahr" aus Monaten.</summary>
+    public static string TermLabel(int months)
+    {
+        var y = months / 12;
+        var m = months % 12;
+        var parts = new List<string>(2);
+        if (y > 0) parts.Add($"{y} {(y == 1 ? "Jahr" : "Jahre")}");
+        if (m > 0) parts.Add($"{m} {(m == 1 ? "Monat" : "Monate")}");
+        return parts.Count == 0 ? "0 Monate" : string.Join(" ", parts);
+    }
+}
+
+/// <summary>Erlaubte Statuswechsel des Vertrags.</summary>
+public static class ContractStateMachine
+{
+    private static readonly IReadOnlyDictionary<ContractStatus, ContractStatus[]> Allowed =
+        new Dictionary<ContractStatus, ContractStatus[]>
+        {
+            [ContractStatus.Draft] = [ContractStatus.Active, ContractStatus.Cancelled],
+            [ContractStatus.Active] = [ContractStatus.Cancelled, ContractStatus.Expired],
+            [ContractStatus.Cancelled] = [],   // Endzustand
+            [ContractStatus.Expired] = [],     // Endzustand
+        };
+
+    public static bool CanTransition(ContractStatus from, ContractStatus to)
+        => Allowed.TryGetValue(from, out var targets) && Array.IndexOf(targets, to) >= 0;
+}
