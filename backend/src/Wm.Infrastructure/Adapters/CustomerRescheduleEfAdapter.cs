@@ -88,7 +88,9 @@ public sealed class CustomerRescheduleEfAdapter(WmDbContext ctx, ITenantContext 
             var fromUtc = new DateTimeOffset(fromInclusive.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
             var toUtcExcl = new DateTimeOffset(toInclusive.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
-            var starts = await (
+            // Grobfilter in der DB: gleiche Leitregion (2-stellig). Die feinere Stufe
+            // (3-stellig) rechnet PlzProximity.Tier je Kandidat in-memory (C3, ADR-0058).
+            var candidates = await (
                 from t in ctx.MaintenanceTasks.AsNoTracking()
                 join p in ctx.MaintenancePlans.AsNoTracking() on t.PlanId equals p.Id
                 join a in ctx.Assets.AsNoTracking() on p.AssetId equals a.Id
@@ -98,11 +100,22 @@ public sealed class CustomerRescheduleEfAdapter(WmDbContext ctx, ITenantContext 
                       && t.ScheduledStart != null
                       && t.ScheduledStart >= fromUtc && t.ScheduledStart < toUtcExcl
                       && pr.PostalCode != null && pr.PostalCode.StartsWith(region)
-                select t.ScheduledStart!.Value).ToListAsync(ct);
+                select new { pr.PostalCode, Start = t.ScheduledStart!.Value }).ToListAsync(ct);
 
-            return starts
-                .Select(s => DateOnly.FromDateTime(s.UtcDateTime))
-                .Distinct().OrderBy(d => d).Take(max).ToList();
+            // Je Tag die BESTE Nähe-Stufe (0 = 3-stellig, 1 = 2-stellig). Auswahl nach
+            // (Stufe, Datum) ⇒ 3-stellig-nahe Tage zuerst, mit 2-stellig-nahen aufgefüllt;
+            // die AUSGEWÄHLTEN Tage dann chronologisch fürs Anzeigen.
+            return candidates
+                .Select(x => (Day: DateOnly.FromDateTime(x.Start.UtcDateTime),
+                              Tier: PlzProximity.Tier(ownPlz, x.PostalCode)))
+                .Where(x => x.Tier is not null)
+                .GroupBy(x => x.Day)
+                .Select(g => (Day: g.Key, Best: g.Min(x => x.Tier!.Value)))
+                .OrderBy(x => x.Best).ThenBy(x => x.Day)
+                .Take(max)
+                .Select(x => x.Day)
+                .OrderBy(d => d)
+                .ToList();
         }, ct);
     }
 

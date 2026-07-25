@@ -168,6 +168,29 @@ public sealed class CustomerRescheduleAdapterTests(PostgresFixture fx)
     }
 
     [Fact]
+    public async Task NearbyDays_bevorzugt_engere_3stellige_Region_C3()   // C3 (ADR-0058)
+    {
+        var g = await TestData.SeedOrgGraph(fx);
+        var from = new DateOnly(2027, 7, 1);
+        var to = new DateOnly(2027, 7, 31);
+        var taskId = await SeedDueWithPlz(fx, g.OrgId, "20095", from, to);   // eigene engere Region „200"
+
+        var frueh = new DateOnly(2027, 7, 5);
+        var spaet = new DateOnly(2027, 7, 20);
+        await SeedScheduled(fx, g.OrgId, "20537", frueh);   // nur 2-stellig nah („205"), aber FRÜHER
+        await SeedScheduled(fx, g.OrgId, "20099", spaet);   // 3-stellig nah („200"), aber SPÄTER
+
+        var tenant = new TenantContext();
+        await using var ctx = fx.CreateContext(tenant);
+        var adapter = new CustomerRescheduleEfAdapter(ctx, tenant);
+
+        // max=1: der 3-stellig-nahe (spätere) Tag gewinnt gegen den nur 2-stellig-nahen früheren.
+        Assert.Equal(new[] { spaet }, await adapter.GetNearbyDaysAsync(taskId, from, to, 1));
+        // Bei genug Platz erscheinen beide, chronologisch angezeigt.
+        Assert.Equal(new[] { frueh, spaet }, await adapter.GetNearbyDaysAsync(taskId, from, to, 6));
+    }
+
+    [Fact]
     public async Task NearbyDays_leer_wenn_Aufgabe_keine_PLZ_hat()
     {
         var g = await TestData.SeedOrgGraph(fx);   // Objekt „Hauptgebäude" OHNE PLZ

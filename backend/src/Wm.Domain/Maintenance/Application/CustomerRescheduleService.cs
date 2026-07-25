@@ -90,23 +90,38 @@ public static class RescheduleWindow
 }
 
 /// <summary>
-/// ADR-0050 (Etappe ③) — „Nähe" per PLZ-Region. Frei/offline, kein Geodienst: zwei
-/// Objekte gelten als nah, wenn ihre Postleitzahlen dieselbe Leitregion teilen (die
-/// ersten <see cref="RegionPrefixLength"/> Stellen). Bewusst grob als Start; später
-/// verfeinerbar (z. B. Nachbar-Leitregionen-Tabelle) ohne den Flow zu ändern.
+/// ADR-0050 (③) / ADR-0058 (C3) — „Nähe" per PLZ-Region, frei/offline, kein Geodienst.
+/// ZWEISTUFIG: am nächsten ist gleiche engere Region (die ersten
+/// <see cref="NarrowPrefixLength"/> = 3 Stellen, z. B. „201"), noch nah ist gleiche
+/// Leitregion (die ersten <see cref="RegionPrefixLength"/> = 2 Stellen, z. B. „20").
+/// <see cref="Tier"/> liefert die Stufe (0 näher, 1 weiter, null nicht nah) — der Adapter
+/// schlägt so 3-stellig-nahe Tage ZUERST vor und füllt mit 2-stellig-nahen auf.
 /// </summary>
 public static class PlzProximity
 {
-    public const int RegionPrefixLength = 2;   // 2 = Leitregion (z. B. „20" = Großraum Hamburg)
+    public const int RegionPrefixLength = 2;   // Leitregion (z. B. „20" = Großraum Hamburg)
+    public const int NarrowPrefixLength = 3;   // engere Region (C3, z. B. „201")
 
-    /// <summary>Region-Präfix einer PLZ (getrimmt); null, wenn zu kurz/leer — dann
-    /// ist keine Nähe-Aussage möglich.</summary>
-    public static string? RegionOf(string? postalCode)
+    /// <summary>Leitregion-Präfix (2-stellig) einer PLZ; null, wenn zu kurz/leer.</summary>
+    public static string? RegionOf(string? postalCode) => Prefix(postalCode, RegionPrefixLength);
+
+    /// <summary>Engeres Präfix (3-stellig) einer PLZ; null, wenn zu kurz/leer.</summary>
+    public static string? NarrowRegionOf(string? postalCode) => Prefix(postalCode, NarrowPrefixLength);
+
+    private static string? Prefix(string? postalCode, int len)
     {
         var plz = postalCode?.Trim();
-        return string.IsNullOrEmpty(plz) || plz.Length < RegionPrefixLength
-            ? null
-            : plz[..RegionPrefixLength];
+        return string.IsNullOrEmpty(plz) || plz.Length < len ? null : plz[..len];
+    }
+
+    /// <summary>Nähe-Stufe zweier PLZ: 0 = gleiche engere (3-stellige) Region,
+    /// 1 = nur gleiche Leitregion (2-stellig), null = nicht nah / PLZ fehlt. Kleiner = näher.</summary>
+    public static int? Tier(string? ownPlz, string? otherPlz)
+    {
+        var broad = RegionOf(ownPlz);
+        if (broad is null || RegionOf(otherPlz) != broad) return null;   // nicht mal Leitregion geteilt
+        var narrow = NarrowRegionOf(ownPlz);
+        return narrow is not null && NarrowRegionOf(otherPlz) == narrow ? 0 : 1;
     }
 }
 

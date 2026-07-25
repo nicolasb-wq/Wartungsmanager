@@ -3,6 +3,16 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **PLZ-Nähe zweistufig (C3)** (2026-07-23, ADR-0058): die Nähe-Vorschläge beim login-losen
+   Verschieben (③) werden feiner — statt nur der 2-stelligen Leitregion („20") zählt zuerst die
+   engere **3-stellige** Region („200"). `PlzProximity.Tier` liefert die Stufe (0 = 3-stellig
+   nah, 1 = nur 2-stellig nah, null = nicht nah); der Adapter wählt Tage nach (Stufe, Datum) —
+   3-stellig-nahe zuerst, mit 2-stellig-nahen aufgefüllt — und zeigt sie chronologisch. Rein
+   Logik, **keine Schema-/Frontend-Änderung**, weiter frei/offline (nur Präfix-Vergleich, kein
+   Geodienst). **Ehrliche Grenze:** „Nachbarschaft" bleibt präfix-basiert (zwei Nachbarorte mit
+   verschiedenem 2-stelligem Präfix gelten weiter NICHT als nah — bewusst verworfene ±1-Option).
+   **Bewiesen:** +1 Unit (Tier-Stufen) → 215 Unit; +1 Integration (bei max=1 gewinnt der
+   3-stellig-nahe spätere Tag gegen den nur 2-stellig-nahen früheren) → 202 Integration.
 - ✅ **Auslastung gegen Soll-Kapazität (C2)** (2026-07-23, ADR-0057): die Techniker-Übersicht
    zeigt statt eines relativen Balkens eine echte Auslastung — geplante Termine der nächsten
    7 Tage gegen eine **Soll-Kapazität in Terminen/Woche** („12/15 diese Woche · 80 %", über

@@ -75,6 +75,23 @@ public static class RescheduleTests
             Assert.True(PlzProximity.RegionOf("20095") != PlzProximity.RegionOf("80331"));
         }),
 
+        ("Nähe zweistufig (C3): 3-stellig = Stufe 0, nur 2-stellig = Stufe 1, sonst null", () =>
+        {
+            // Gleiche engere Region („200") ⇒ am nächsten (0).
+            Assert.Equal(0, PlzProximity.Tier("20095", "20099"));   // beide „200"
+            Assert.Equal(0, PlzProximity.Tier(" 20095 ", "20099"));  // getrimmt
+            // Gleiche Leitregion („20"), aber andere engere Region („201"/„205" ≠ „200") ⇒ Stufe 1.
+            Assert.Equal(1, PlzProximity.Tier("20095", "20144"));   // „200" vs „201"
+            Assert.Equal(1, PlzProximity.Tier("20095", "20537"));   // „200" vs „205"
+            // Andere Leitregion ⇒ gar nicht nah.
+            Assert.True(PlzProximity.Tier("20095", "80331") is null);
+            // Fehlende/zu kurze PLZ ⇒ null.
+            Assert.True(PlzProximity.Tier("20095", null) is null);
+            Assert.True(PlzProximity.Tier("2", "20095") is null);
+            // Zu kurz für 3 Stellen, aber gleiche Leitregion ⇒ Stufe 1 (nicht 0).
+            Assert.Equal(1, PlzProximity.Tier("20", "20095"));
+        }),
+
         ("Link (②b): {base}/termin/{token}, Token validiert, Basis-Slash egal", () =>
         {
             var task = Guid.NewGuid();
