@@ -11,7 +11,7 @@ public static class ContractHtmlTests
         bool draft = false, int? number = 7, bool smallBusiness = false, int taxRate = 19,
         string customer = "Familie Sanft", string title = "Wartung Heizung", string? notes = null,
         int termMonths = 24, bool autoRenew = false, int? renewTermMonths = null,
-        int noticePeriodDays = 90, int discountPercent = 0, Sender? sender = null)
+        int noticePeriodDays = 90, int discountPercent = 0, int priceIndexPercent = 0, Sender? sender = null)
         => new(
             OrgName: "Heizungsbau Andersen", Number: number,
             IsDraft: draft, StatusLabel: draft ? "Entwurf" : "Aktiv",
@@ -22,7 +22,7 @@ public static class ContractHtmlTests
             PriceCents: 30000, DiscountPercent: discountPercent, IntervalLabel: "jährlich", TaxRatePercent: taxRate, SmallBusiness: smallBusiness,
             AutoRenew: autoRenew, RenewTermMonths: renewTermMonths,
             NoticePeriodDays: noticePeriodDays, NextInvoiceOn: new DateOnly(2026, 3, 1),
-            Sender: sender);
+            PriceIndexPercent: priceIndexPercent, Sender: sender);
 
     public static IEnumerable<(string, Action)> All => new (string, Action)[]
     {
@@ -120,6 +120,14 @@ public static class ContractHtmlTests
             Assert.True(mit.Contains(">Rabatt</th>"));
             Assert.True(mit.Contains("10 %"));
             Assert.True(mit.Contains("270,00 €"));
+        }),
+
+        ("Preisanpassung: Zeile nur wenn > 0", () =>
+        {
+            Assert.False(Render(Basis(priceIndexPercent: 0)).Contains(">Preisanpassung</th>"));
+            var mit = Render(Basis(priceIndexPercent: 3));
+            Assert.True(mit.Contains(">Preisanpassung</th>"));
+            Assert.True(mit.Contains("+3 % je Verlängerung"));
         }),
 
         ("Notiz: erscheint nur wenn gesetzt", () =>

@@ -80,7 +80,9 @@ export default function VertragDetail() {
         <Info label="Start" value={formatDate(c.startOn)} />
         <Info label="Ende" value={formatDate(c.endOn)} />
         <Info label="Nächste Abrechnung" value={formatDate(c.nextInvoiceOn)} />
-        <Info label="Auto-Verlängerung" value={c.autoRenew ? 'ja' : 'nein'} />
+        <Info label="Auto-Verlängerung" value={c.autoRenew
+          ? (c.priceIndexPercent > 0 ? `ja (+${c.priceIndexPercent} % je Verlängerung)` : 'ja')
+          : 'nein'} />
         <Info label="Kündigungsfrist" value={`${c.noticePeriodDays} Tage`} />
         <Info label="Zuletzt abgerechnet" value={formatDate(c.lastInvoicedOn)} />
         {c.cancelledOn && <Info label="Gekündigt am" value={formatDate(c.cancelledOn)} />}

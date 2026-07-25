@@ -99,6 +99,12 @@ try {
     billingInterval: 'yearly', autoRenew: false, renewTermMonths: null, noticePeriodDays: 90 } })).json()
   check(rab.discountPercent === 10 && rab.effectivePriceCents === 27000,
     `Vertragsrabatt effektiv 270 € (${rab.effectivePriceCents})`)
+
+  // Preisgleitklausel (P10): +3 % je Verlängerung wird gespeichert.
+  const idx = await (await R.post(`${API}/contracts`, { headers: auth(), data: {
+    customerId: custId, title: 'Indexvertrag', termMonths: 12, priceCents: 30000, discountPercent: 0,
+    priceIndexPercent: 3, billingInterval: 'yearly', autoRenew: true, renewTermMonths: 12, noticePeriodDays: 90 } })).json()
+  check(idx.priceIndexPercent === 3, `Preisgleitklausel +3 % gespeichert (${idx.priceIndexPercent})`)
 } catch (e) {
   console.error('FEHLER:', e.message); ok = false
 } finally {

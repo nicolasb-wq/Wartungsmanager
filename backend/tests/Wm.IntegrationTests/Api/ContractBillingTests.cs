@@ -101,6 +101,28 @@ public sealed class ContractBillingTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Preisgleitklausel_erhoeht_den_Preis_bei_Verlaengerung()
+    {
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var start = new DateOnly(2026, 1, 1);
+        // 12-Monats-Vertrag, jährlich, Auto-Verlängerung, +3 % Preisgleitklausel, 300 €.
+        var id = (await (await client.PostAsJsonAsync("/api/v1/contracts", new
+        {
+            customerId, title = "Indexwartung", termMonths = 12, priceCents = 30000, discountPercent = 0,
+            priceIndexPercent = 3, billingInterval = "yearly", autoRenew = true, renewTermMonths = 12,
+            noticePeriodDays = 90,
+        })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await client.PostAsJsonAsync($"/api/v1/contracts/{id}/activate", new { startOn = start });
+
+        // Erste Periode: Preis noch 300 € (Verlängerung tritt am Laufzeitende ein).
+        await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { });
+        var afterFirst = await Get(client, id);
+        Assert.Equal(30900, afterFirst.GetProperty("priceCents").GetInt32());   // +3 % zur neuen Laufzeit
+        Assert.Equal("2028-01-01", afterFirst.GetProperty("endOn").GetString());
+    }
+
+    [Fact]
     public async Task Vertragsrabatt_reduziert_die_Rechnung()
     {
         var (client, orgId) = await RegisterAsync();

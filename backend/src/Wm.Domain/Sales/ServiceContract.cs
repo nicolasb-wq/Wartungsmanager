@@ -30,6 +30,8 @@ public class ServiceContract : ITenantEntity
     public int PriceCents { get; set; }
     /// <summary>Prozentualer Rabatt (0–100) auf den Preis je Intervall (ADR-0076 P8).</summary>
     public int DiscountPercent { get; set; }
+    /// <summary>Jährliche Preisanpassung in % (0–100), greift bei automatischer Verlängerung (ADR-0076 P10).</summary>
+    public int PriceIndexPercent { get; set; }
     public BillingInterval BillingInterval { get; set; } = BillingInterval.Yearly;
     public int TaxRatePercent { get; set; }
     public bool SmallBusiness { get; set; }
@@ -94,6 +96,11 @@ public static class ContractMath
         BillingInterval.Yearly => priceCents,
         _ => priceCents,
     };
+
+    /// <summary>Preis nach jährlicher Indexierung (P10): Preis + Preis × Index% / 100, kaufmännisch
+    /// gerundet. Greift bei automatischer Verlängerung auf den Preis der neuen Laufzeit.</summary>
+    public static int IndexedPriceCents(int priceCents, int indexPercent)
+        => priceCents + (int)(((long)priceCents * indexPercent + 50) / 100);
 
     /// <summary>Monatlich wiederkehrender Umsatz (MRR) aus einem Jahreswert: Jahreswert/12,
     /// kaufmännisch gerundet. Aus der Summe der Jahreswerte ableiten, nicht je Vertrag runden.</summary>

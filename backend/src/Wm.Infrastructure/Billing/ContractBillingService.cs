@@ -98,6 +98,8 @@ public sealed class ContractBillingService(WmDbContext ctx, ITenantContext tenan
                 c.EndOn = ContractMath.RenewedEnd(end, c.TermMonths, c.RenewTermMonths);
                 c.NextInvoiceOn = next;
                 c.RenewalRemindedOn = null;   // neue Laufzeit ⇒ erneut an Ablauf/Kündigung erinnern (P9)
+                if (c.PriceIndexPercent > 0)  // Preisgleitklausel: Preis der neuen Laufzeit anheben (P10)
+                    c.PriceCents = ContractMath.IndexedPriceCents(c.PriceCents, c.PriceIndexPercent);
             }
             else
             {

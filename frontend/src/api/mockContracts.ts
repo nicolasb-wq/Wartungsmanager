@@ -51,6 +51,7 @@ export function createMockContracts(deps: {
     c.priceCents = input.priceCents
     c.discountPercent = input.discountPercent
     c.effectivePriceCents = input.priceCents - Math.round((input.priceCents * input.discountPercent) / 100)
+    c.priceIndexPercent = input.priceIndexPercent
     c.billingInterval = input.billingInterval
     c.autoRenew = input.autoRenew
     c.renewTermMonths = input.renewTermMonths ?? null
@@ -77,7 +78,7 @@ export function createMockContracts(deps: {
         id: crypto.randomUUID(), number: null, customerId: input.customerId,
         customerName: await deps.customerName(input.customerId), status: 'draft',
         title: '', notes: null, termMonths: 12, startOn: null, endOn: null, priceCents: 0,
-        discountPercent: 0, effectivePriceCents: 0,
+        discountPercent: 0, effectivePriceCents: 0, priceIndexPercent: 0,
         billingInterval: 'yearly', taxRatePercent: tax.taxRatePercent, smallBusiness: tax.smallBusiness,
         autoRenew: false, renewTermMonths: null, noticePeriodDays: 90, nextInvoiceOn: null,
         lastInvoicedOn: null, cancelledOn: null, cancelNote: null, createdAt: new Date().toISOString(),

@@ -17,7 +17,7 @@ function neu() {
 
 const basis: ContractInput = {
   customerId: 'c1', title: 'Heizungswartung', termMonths: 24, priceCents: 30000, discountPercent: 0,
-  billingInterval: 'yearly', autoRenew: false, renewTermMonths: null, noticePeriodDays: 90,
+  priceIndexPercent: 0, billingInterval: 'yearly', autoRenew: false, renewTermMonths: null, noticePeriodDays: 90,
 }
 
 describe('mockContracts Lebenszyklus', () => {
@@ -124,6 +124,12 @@ describe('mockContracts Lebenszyklus', () => {
     await api.activate(c.id)
     const s = await api.summary()
     expect(s.arrCents).toBe(27000)   // jährlich, effektiv 270 €
+  })
+
+  it('Preisgleitklausel: Feld wird übernommen', async () => {
+    const api = neu()
+    const c = await api.create({ ...basis, priceIndexPercent: 3 })
+    expect(c.priceIndexPercent).toBe(3)
   })
 
   it('PDF liefert einen application/pdf-Blob (Entwurf trägt ENTWURF-Marke)', async () => {

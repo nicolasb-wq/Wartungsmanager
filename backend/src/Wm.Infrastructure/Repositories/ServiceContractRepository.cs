@@ -15,7 +15,7 @@ public sealed record ContractListRow(
 public sealed record ContractDetail(
     Guid Id, int? Number, Guid CustomerId, string CustomerName, string Status,
     string Title, string? Notes, int TermMonths, DateOnly? StartOn, DateOnly? EndOn,
-    int PriceCents, int DiscountPercent, int EffectivePriceCents,
+    int PriceCents, int DiscountPercent, int EffectivePriceCents, int PriceIndexPercent,
     string BillingInterval, int TaxRatePercent, bool SmallBusiness,
     bool AutoRenew, int? RenewTermMonths, int NoticePeriodDays,
     DateOnly? NextInvoiceOn, DateOnly? LastInvoicedOn, DateOnly? CancelledOn, string? CancelNote,
@@ -24,7 +24,7 @@ public sealed record ContractDetail(
 /// <summary>Eingabe zum Anlegen/Bearbeiten eines Vertrags (Entwurf).</summary>
 public sealed record ContractInput(
     Guid? CustomerId, string Title, string? Notes, int TermMonths, int PriceCents, int DiscountPercent,
-    BillingInterval BillingInterval, bool AutoRenew, int? RenewTermMonths, int NoticePeriodDays);
+    int PriceIndexPercent, BillingInterval BillingInterval, bool AutoRenew, int? RenewTermMonths, int NoticePeriodDays);
 
 /// <summary>Ein Vertrag, der bald ausläuft (aktiv, Ende innerhalb des Fensters). <see cref="AutoRenew"/>
 /// unterscheidet „verlängert sich automatisch" von „läuft aus".</summary>
@@ -72,7 +72,7 @@ public sealed class ServiceContractRepository(WmDbContext ctx, ITenantContext te
                 Id = Guid.NewGuid(), CustomerId = cid, Status = ContractStatus.Draft,
                 Title = input.Title.Trim(), Notes = Clean(input.Notes),
                 TermMonths = input.TermMonths, PriceCents = input.PriceCents,
-                DiscountPercent = input.DiscountPercent,
+                DiscountPercent = input.DiscountPercent, PriceIndexPercent = input.PriceIndexPercent,
                 BillingInterval = input.BillingInterval,
                 TaxRatePercent = org.QuoteTaxRatePercent, SmallBusiness = org.SmallBusiness,
                 AutoRenew = input.AutoRenew, RenewTermMonths = input.RenewTermMonths,
@@ -209,7 +209,7 @@ public sealed class ServiceContractRepository(WmDbContext ctx, ITenantContext te
             return new ContractDetail(
                 c.Id, c.Number, c.CustomerId, name, Wire(c.Status), c.Title, c.Notes, c.TermMonths,
                 c.StartOn, c.EndOn, c.PriceCents, c.DiscountPercent,
-                (int)ContractMath.EffectivePriceCents(c.PriceCents, c.DiscountPercent),
+                (int)ContractMath.EffectivePriceCents(c.PriceCents, c.DiscountPercent), c.PriceIndexPercent,
                 WireInterval(c.BillingInterval), c.TaxRatePercent, c.SmallBusiness,
                 c.AutoRenew, c.RenewTermMonths, c.NoticePeriodDays, c.NextInvoiceOn, c.LastInvoicedOn,
                 c.CancelledOn, c.CancelNote, c.CreatedAt);
@@ -227,6 +227,7 @@ public sealed class ServiceContractRepository(WmDbContext ctx, ITenantContext te
             c.TermMonths = input.TermMonths;
             c.PriceCents = input.PriceCents;
             c.DiscountPercent = input.DiscountPercent;
+            c.PriceIndexPercent = input.PriceIndexPercent;
             c.BillingInterval = input.BillingInterval;
             c.AutoRenew = input.AutoRenew;
             c.RenewTermMonths = input.RenewTermMonths;

@@ -96,6 +96,7 @@ export function VertragForm({ initial, onClose, onSaved }: {
   const [preis, setPreis] = useState(initial ? (initial.priceCents / 100).toFixed(2).replace('.', ',') : '')
   const [interval, setInterval] = useState<BillingInterval>(initial?.billingInterval ?? 'yearly')
   const [rabatt, setRabatt] = useState(String(initial?.discountPercent ?? 0))
+  const [indexProzent, setIndexProzent] = useState(String(initial?.priceIndexPercent ?? 0))
   const [autoRenew, setAutoRenew] = useState(initial?.autoRenew ?? false)
   const [kuendigung, setKuendigung] = useState(String(initial?.noticePeriodDays ?? 90))
   const [notiz, setNotiz] = useState(initial?.notes ?? '')
@@ -108,6 +109,7 @@ export function VertragForm({ initial, onClose, onSaved }: {
   const termMonths = (Number(jahre) || 0) * 12 + (Number(monate) || 0)
   const priceCents = parseEuroToCents(preis)
   const discountPercent = Math.min(100, Math.max(0, Number(rabatt) || 0))
+  const priceIndexPercent = Math.min(100, Math.max(0, Number(indexProzent) || 0))
   const gueltig = customerId !== null && title.trim() !== '' && termMonths >= 1 && termMonths <= 600
     && priceCents !== null && priceCents >= 0
 
@@ -115,7 +117,8 @@ export function VertragForm({ initial, onClose, onSaved }: {
     mutationFn: () => {
       const input: ContractInput = {
         customerId: customerId ?? undefined, title: title.trim(), notes: notiz.trim() || null,
-        termMonths, priceCents: priceCents ?? 0, discountPercent, billingInterval: interval, autoRenew,
+        termMonths, priceCents: priceCents ?? 0, discountPercent, priceIndexPercent,
+        billingInterval: interval, autoRenew,
         renewTermMonths: null, noticePeriodDays: Number(kuendigung) || 0,
       }
       return editing ? contractsApi.update(initial!.id, input) : contractsApi.create(input)
@@ -203,6 +206,14 @@ export function VertragForm({ initial, onClose, onSaved }: {
           <input type="checkbox" checked={autoRenew} onChange={(e) => setAutoRenew(e.target.checked)} />
           Automatisch verlängern (am Laufzeitende)
         </label>
+
+        {autoRenew && (
+          <label className={label}>Preisanpassung je Verlängerung (%)
+            <input inputMode="numeric" value={indexProzent} onChange={(e) => setIndexProzent(e.target.value)}
+              placeholder="z. B. 3" data-testid="vertrag-index"
+              className="mt-1 block w-28 rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm" />
+          </label>
+        )}
 
         <label className={label}>Kündigungsfrist (Tage)
           <input type="number" min={0} max={365} value={kuendigung} onChange={(e) => setKuendigung(e.target.value)}

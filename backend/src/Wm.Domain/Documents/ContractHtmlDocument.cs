@@ -22,7 +22,7 @@ public static class ContractHtmlDocument
         int TermMonths, DateOnly? StartOn, DateOnly? EndOn,
         long PriceCents, int DiscountPercent, string IntervalLabel, int TaxRatePercent, bool SmallBusiness,
         bool AutoRenew, int? RenewTermMonths, int NoticePeriodDays, DateOnly? NextInvoiceOn,
-        Sender? Sender = null);
+        int PriceIndexPercent = 0, Sender? Sender = null);
 
     public static string Render(Model m)
     {
@@ -69,6 +69,8 @@ public static class ContractHtmlDocument
         MetaRow(sb, "Automatische Verlängerung", m.AutoRenew
             ? "ja" + (m.RenewTermMonths is { } r ? $" (um {TermLabel(r)})" : "")
             : "nein");
+        if (m.PriceIndexPercent > 0)
+            MetaRow(sb, "Preisanpassung", $"+{m.PriceIndexPercent} % je Verlängerung");
         MetaRow(sb, "Kündigungsfrist", $"{m.NoticePeriodDays} Tage");
         if (m.NextInvoiceOn is { } ni) MetaRow(sb, "Nächste Abrechnung", Date(ni));
         sb.Append("</tbody></table>");
