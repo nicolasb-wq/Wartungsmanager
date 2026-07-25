@@ -40,6 +40,7 @@ export function createHttpInvoices(): InvoicesApi {
     update: (id, input) => apiFetch<InvoiceDetail>(`/invoices/${id}`, { method: 'PUT', body: input }),
     setStatus: (id, status) =>
       apiFetch<InvoiceDetail>(`/invoices/${id}/status`, { method: 'POST', body: { status } }),
+    downloadPdf: (id) => apiFetchBlob(`/invoices/${id}/pdf`),
   }
 }
 

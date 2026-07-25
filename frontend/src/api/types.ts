@@ -659,6 +659,8 @@ export interface InvoicesApi {
   create(input: { customerId?: string; sourceQuoteId?: string; title?: string }): Promise<InvoiceDetail>
   update(id: string, input: { title?: string; notes?: string; lines: InvoiceLineInput[] }): Promise<InvoiceDetail>
   setStatus(id: string, status: InvoiceStatus): Promise<InvoiceDetail>
+  /** D2b — Rechnung als PDF (Blob zum Download). Entwürfe tragen ENTWURF, Stornos STORNIERT. */
+  downloadPdf(id: string): Promise<Blob>
 }
 
 /** Checklisten-Vorlage einer Aufgabe (Offline-Start): die Prüfpunkte OHNE Item-Ids.

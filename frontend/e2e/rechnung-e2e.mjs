@@ -16,7 +16,7 @@ const check = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) ok
 
 const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] })
 const R = await request.newContext({ baseURL: APP })
-const ctx = await browser.newContext({ baseURL: APP })
+const ctx = await browser.newContext({ baseURL: APP, acceptDownloads: true })
 const email = `rechnung-${Date.now()}@test.de`, password = 'passwort-123456'
 let token = ''
 const auth = () => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' })
@@ -68,6 +68,16 @@ try {
   await page.getByRole('button', { name: 'Rechnung stellen' }).click()
   await page.getByRole('heading', { name: /Rechnung #\d+/ }).waitFor({ timeout: 10000 })
   check(true, 'Nach „Rechnung stellen" trägt sie eine Nummer')
+  // D2b — PDF der gestellten Rechnung herunterladen (echtes Chromium-Rendering).
+  const [pdf] = await Promise.all([
+    page.waitForEvent('download', { timeout: 90000 }),
+    page.getByRole('button', { name: 'PDF herunterladen' }).click(),
+  ])
+  const { readFileSync } = await import('node:fs')
+  const pdfBytes = readFileSync(await pdf.path())
+  check(pdfBytes.subarray(0, 5).toString('ascii') === '%PDF-' && pdfBytes.length > 1000,
+    `Rechnungs-PDF geladen (${pdfBytes.length} Bytes)`)
+
   await page.getByRole('button', { name: 'Als bezahlt markieren' }).click()
   await page.getByText('Bezahlt', { exact: false }).first().waitFor({ timeout: 10000 })
 

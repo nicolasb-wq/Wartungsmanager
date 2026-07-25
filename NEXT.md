@@ -3,6 +3,18 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Rechnung als PDF (D2b, schließt D2 ab)** (2026-07-25, ADR-0064): die Bildschirm-Rechnung aus
+   D2a ist als **PDF herunterladbar** (Knopf auf der Rechnungs-Detailseite). Gleiche Chromium-
+   Pipeline wie Protokoll-/Angebots-PDF. Zeigt Absender, Empfänger, **Rechnungsnummer, Rechnungs-
+   datum, Fälligkeit**, Positionen/Summen (§ 19-Hinweis bei Kleinunternehmer), einen **Zahlungs-
+   hinweis mit Bankverbindung** (bzw. Dankestext bei bezahlt) und Steuer-IDs im Fuß. **Entwurf →
+   Wasserzeichen ENTWURF, storniert → STORNIERT.** Endpoint `GET /invoices/{id}/pdf` office-only,
+   fremd/unbekannt → 404 (RLS); **kein Cache** (Beleg veränderlich → frisch rendern, keine neue
+   Tabelle). **Ehrliche Grenze:** kein Versand (Download), kein Logo; **„Ich bin kein Anwalt"** —
+   § 14-Pflichtangaben/echte Storno-Rechnung mit Steuerberater. **Bewiesen:** +6 Unit (Stempel/
+   Datum/Bankhinweis/bezahlt/Escaping/Summen) → 238 Unit; +3 Integration gegen ECHTES Chromium
+   (PDF 200 %PDF/>1000 B, unbekannt 404, 401) → 224 Integration; tsc+Build grün, 183 Vitest;
+   **Browser-E2E** `rechnung-e2e.mjs` erweitert (Knopf lädt echtes ~41-KB-PDF `%PDF-`) grün.
 - ✅ **Rechnungen am Bildschirm (D2a, eröffnet die Belegkette Rechnung)** (2026-07-25, ADR-0063):
    aus einem **angenommenen Angebot** (Knopf „Rechnung erstellen" → Positionen/MwSt übernommen)
    ODER **frei** für einen Kunden (Seite „Rechnungen"). Neue Seiten Rechnungen + Detail (Büro-only).

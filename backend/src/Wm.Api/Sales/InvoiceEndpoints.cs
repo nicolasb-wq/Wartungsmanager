@@ -1,6 +1,7 @@
 using Wm.Api.Common;
 using Wm.Domain.Sales;
 using Wm.Infrastructure.Audit;
+using Wm.Infrastructure.Pdf;
 using Wm.Infrastructure.Repositories;
 
 namespace Wm.Api.Sales;
@@ -79,6 +80,14 @@ public static class InvoiceEndpoints
                 return Results.Problem(statusCode: 409, title: "Nicht mehr im Entwurf",
                     detail: "Nur Rechnungen im Status Entwurf können bearbeitet werden.");
             return Results.Ok(await repo.GetAsync(id, ct));
+        });
+
+        // D2b — Rechnung als PDF (office-only). Entwürfe tragen den Vermerk ENTWURF,
+        // stornierte STORNIERT. Fremd/unbekannt ⇒ 404 (InvoiceNotFoundException).
+        api.MapGet("/{id:guid}/pdf", async (Guid id, InvoicePdfService pdf, CancellationToken ct) =>
+        {
+            var bytes = await pdf.RenderAsync(id, ct);   // InvoiceNotFoundException ⇒ 404 (Handler)
+            return Results.File(bytes, "application/pdf", $"rechnung-{id}.pdf");
         });
 
         api.MapPost("/{id:guid}/status", async (

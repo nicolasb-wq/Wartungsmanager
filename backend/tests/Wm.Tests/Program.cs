@@ -104,6 +104,7 @@ Console.WriteLine("\n=== Angebote (ADR-0060 D1) ===");
 foreach (var (name, test) in QuoteTests.All) Run(name, test);
 foreach (var (name, test) in QuoteHtmlTests.All) Run(name, test);
 foreach (var (name, test) in InvoiceTests.All) Run(name, test);
+foreach (var (name, test) in InvoiceHtmlTests.All) Run(name, test);
 
 Console.WriteLine($"\n{passed} bestanden, {failed} fehlgeschlagen.");
 if (failed > 0)

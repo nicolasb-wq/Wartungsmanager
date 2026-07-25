@@ -137,5 +137,14 @@ export function createMockInvoices(deps: {
       inv.status = status
       return detail(inv)
     },
+
+    // Demo: das echte PDF rendert der Server (Chromium). Im Mock ein Platzhalter-Blob.
+    async downloadPdf(id) {
+      const inv = invoices.find((x) => x.id === id)
+      if (!inv) throw new ApiError(404, 'Rechnung nicht gefunden.')
+      const marke = inv.status === 'draft' ? ' (ENTWURF)' : inv.status === 'cancelled' ? ' (STORNIERT)' : ''
+      const text = `%PDF-1.4\n% Wartungsmanager Demo — Rechnung ${inv.number === null ? '(Entwurf)' : '#' + inv.number}${marke}\n`
+      return new Blob([text], { type: 'application/pdf' })
+    },
   }
 }

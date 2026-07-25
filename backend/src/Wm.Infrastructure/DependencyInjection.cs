@@ -152,6 +152,7 @@ public static class DependencyInjection
         services.AddSingleton<Pdf.IProtocolPdfRenderer, Pdf.NodePlaywrightPdfRenderer>();
         services.AddScoped<Pdf.ProtocolPdfService>();
         services.AddScoped<Pdf.QuotePdfService>();   // D1b — Angebots-PDF
+        services.AddScoped<Pdf.InvoicePdfService>();   // D2b — Rechnungs-PDF
         return services;
     }
 }
