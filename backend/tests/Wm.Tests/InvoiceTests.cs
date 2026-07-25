@@ -58,5 +58,29 @@ public static class InvoiceTests
             Assert.Equal("1. Mahnung", Dunning.StageLabel(2));
             Assert.Equal("2. Mahnung", Dunning.StageLabel(3));
         }),
+
+        // Zahlungen (ADR-0071) — reine Zahlungs-Mathematik.
+        ("InvoicePayments.PaidCents: summiert die Zahlungen (long, kein Überlauf)", () =>
+        {
+            Assert.Equal(0, InvoicePayments.PaidCents([]));
+            Assert.Equal(15000, InvoicePayments.PaidCents([10000, 5000]));
+        }),
+
+        ("InvoicePayments.OpenCents: Forderung − bezahlt, nie negativ", () =>
+        {
+            Assert.Equal(47600, InvoicePayments.OpenCents(47600, 0));
+            Assert.Equal(27600, InvoicePayments.OpenCents(47600, 20000));   // Teilzahlung
+            Assert.Equal(0, InvoicePayments.OpenCents(47600, 47600));       // voll
+            Assert.Equal(0, InvoicePayments.OpenCents(47600, 50000));       // Überzahlung ⇒ 0
+        }),
+
+        ("InvoicePayments.IsFullyPaid: gedeckt ⇒ true (auch Überzahlung), sonst false", () =>
+        {
+            Assert.False(InvoicePayments.IsFullyPaid(47600, 0));
+            Assert.False(InvoicePayments.IsFullyPaid(47600, 47599));
+            Assert.True(InvoicePayments.IsFullyPaid(47600, 47600));
+            Assert.True(InvoicePayments.IsFullyPaid(47600, 60000));
+            Assert.False(InvoicePayments.IsFullyPaid(0, 0));                // nichts zu zahlen ⇒ nicht „bezahlt"
+        }),
     };
 }

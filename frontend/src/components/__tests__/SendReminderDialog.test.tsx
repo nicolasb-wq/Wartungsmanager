@@ -18,7 +18,13 @@ async function render(node: ReactNode) {
   return { container, cleanup: async () => { await act(async () => { root.unmount() }); container.remove() } }
 }
 
-const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve() })
+// Wartet, bis der Container den erwarteten Text zeigt (React-Query-Mutation ist asynchron).
+async function waitForText(container: HTMLElement, text: string, tries = 50) {
+  for (let i = 0; i < tries; i++) {
+    if (container.textContent?.includes(text)) return
+    await act(async () => { await Promise.resolve() })
+  }
+}
 
 describe('SendReminderDialog', () => {
   it('zeigt Stufe, Gesamtforderung und vorbelegten Betreff', async () => {
@@ -53,7 +59,7 @@ describe('SendReminderDialog', () => {
 
     const btn = container.querySelector('[data-testid="mahnung-senden"]') as HTMLButtonElement
     await act(async () => { btn.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
-    await flush()
+    await waitForText(container, '1. Mahnung versendet')
 
     expect(onSend).toHaveBeenCalledTimes(1)
     expect(onSent).toHaveBeenCalledTimes(1)

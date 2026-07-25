@@ -78,8 +78,10 @@ try {
   check(pdfBytes.subarray(0, 5).toString('ascii') === '%PDF-' && pdfBytes.length > 1000,
     `Rechnungs-PDF geladen (${pdfBytes.length} Bytes)`)
 
-  await page.getByRole('button', { name: 'Als bezahlt markieren' }).click()
-  await page.getByText('Bezahlt', { exact: false }).first().waitFor({ timeout: 10000 })
+  // Als bezahlt markieren läuft jetzt über die Zahlungs-Sektion: offenen Betrag buchen ⇒ „bezahlt".
+  await page.getByRole('button', { name: 'Offenen Betrag' }).click()
+  await page.getByTestId('zahlung-buchen').click()
+  await page.getByText('Vollständig bezahlt ✓').waitFor({ timeout: 10000 })
 
   // Serverwahrheit.
   const list = await (await R.get(`${API}/invoices?page=1&pageSize=20`, { headers: auth() })).json()

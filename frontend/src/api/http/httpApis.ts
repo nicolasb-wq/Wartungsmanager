@@ -50,6 +50,10 @@ export function createHttpInvoices(): InvoicesApi {
     sendReminder: (id, input) =>
       apiFetch<ReminderResult>(`/invoices/${id}/reminder`, { method: 'POST', body: input }),
     openItems: () => apiFetch<OpenItemsSummary>('/invoices/open'),
+    addPayment: (id, input) =>
+      apiFetch<InvoiceDetail>(`/invoices/${id}/payments`, { method: 'POST', body: input }),
+    deletePayment: (id, paymentId) =>
+      apiFetch<InvoiceDetail>(`/invoices/${id}/payments/${paymentId}`, { method: 'DELETE' }),
   }
 }
 

@@ -52,6 +52,29 @@ public class InvoiceLine : ITenantEntity
     public DateTimeOffset CreatedAt { get; set; }
 }
 
+/// <summary>Zahlungen (ADR-0071) — ein Zahlungseingang zu einer Rechnung (auch Teilzahlung).
+/// Positiver Betrag in Cent, Zahlungsdatum ohne Uhrzeit. Löschbar (Korrektur), auditiert.</summary>
+public class InvoicePayment : ITenantEntity
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid InvoiceId { get; set; }
+    public int AmountCents { get; set; }
+    public DateOnly PaidOn { get; set; }
+    public string? Note { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>Zahlungen (ADR-0071) — reine Zahlungs-Mathematik, getrennt von IO/DB (unit-testbar).
+/// „Bezahlt" = Summe der Zahlungen; „offen" = Forderung − bezahlt (nie negativ);
+/// „voll bezahlt", sobald die Zahlungen die Forderung decken.</summary>
+public static class InvoicePayments
+{
+    public static long PaidCents(IEnumerable<int> amounts) => amounts.Sum(a => (long)a);
+    public static long OpenCents(long totalCents, long paidCents) => Math.Max(0, totalCents - paidCents);
+    public static bool IsFullyPaid(long totalCents, long paidCents) => totalCents > 0 && paidCents >= totalCents;
+}
+
 /// <summary>Erlaubte Statuswechsel der Rechnung.</summary>
 public static class InvoiceStateMachine
 {

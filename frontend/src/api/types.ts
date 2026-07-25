@@ -684,6 +684,25 @@ export interface InvoiceDetail {
   lastRemindedOn: string | null
   reminderFeeCents: number
   orgReminderFeeCents: number
+  /** Zahlungen (ADR-0071): bezahlt = Summe der Zahlungen; offen = Betrag + Mahngebühr − bezahlt. */
+  paidCents: number
+  openCents: number
+  payments: InvoicePaymentView[]
+}
+
+/** Zahlungen (ADR-0071): ein Zahlungseingang zur Rechnung (auch Teilzahlung). */
+export interface InvoicePaymentView {
+  id: string
+  amountCents: number
+  paidOn: string
+  note: string | null
+}
+
+/** Eingabe zum Erfassen einer Zahlung (Datum optional ⇒ heute). */
+export interface AddPaymentInput {
+  amountCents: number
+  paidOn?: string | null
+  note?: string | null
 }
 
 /** Mahnwesen (ADR-0070): Ergebnis eines Mahn-Versands (Stufe, Gebühr, Gesamtforderung). */
@@ -741,6 +760,10 @@ export interface InvoicesApi {
   sendReminder(id: string, input: SendDocumentEmailInput): Promise<ReminderResult>
   /** Offene Posten: gestellte, noch nicht bezahlte Rechnungen (überfällige zuerst) + Summen. */
   openItems(): Promise<OpenItemsSummary>
+  /** Zahlungen (ADR-0071) — Zahlungseingang (Teil/voll) erfassen; volle Deckung ⇒ „bezahlt". */
+  addPayment(id: string, input: AddPaymentInput): Promise<InvoiceDetail>
+  /** Zahlungen (ADR-0071) — eine Zahlung wieder entfernen (Korrektur). */
+  deletePayment(id: string, paymentId: string): Promise<InvoiceDetail>
 }
 
 // ---- D4 (ADR-0065): Auswertungen ----

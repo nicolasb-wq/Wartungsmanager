@@ -15,6 +15,7 @@ import MaterialPicker from '../components/MaterialPicker'
 import ObjektKopf from '../components/ObjektKopf'
 import SendDocumentDialog from '../components/SendDocumentDialog'
 import SendReminderDialog from '../components/SendReminderDialog'
+import ZahlungenSektion from '../components/ZahlungenSektion'
 import { defaultInvoiceEmail } from '../lib/documentEmail'
 import {
   defaultReminderEmail, dunningFeeCents, dunningStageLabel, isOverdue, nextDunningLevel,
@@ -24,8 +25,9 @@ import { useAuth } from '../auth/AuthContext'
 interface EditLine { description: string; quantityInput: string; priceInput: string; sourceMaterialId: string | null }
 
 const NEXT: Record<InvoiceStatus, { to: InvoiceStatus; label: string; danger?: boolean }[]> = {
+  // „Als bezahlt" läuft ab jetzt über die Zahlungs-Sektion (Teil-/Vollzahlung) — hier nur Stellen/Storno.
   draft: [{ to: 'issued', label: 'Rechnung stellen' }, { to: 'cancelled', label: 'Verwerfen', danger: true }],
-  issued: [{ to: 'paid', label: 'Als bezahlt markieren' }, { to: 'cancelled', label: 'Stornieren', danger: true }],
+  issued: [{ to: 'cancelled', label: 'Stornieren', danger: true }],
   paid: [],
   cancelled: [],
 }
@@ -316,6 +318,9 @@ export default function RechnungDetail() {
           onSent={() => { qc.invalidateQueries({ queryKey: ['invoice', id] }); qc.invalidateQueries({ queryKey: ['invoices'] }) }}
           onClose={() => setMahnOpen(false)} />
       )}
+
+      {/* Zahlungen (ADR-0071) — nur für gestellte/bezahlte Rechnungen (Entwurf/Storno haben keine). */}
+      {d.status !== 'draft' && d.status !== 'cancelled' && <ZahlungenSektion d={d} />}
       {d.status === 'draft' && (
         <p className="mt-2 text-xs text-(--color-ink-muted)">
           Das PDF trägt im Entwurf sichtbar „ENTWURF" — erst nach „Rechnung stellen" ist es ohne

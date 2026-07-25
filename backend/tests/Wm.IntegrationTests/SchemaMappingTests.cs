@@ -75,7 +75,7 @@ public sealed class SchemaMappingTests(PostgresFixture fx)
     }
 
     [Fact]
-    public async Task Alle_23_erwarteten_Entities_sind_im_Modell()
+    public async Task Alle_erwarteten_Entities_sind_im_Modell()
     {
         // Gegenprobe zur Vollständigkeit: Wenn jemand ein DbSet löscht, bleibt
         // der Abgleich oben grün (er prüft nur gemappte Typen). Hier die Anzahl.
@@ -96,6 +96,7 @@ public sealed class SchemaMappingTests(PostgresFixture fx)
             "technician_message_read",   // ADR-0056 (C1): pro-Nutzer-Lesestand
             "quote", "quote_line",   // ADR-0060 (D1): Angebote
             "invoice", "invoice_line",   // ADR-0063 (D2): Rechnungen
+            "invoice_payment",   // ADR-0071: Zahlungen
             "material", "material_movement",   // ADR-0066 (D3): Lager
         ];
         foreach (var t in expected)

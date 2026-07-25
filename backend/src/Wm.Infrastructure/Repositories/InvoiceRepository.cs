@@ -11,7 +11,10 @@ public sealed record InvoiceLineView(
     Guid Id, int Position, string Description, decimal Quantity, int UnitPriceCents, long LineCents,
     Guid? SourceMaterialId);
 
-/// <summary>Vollständige Rechnung (Kopf + Positionen + Summen + Zahlungsdaten + Mahnstand).</summary>
+/// <summary>Eine Zahlung zur Rechnung (Zahlungseingang, auch Teilzahlung).</summary>
+public sealed record InvoicePaymentView(Guid Id, int AmountCents, DateOnly PaidOn, string? Note);
+
+/// <summary>Vollständige Rechnung (Kopf + Positionen + Summen + Zahlungsdaten + Mahnstand + Zahlungen).</summary>
 public sealed record InvoiceDetail(
     Guid Id, int? Number, Guid CustomerId, string CustomerName, string? CustomerEmail, string Status,
     int TaxRatePercent, bool SmallBusiness, int PaymentTermDays, string? Title, string? Notes,
@@ -19,7 +22,10 @@ public sealed record InvoiceDetail(
     IReadOnlyList<InvoiceLineView> Lines, long SubtotalCents, long TaxCents, long GrossCents,
     // Mahnwesen (ADR-0070): erreichte Stufe + Datum + fällige Gebühr; OrgReminderFeeCents = die am
     // Betrieb hinterlegte Gebühr je Stufe (damit das Büro die nächste Stufe vorab beziffern kann).
-    int ReminderLevel, DateOnly? LastRemindedOn, int ReminderFeeCents, int OrgReminderFeeCents);
+    int ReminderLevel, DateOnly? LastRemindedOn, int ReminderFeeCents, int OrgReminderFeeCents,
+    // Zahlungen (ADR-0071): Forderung = GrossCents + ReminderFeeCents; bezahlt = Summe der Zahlungen;
+    // offen = Forderung − bezahlt (nie negativ).
+    long PaidCents, long OpenCents, IReadOnlyList<InvoicePaymentView> Payments);
 
 /// <summary>Listenzeile (Übersicht).</summary>
 public sealed record InvoiceListRow(
@@ -150,6 +156,8 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
                     i.Id, i.Number, i.CustomerId, i.TaxRatePercent, i.SmallBusiness,
                     i.IssuedOn, i.DueOn, i.ReminderLevel, i.ReminderFeeCents, i.LastRemindedOn,
                     Lines = i.Lines.Select(l => new { l.Quantity, l.UnitPriceCents }).ToList(),
+                    // Bereits eingegangene (Teil-)Zahlungen mindern den offenen Betrag.
+                    Paid = ctx.InvoicePayments.Where(p => p.InvoiceId == i.Id).Sum(p => (long?)p.AmountCents) ?? 0,
                 }).ToListAsync(ct);
 
             var names = await CustomerNames(rows.Select(r => r.CustomerId), ct);
@@ -157,9 +165,10 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
             {
                 var sub = QuoteMath.SubtotalCents(r.Lines.Select(l => (l.Quantity, l.UnitPriceCents)));
                 var gross = QuoteMath.GrossCents(sub, r.TaxRatePercent, r.SmallBusiness);
+                var open = InvoicePayments.OpenCents(gross + r.ReminderFeeCents, r.Paid);
                 return new OpenInvoiceRow(
                     r.Id, r.Number, names.GetValueOrDefault(r.CustomerId, "—"),
-                    gross, r.ReminderFeeCents, gross + r.ReminderFeeCents,
+                    gross, r.ReminderFeeCents, open,
                     r.IssuedOn, r.DueOn, r.ReminderLevel, r.LastRemindedOn);
             })
             // Fälligkeit aufsteigend (früheste/überfälligste oben); ohne Fälligkeit ans Ende.
@@ -198,16 +207,24 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
             var orgFee = await ctx.Organizations.AsNoTracking()
                 .Where(o => o.Id == tenant.RequiredOrganizationId)
                 .Select(o => o.ReminderFeeCents).SingleAsync(ct);
+            // Zahlungen (neueste zuerst) + bezahlt/offen.
+            var payments = await ctx.InvoicePayments.AsNoTracking()
+                .Where(p => p.InvoiceId == id).OrderByDescending(p => p.PaidOn).ThenByDescending(p => p.CreatedAt)
+                .Select(p => new InvoicePaymentView(p.Id, p.AmountCents, p.PaidOn, p.Note))
+                .ToListAsync(ct);
             var lines = i.Lines.Select(l => new InvoiceLineView(
                 l.Id, l.Position, l.Description, l.Quantity, l.UnitPriceCents,
                 QuoteMath.LineCents(l.Quantity, l.UnitPriceCents), l.SourceMaterialId)).ToList();
             var sub = QuoteMath.SubtotalCents(i.Lines.Select(l => (l.Quantity, l.UnitPriceCents)));
+            var gross = QuoteMath.GrossCents(sub, i.TaxRatePercent, i.SmallBusiness);
+            var total = gross + i.ReminderFeeCents;
+            var paid = InvoicePayments.PaidCents(payments.Select(p => p.AmountCents));
             return new InvoiceDetail(i.Id, i.Number, i.CustomerId, name, email, Wire(i.Status),
                 i.TaxRatePercent, i.SmallBusiness, i.PaymentTermDays, i.Title, i.Notes, i.SourceQuoteId,
                 i.IssuedOn, i.DueOn, i.PaidOn, i.CreatedAt, lines,
-                sub, QuoteMath.TaxCents(sub, i.TaxRatePercent, i.SmallBusiness),
-                QuoteMath.GrossCents(sub, i.TaxRatePercent, i.SmallBusiness),
-                i.ReminderLevel, i.LastRemindedOn, i.ReminderFeeCents, orgFee);
+                sub, QuoteMath.TaxCents(sub, i.TaxRatePercent, i.SmallBusiness), gross,
+                i.ReminderLevel, i.LastRemindedOn, i.ReminderFeeCents, orgFee,
+                paid, InvoicePayments.OpenCents(total, paid), payments);
         }, ct);
 
     /// <summary>Entwurf bearbeiten: Betreff/Notiz + Positionen ersetzen. Nur im Status
@@ -286,6 +303,82 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
             await ctx.SaveChangesAsync(ct);
             return SetInvoiceStatusResult.Ok;
         }, ct);
+
+    /// <summary>Zahlungen (ADR-0071) — Forderung (brutto + Mahngebühr) einer Rechnung im Tenant-Scope.
+    /// null ⇒ unbekannt.</summary>
+    private async Task<(InvoiceStatus Status, long Total)?> InvoiceTotal(Guid id, CancellationToken ct)
+    {
+        var i = await ctx.Invoices.AsNoTracking()
+            .Where(x => x.Id == id)
+            .Select(x => new
+            {
+                x.Status, x.TaxRatePercent, x.SmallBusiness, x.ReminderFeeCents,
+                Lines = x.Lines.Select(l => new { l.Quantity, l.UnitPriceCents }).ToList(),
+            }).SingleOrDefaultAsync(ct);
+        if (i is null) return null;
+        var sub = QuoteMath.SubtotalCents(i.Lines.Select(l => (l.Quantity, l.UnitPriceCents)));
+        return (i.Status, QuoteMath.GrossCents(sub, i.TaxRatePercent, i.SmallBusiness) + i.ReminderFeeCents);
+    }
+
+    /// <summary>Zahlung (Teil oder voll) erfassen. Nur bei gestellter/bezahlter Rechnung (nicht Entwurf/
+    /// storniert). Deckt die Summe die Forderung, wird die Rechnung automatisch „bezahlt" (Zahldatum =
+    /// spätestes Zahlungsdatum). null ⇒ unbekannt; false ⇒ falscher Status (Entwurf/storniert).</summary>
+    public Task<bool?> AddPaymentAsync(
+        Guid invoiceId, int amountCents, DateOnly paidOn, string? note, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var head = await InvoiceTotal(invoiceId, ct);
+            if (head is null) return (bool?)null;
+            if (head.Value.Status is InvoiceStatus.Draft or InvoiceStatus.Cancelled) return false;
+
+            ctx.InvoicePayments.Add(new InvoicePayment
+            {
+                Id = Guid.NewGuid(), InvoiceId = invoiceId,
+                AmountCents = amountCents, PaidOn = paidOn, Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+            });
+            await ctx.SaveChangesAsync(ct);
+            await ReconcilePaidStatus(invoiceId, head.Value.Total, ct);
+            return true;
+        }, ct);
+
+    /// <summary>Eine Zahlung löschen (Korrektur). Fällt die Rechnung dadurch unter die Forderung
+    /// zurück, wird „bezahlt" aufgehoben (zurück auf „gestellt"). null ⇒ Zahlung/Rechnung unbekannt.</summary>
+    public Task<bool?> DeletePaymentAsync(Guid invoiceId, Guid paymentId, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var affected = await ctx.InvoicePayments
+                .Where(p => p.Id == paymentId && p.InvoiceId == invoiceId)
+                .ExecuteDeleteAsync(ct);
+            if (affected == 0) return (bool?)null;
+
+            var head = await InvoiceTotal(invoiceId, ct);
+            if (head is not null) await ReconcilePaidStatus(invoiceId, head.Value.Total, ct);
+            return true;
+        }, ct);
+
+    /// <summary>Setzt „bezahlt"/„gestellt" + Zahldatum passend zur Zahlungssumme. Der Übergang
+    /// bezahlt→gestellt bei einer Korrektur läuft bewusst am Zustandsautomaten vorbei (interne
+    /// Berichtigung, kein nutzergetriebener Statuswechsel).</summary>
+    private async Task ReconcilePaidStatus(Guid invoiceId, long total, CancellationToken ct)
+    {
+        var pays = await ctx.InvoicePayments.Where(p => p.InvoiceId == invoiceId)
+            .Select(p => new { p.AmountCents, p.PaidOn }).ToListAsync(ct);
+        var paid = InvoicePayments.PaidCents(pays.Select(p => p.AmountCents));
+        var inv = await ctx.Invoices.SingleAsync(x => x.Id == invoiceId, ct);
+        if (inv.Status is InvoiceStatus.Draft or InvoiceStatus.Cancelled) return;   // nie automatisch berühren
+
+        if (InvoicePayments.IsFullyPaid(total, paid))
+        {
+            inv.Status = InvoiceStatus.Paid;
+            inv.PaidOn = pays.Max(p => p.PaidOn);
+        }
+        else if (inv.Status == InvoiceStatus.Paid)
+        {
+            inv.Status = InvoiceStatus.Issued;   // Korrektur: Forderung wieder offen
+            inv.PaidOn = null;
+        }
+        await ctx.SaveChangesAsync(ct);
+    }
 
     private async Task<Dictionary<Guid, string>> CustomerNames(IEnumerable<Guid> ids, CancellationToken ct)
     {

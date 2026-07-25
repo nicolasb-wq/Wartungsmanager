@@ -21,6 +21,7 @@ interface StoredInvoice {
   issuedOn: string | null; dueOn: string | null; paidOn: string | null
   createdAt: string; lines: StoredLine[]
   reminderLevel: number; lastRemindedOn: string | null; reminderFeeCents: number
+  payments: { id: string; amountCents: number; paidOn: string; note: string | null }[]
 }
 
 const ALLOWED: Record<InvoiceStatus, InvoiceStatus[]> = {
@@ -40,6 +41,9 @@ export function createMockInvoices(deps: {
 
   const detail = (inv: StoredInvoice): InvoiceDetail => {
     const sub = subtotalCents(inv.lines)
+    const gross = grossCents(sub, inv.taxRatePercent, inv.smallBusiness)
+    const total = gross + inv.reminderFeeCents
+    const paid = inv.payments.reduce((s, p) => s + p.amountCents, 0)
     return {
       id: inv.id, number: inv.number, customerId: inv.customerId, customerName: inv.customerName,
       customerEmail: null,
@@ -56,6 +60,8 @@ export function createMockInvoices(deps: {
       grossCents: grossCents(sub, inv.taxRatePercent, inv.smallBusiness),
       reminderLevel: inv.reminderLevel, lastRemindedOn: inv.lastRemindedOn,
       reminderFeeCents: inv.reminderFeeCents, orgReminderFeeCents: MOCK_ORG_FEE_CENTS,
+      paidCents: paid, openCents: Math.max(0, total - paid),
+      payments: [...inv.payments].sort((a, b) => b.paidOn.localeCompare(a.paidOn)),
     }
   }
 
@@ -88,7 +94,7 @@ export function createMockInvoices(deps: {
         paymentTermDays: org.paymentTermDays, title: input.title?.trim() || null, notes: null,
         sourceQuoteId: null, issuedOn: null, dueOn: null, paidOn: null,
         createdAt: new Date().toISOString(), lines: [],
-        reminderLevel: 0, lastRemindedOn: null, reminderFeeCents: 0,
+        reminderLevel: 0, lastRemindedOn: null, reminderFeeCents: 0, payments: [],
       }
 
       if (input.sourceQuoteId) {
@@ -209,5 +215,40 @@ export function createMockInvoices(deps: {
         overdueOpenCents: overdue.reduce((s, r) => s + r.openCents, 0),
       }
     },
+
+    async addPayment(id, input) {
+      const inv = invoices.find((x) => x.id === id)
+      if (!inv) throw new ApiError(404, 'Rechnung nicht gefunden.')
+      if (inv.status === 'draft' || inv.status === 'cancelled')
+        throw new ApiError(409, 'Zahlungen sind nur zu einer gestellten Rechnung möglich.')
+      if (!(input.amountCents > 0)) throw new ApiError(422, 'Der Betrag muss größer als 0 sein.')
+      inv.payments.push({
+        id: crypto.randomUUID(), amountCents: input.amountCents,
+        paidOn: input.paidOn ?? isoDate(new Date()), note: input.note?.trim() || null,
+      })
+      reconcile(inv)
+      return detail(inv)
+    },
+
+    async deletePayment(id, paymentId) {
+      const inv = invoices.find((x) => x.id === id)
+      if (!inv) throw new ApiError(404, 'Rechnung nicht gefunden.')
+      inv.payments = inv.payments.filter((p) => p.id !== paymentId)
+      reconcile(inv)
+      return detail(inv)
+    },
+  }
+
+  // Auto-Status: volle Deckung ⇒ bezahlt (Zahldatum = spätestes), sonst zurück auf gestellt.
+  function reconcile(inv: StoredInvoice) {
+    if (inv.status === 'draft' || inv.status === 'cancelled') return
+    const total = grossCents(subtotalCents(inv.lines), inv.taxRatePercent, inv.smallBusiness) + inv.reminderFeeCents
+    const paid = inv.payments.reduce((s, p) => s + p.amountCents, 0)
+    if (total > 0 && paid >= total) {
+      inv.status = 'paid'
+      inv.paidOn = inv.payments.reduce((m, p) => (p.paidOn > m ? p.paidOn : m), inv.payments[0].paidOn)
+    } else if (inv.status === 'paid') {
+      inv.status = 'issued'; inv.paidOn = null
+    }
   }
 }

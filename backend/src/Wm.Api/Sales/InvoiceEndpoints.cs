@@ -11,6 +11,7 @@ public sealed record CreateInvoiceRequest(Guid? CustomerId, Guid? SourceQuoteId,
 public sealed record InvoiceLineDto(string Description, decimal Quantity, int UnitPriceCents, Guid? SourceMaterialId);
 public sealed record UpdateInvoiceRequest(string? Title, string? Notes, IReadOnlyList<InvoiceLineDto>? Lines);
 public sealed record SetInvoiceStatusRequest(string Status);
+public sealed record AddPaymentRequest(int AmountCents, DateOnly? PaidOn, string? Note);
 
 /// <summary>
 /// D2 (ADR-0063) — Rechnungen (office-only). Erstellen (aus einem angenommenen Angebot ODER frei
@@ -141,6 +142,42 @@ public static class InvoiceEndpoints
                 sentTo = r.SentTo, testMode, level = r.Level, stageLabel = r.StageLabel,
                 feeCents = r.FeeCents, totalCents = r.TotalCents,
             });
+        });
+
+        // Zahlungen (ADR-0071) — Zahlungseingang (Teil/voll) erfassen (office-only). Deckt die Summe
+        // die Forderung, wird die Rechnung automatisch „bezahlt". Entwurf/storniert ⇒ 409.
+        api.MapPost("/{id:guid}/payments", async (
+            Guid id, AddPaymentRequest req, InvoiceRepository repo, AuditLogger audit, HttpContext http,
+            CancellationToken ct) =>
+        {
+            var v = new Validator();
+            v.Check(req.AmountCents > 0, "amountCents", "Der Betrag muss größer als 0 sein.");
+            v.Check(req.AmountCents <= 100_000_000, "amountCents", "Der Betrag ist unplausibel hoch.");
+            if (v.ToResult() is { } problem) return problem;
+
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var ok = await repo.AddPaymentAsync(id, req.AmountCents, req.PaidOn ?? today, req.Note, ct);
+            if (ok is null) return NotFound();
+            if (ok == false)
+                return Results.Problem(statusCode: 409, title: "Nicht buchbar",
+                    detail: "Zahlungen sind nur zu einer gestellten Rechnung möglich.");
+
+            var inv = await repo.GetAsync(id, ct);
+            await audit.AppendAsync(http.ActorUserId(), "invoice.payment_added", "invoice", id.ToString(),
+                $"Zahlung {req.AmountCents} Cent erfasst (offen: {inv!.OpenCents}).", ct);
+            return Results.Ok(inv);
+        });
+
+        api.MapDelete("/{id:guid}/payments/{paymentId:guid}", async (
+            Guid id, Guid paymentId, InvoiceRepository repo, AuditLogger audit, HttpContext http,
+            CancellationToken ct) =>
+        {
+            var ok = await repo.DeletePaymentAsync(id, paymentId, ct);
+            if (ok is null) return NotFound();
+            var inv = await repo.GetAsync(id, ct);
+            await audit.AppendAsync(http.ActorUserId(), "invoice.payment_removed", "invoice", id.ToString(),
+                $"Zahlung storniert (offen: {inv!.OpenCents}).", ct);
+            return Results.Ok(inv);
         });
 
         api.MapPost("/{id:guid}/status", async (
