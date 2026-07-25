@@ -1,49 +1,35 @@
 @import "tailwindcss";
+@import "./styles/tokens.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* =====================================================================
-   Design-Tokens (AP 2.3 / PRD Abschnitt 6)
-   Welt der Zielgruppe: Heizungskeller, Kesselblech, Manometer, Plaketten.
-   - Neutrale: kühles Stahlgrau (kein reines Schwarz/Weiß)
-   - Akzent:   Signal-Orange (Arbeitsschutz/Werkzeug — bewusst kein SaaS-Blau)
-   - Ampel:    Semantik-Tokens für Fälligkeit (ok / bald fällig / überfällig)
+   Design-System v1.1 — Schritt 1: Farbumstellung auf tokens.css.
+   EINZIGE Quelle aller Farbwerte ist frontend/src/styles/tokens.css
+   (Petrol als Akzent, WCAG-geprüfte Status-Farben, hell + dunkel).
+
+   Die historischen --color-* der bestehenden App bleiben als KOMPATIBILITÄTS-
+   EBENE erhalten (die gesamte Oberfläche nutzt `bg-(--color-…)` usw.), verweisen
+   aber jetzt per var() auf die neuen Tokens. Weil die Ziel-Tokens unter `.dark`
+   in tokens.css neu gesetzt werden, folgen die Aliasse dem Dunkelmodus AUTOMATISCH
+   — deshalb kein eigener `.dark`-Farbblock mehr, keine doppelten Werte.
+   (tokens.css-Dark-Selektor wurde auf `.dark` erweitert, da die App so umschaltet.)
    ===================================================================== */
 @theme {
-  --color-surface: #f5f6f7;
-  --color-surface-raised: #ffffff;
-  --color-ink: #1c2126;
-  --color-ink-muted: #5b6672;
-  --color-line: #d8dde2;
-
-  /* A11y (ADR-0027): auf Weiß WCAG-AA-tauglich (≥4.5:1). Der Akzent trägt Text
-     (Badge) UND weiße Schrift (Button/aktiver Tab) — beide Richtungen teilen dasselbe
-     Kontrastverhältnis, #c2410c hält 5.18:1. */
-  --color-accent: #c2410c;        /* Signal-Orange (dunkler, AA-tauglich) */
-  --color-accent-ink: #ffffff;
-
-  /* Ampel-Semantik (auf Weiß AA-tauglich als kleiner Plaketten-Text) */
-  --color-ok: #217a3b;
-  --color-warn: #8a6a00;
-  --color-overdue: #c23b2e;
-
   --font-sans: system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
 }
 
-.dark {
-  --color-surface: #16191d;
-  --color-surface-raised: #1f2429;
-  --color-ink: #e8eaec;
-  --color-ink-muted: #98a2ac;
-  --color-line: #313840;
-  /* Im Dunkelmodus ist der Akzent HELLER (gut als Text auf dunklem Grund) — daher
-     trägt eine gefüllte Akzentfläche (Button/aktiver Tab) DUNKLE Schrift, nicht weiß:
-     weiß auf #f0742f wäre nur 2.89:1, dunkel darauf ~6.5:1 (A11y, ADR-0027). */
-  --color-accent: #f0742f;
-  --color-accent-ink: #1a1205;
-  --color-ok: #4caf6a;
-  --color-warn: #e0a82e;
-  --color-overdue: #f0685a;   /* heller für ≥4.5:1 auf der dunklen Fläche (A11y) */
+:root {
+  --color-surface:        var(--bg-canvas);      /* Seitenhintergrund */
+  --color-surface-raised: var(--bg-surface);     /* Karten, Tabellen, Dialoge */
+  --color-ink:            var(--text-primary);
+  --color-ink-muted:      var(--text-secondary); /* auf allen Flächen ≥ 5.5:1 */
+  --color-line:           var(--border-subtle);
+  --color-accent:         var(--primary);         /* Petrol statt Signal-Orange */
+  --color-accent-ink:     var(--on-primary);      /* hell: weiß · dunkel: dunkler Text auf hellem Petrol */
+  --color-ok:             var(--status-ok);
+  --color-warn:           var(--status-due);
+  --color-overdue:        var(--status-over);
 }
 
 body {

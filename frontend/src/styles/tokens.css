@@ -93,6 +93,7 @@
   --spinner-delay: 400ms;
 }
 
+:root.dark,
 [data-theme="dark"] {
   --bg-canvas:      #0C0E12;
   --bg-surface:     #16181D;
