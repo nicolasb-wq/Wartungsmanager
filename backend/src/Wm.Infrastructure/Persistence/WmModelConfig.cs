@@ -87,6 +87,7 @@ internal static class WmModelConfig
         MapEnum(b, (AppUser e) => e.Role, UserRoleMap);
         MapEnum(b, (Wm.Domain.Sales.Quote e) => e.Status, QuoteStatusMap);   // D1 (ADR-0060)
         MapEnum(b, (Wm.Domain.Sales.Invoice e) => e.Status, InvoiceStatusMap);   // D2 (ADR-0063)
+        MapEnum(b, (Wm.Domain.Inventory.MaterialMovement e) => e.Reason, MovementReasonMap);   // D3 (ADR-0066)
 
         // ProtocolPdf hat kein "Id" — PK ist die ProtocolId (1:1 zum Protokoll).
         b.Entity<ProtocolPdf>().HasKey(p => p.ProtocolId);
@@ -99,6 +100,12 @@ internal static class WmModelConfig
         b.Entity<Wm.Domain.Sales.QuoteLine>().Property(l => l.Quantity).HasPrecision(10, 2);
         // D2 (ADR-0063): Rechnungsmenge = numeric(10,2) (Migration 036).
         b.Entity<Wm.Domain.Sales.InvoiceLine>().Property(l => l.Quantity).HasPrecision(10, 2);
+        // D3 (ADR-0066): Lagermengen = numeric(12,2) (Migration 037).
+        b.Entity<Wm.Domain.Inventory.Material>().Property(m => m.Stock).HasPrecision(12, 2);
+        b.Entity<Wm.Domain.Inventory.Material>().Property(m => m.MinStock).HasPrecision(12, 2);
+        b.Entity<Wm.Domain.Inventory.MaterialMovement>().Property(m => m.Delta).HasPrecision(12, 2);
+        // Berechnete Anzeige-Eigenschaft, keine Spalte.
+        b.Entity<Wm.Domain.Inventory.Material>().Ignore(m => m.IsLow);
 
         // AuditLog (Migration 018): id ist bigint GENERATED ALWAYS AS IDENTITY —
         // EF muss beim INSERT auf die id verzichten (serverseitig erzeugt).
@@ -199,6 +206,11 @@ internal static class WmModelConfig
         b.Entity<Invoice>().HasOne<Quote>().WithMany()
             .HasForeignKey(i => i.SourceQuoteId).OnDelete(DeleteBehavior.Restrict);
 
+        // D3 (ADR-0066): Lager. material_movement → material (Restrict; Historie bleibt).
+        Org<Wm.Domain.Inventory.Material>(b); Org<Wm.Domain.Inventory.MaterialMovement>(b);
+        b.Entity<Wm.Domain.Inventory.MaterialMovement>().HasOne<Wm.Domain.Inventory.Material>().WithMany()
+            .HasForeignKey(mv => mv.MaterialId).OnDelete(DeleteBehavior.Restrict);
+
         // Navigations-basierte Beziehungen: FK per Konvention korrekt, aber das
         // Löschverhalten muss die DB spiegeln (EF-Default für required wäre Cascade).
         b.Entity<Customer>().HasMany(c => c.Properties).WithOne()
@@ -272,6 +284,13 @@ internal static class WmModelConfig
     {
         [InvoiceStatus.Draft] = "draft", [InvoiceStatus.Issued] = "issued",
         [InvoiceStatus.Paid] = "paid", [InvoiceStatus.Cancelled] = "cancelled",
+    };
+
+    private static readonly Dictionary<Wm.Domain.Inventory.MovementReason, string> MovementReasonMap = new()
+    {
+        [Wm.Domain.Inventory.MovementReason.Purchase] = "purchase",
+        [Wm.Domain.Inventory.MovementReason.Consumption] = "consumption",
+        [Wm.Domain.Inventory.MovementReason.Correction] = "correction",
     };
 
     // ---- Helfer ----

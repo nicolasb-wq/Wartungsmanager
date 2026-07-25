@@ -689,6 +689,51 @@ export interface ReportsApi {
   yearly(year: number): Promise<YearlyReport>
 }
 
+// ---- D3 (ADR-0066): Lager / Material ----
+export type MovementReason = 'purchase' | 'consumption' | 'correction'
+
+export interface MaterialRow {
+  id: string
+  name: string
+  unit: string
+  stock: number
+  minStock: number
+  purchasePriceCents: number
+  salePriceCents: number
+  active: boolean
+  isLow: boolean
+}
+
+export interface MovementView {
+  id: string
+  delta: number
+  reason: MovementReason
+  note: string | null
+  createdAt: string
+}
+
+export interface MaterialDetail extends MaterialRow {
+  movements: MovementView[]
+}
+
+export interface MaterialInput {
+  name: string
+  unit: string
+  minStock: number
+  purchasePriceCents: number
+  salePriceCents: number
+  active: boolean
+}
+
+export interface MaterialsApi {
+  list(): Promise<MaterialRow[]>
+  get(id: string): Promise<MaterialDetail>
+  create(input: MaterialInput): Promise<MaterialDetail>
+  update(id: string, input: MaterialInput): Promise<MaterialDetail>
+  /** Bestandsbewegung buchen: delta > 0 = Zugang, < 0 = Abgang. */
+  addMovement(id: string, m: { delta: number; reason: MovementReason; note?: string }): Promise<MaterialDetail>
+}
+
 /** Checklisten-Vorlage einer Aufgabe (Offline-Start): die Prüfpunkte OHNE Item-Ids.
  *  Der Client cacht sie online, um offline dasselbe Gerüst zu bauen wie der Server. */
 export interface ChecklistItemTemplate {

@@ -17,18 +17,19 @@ import { createMockTechnicians } from './mockTechnicians'
 import { createMockQuotes } from './mockQuotes'
 import { createMockInvoices } from './mockInvoices'
 import { createMockReports } from './mockReports'
+import { createMockMaterials } from './mockMaterials'
 import {
   createHttpAuth, createHttpCustomers, createHttpTasks, createHttpAssets, createHttpProtocols,
   createHttpFeed, createHttpMe, createHttpUsers, createHttpOrgSettings, createHttpAudit,
   createHttpJobs, createHttpReschedule, createHttpTechnicians, createHttpQuotes,
-  createHttpCompanyProfile, createHttpInvoices, createHttpReports,
+  createHttpCompanyProfile, createHttpInvoices, createHttpReports, createHttpMaterials,
 } from './http/httpApis'
 import { isNativePlatform } from './platform'
 import { capacitorSecureStore, webSessionStore } from './refreshStore'
 import type {
   AssetsApi, AuditApi, AuthApi, CustomersApi, FeedApi, JobsApi, MeApi, OrgSettingsApi, ProtocolsApi,
   RescheduleApi, TasksApi, TechniciansApi, UsersApi, QuotesApi, CompanyProfileApi, InvoicesApi,
-  ReportsApi,
+  ReportsApi, MaterialsApi,
 } from './types'
 
 const useReal = import.meta.env.VITE_API_MODE === 'real'
@@ -50,6 +51,7 @@ let quotesApi: QuotesApi
 let companyProfileApi: CompanyProfileApi
 let invoicesApi: InvoicesApi
 let reportsApi: ReportsApi
+let materialsApi: MaterialsApi
 
 if (useReal) {
   // Stufe-2.2: In der nativen App (Capacitor) reist der Refresh-Token im Body und
@@ -75,6 +77,7 @@ if (useReal) {
   companyProfileApi = createHttpCompanyProfile()
   invoicesApi = createHttpInvoices()
   reportsApi = createHttpReports()
+  materialsApi = createHttpMaterials()
 } else {
   authApi = createMockAuth()
   feedApi = createMockFeed()
@@ -121,10 +124,11 @@ if (useReal) {
     listQuotes: () => quotesApi.list(1, 500).then((p) => p.items),
     listDefects: () => protocolsApi.listDefects(),
   })
+  materialsApi = createMockMaterials()
 }
 
 export {
   authApi, customersApi, tasksApi, assetsApi, protocolsApi, feedApi, meApi, usersApi,
   orgSettingsApi, auditApi, jobsApi, rescheduleApi, techniciansApi, quotesApi, companyProfileApi,
-  invoicesApi, reportsApi,
+  invoicesApi, reportsApi, materialsApi,
 }

@@ -3,6 +3,20 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Lager / Materialverwaltung (D3a)** (2026-07-25, ADR-0066): neue Büro-Seiten Lager + Detail.
+   **Artikel** mit Bestand, **Mindestbestand** (Nachbestell-Warnung „nachbestellen"), **Einkaufs-
+   + Verkaufspreis**. **Bestandsbewegungen** (Zugang/Abgang/Korrektur, append-only Historie);
+   der Bestand wird beim Buchen transaktional fortgeschrieben. **Abgang unter 0 wird abgewiesen**
+   (422). Artikel werden **ausgemustert** (aktiv=false) statt gelöscht; Bearbeiten ändert nur die
+   Stammdaten, nie den Bestand. Datenmodell: neue Tabellen `material`/`material_movement`
+   (Migration 037, RLS; material kein DELETE, movement append-only; Mengen numeric(12,2), Geld
+   Cent) — **vorab angekündigt**. **Kein Bezug zu Rechnungen in D3a** (Nutzerwahl mit Verknüpfung
+   → das ist Folge **D3b**: Material in Angebot/Rechnung übernehmen, Abgang bucht automatisch).
+   **Ehrliche Grenze:** kein Lieferanten-/Bestellwesen, keine Chargen/Serien/Mehrlager, kein
+   Lagerwert. **Bewiesen:** +4 Integration (anlegen→Zugang→Abgang→zu-viel-422→Liste-isLow;
+   Bearbeiten ohne Bestandsänderung; fremde Org 0; 401; Schema 27 Entitäten) → 231 Integration;
+   tsc+Build grün, 183 Vitest; **Browser-E2E** `lager-e2e.mjs` (Artikel „nachbestellen" → Zugang 10
+   → Bestand 10, Warnung weg) grün, in `run-all-e2e.sh`.
 - ✅ **Auswertungen (D4)** (2026-07-25, ADR-0065): neue Büro-Seite mit **Jahres-Kennzahlen** über
    die vorhandenen Belege (**keine Datenmodell-Änderung**). Alle vier (Nutzerwahl): **Umsatz**
    (bezahlte Rechnungen, mit Monatsbalken), **Offene Posten** (gestellt/unbezahlt + überfällig),

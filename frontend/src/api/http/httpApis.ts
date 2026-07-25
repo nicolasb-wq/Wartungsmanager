@@ -14,6 +14,7 @@ import type {
   UserInput, UserRole, UsersApi, UserRow, WartungsPhoto,
   QuotesApi, QuoteDetail, QuoteListRow, CompanyProfile, CompanyProfileApi,
   InvoicesApi, InvoiceDetail, InvoiceListRow, ReportsApi, YearlyReport,
+  MaterialsApi, MaterialRow, MaterialDetail,
 } from '../types'
 
 // ---- D1 (ADR-0060): Angebote ----
@@ -48,6 +49,17 @@ export function createHttpInvoices(): InvoicesApi {
 export function createHttpReports(): ReportsApi {
   return {
     yearly: (year) => apiFetch<YearlyReport>(`/reports/yearly?year=${year}`),
+  }
+}
+
+// ---- D3 (ADR-0066): Lager / Material (office-only) ----
+export function createHttpMaterials(): MaterialsApi {
+  return {
+    list: () => apiFetch<MaterialRow[]>('/materials'),
+    get: (id) => apiFetch<MaterialDetail>(`/materials/${id}`),
+    create: (input) => apiFetch<MaterialDetail>('/materials', { method: 'POST', body: input }),
+    update: (id, input) => apiFetch<MaterialDetail>(`/materials/${id}`, { method: 'PUT', body: input }),
+    addMovement: (id, m) => apiFetch<MaterialDetail>(`/materials/${id}/movements`, { method: 'POST', body: m }),
   }
 }
 
