@@ -87,11 +87,21 @@ try {
   await page.getByRole('link', { name: 'Offene Posten' }).first().click()
   await page.waitForURL(/\/offene-posten$/i, { timeout: 15000 })
   const zeile = page.locator('tr', { has: page.getByRole('link', { name: '#1', exact: true }) })
-  await zeile.waitFor({ timeout: 15000 })
+  // Auf den Mahnstand warten (die Liste revalidiert nach dem Mahnen im Hintergrund).
+  await zeile.getByText('Zahlungserinnerung').waitFor({ timeout: 15000 })
   const zeileText = await zeile.textContent()
   check(!!zeileText && zeileText.includes('Zahlungserinnerung') && zeileText.includes('476,00'),
     `Offener Posten mit Mahnstand + Betrag gelistet (${zeileText?.replace(/\s+/g, ' ').trim()})`)
   check((await page.getByText('Davon überfällig').isVisible()), 'Kennzahl „Davon überfällig" sichtbar')
+
+  // Übersicht (Start-Dashboard): Finanzkacheln zeigen die offene/überfällige Rechnung.
+  await page.getByRole('link', { name: 'Übersicht' }).first().click()
+  await page.waitForURL(/\/$/, { timeout: 15000 })
+  const fin = page.getByTestId('dashboard-finanzen')
+  await fin.waitFor({ timeout: 15000 })
+  const finText = await fin.textContent()
+  check(!!finText && finText.includes('Offene Rechnungen') && finText.includes('1 überfällig'),
+    `Dashboard-Finanzkacheln (${finText?.replace(/\s+/g, ' ').trim()})`)
 } catch (e) {
   console.error('FEHLER:', e.message); ok = false
 } finally {

@@ -2,11 +2,12 @@
 // Aufgaben plus eine schlichte /health-Statusanzeige der API.
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { customersApi, tasksApi } from '../api'
+import { customersApi, invoicesApi, tasksApi } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import { RetentionNotice } from '../components/RetentionNotice'
 import { ampelFor } from '../lib/ampel'
 import { localDay } from '../lib/plan'
+import { formatCents } from '../lib/money'
 
 async function fetchHealth(): Promise<{ status: string }> {
   // Absichtlich same-origin /health (kein VITE_API_BASE): hinter Caddy proxyt
@@ -32,7 +33,11 @@ export default function Dashboard() {
   const { data: tasks } = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
   // Datenaufbewahrung (ADR-0038): fällige Kandidaten dem Admin auf der Landeseite
   // zeigen. Nur für Admins abfragen (der Endpoint ist admin-gated).
-  const { isAdmin } = useAuth()
+  const { isAdmin, isOffice } = useAuth()
+  // Finanzüberblick (Offene Posten) — nur fürs Büro (der Endpoint ist office-gated).
+  const { data: open } = useQuery({
+    queryKey: ['invoices', 'open'], queryFn: () => invoicesApi.openItems(), enabled: isOffice,
+  })
   const { data: retention } = useQuery({
     queryKey: ['retention'], queryFn: customersApi.retentionCandidates, enabled: isAdmin,
   })
@@ -62,6 +67,27 @@ export default function Dashboard() {
           <p className="mt-1 text-2xl font-semibold text-(--color-overdue)">{ueberfaellig}</p>
         </Link>
       </div>
+      {/* Finanzüberblick — nur Büro. Offene Posten + davon überfällig, verlinkt in die Liste. */}
+      {isOffice && (
+        <div className="mt-4 grid gap-3 sm:grid-cols-2" data-testid="dashboard-finanzen">
+          <Link to="/offene-posten"
+            className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4 hover:border-(--color-accent)">
+            <p className="text-sm text-(--color-ink-muted)">Offene Rechnungen</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums">{formatCents(open?.openTotalCents ?? 0)}</p>
+            <p className="text-xs text-(--color-ink-muted)">{open?.count ?? 0} offen</p>
+          </Link>
+          <Link to="/offene-posten"
+            className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4 hover:border-(--color-accent)">
+            <p className="text-sm text-(--color-ink-muted)">Davon überfällig</p>
+            <p className={`mt-1 text-2xl font-semibold tabular-nums ${
+              (open?.overdueCount ?? 0) > 0 ? 'text-(--color-overdue)' : ''}`}>
+              {formatCents(open?.overdueOpenCents ?? 0)}
+            </p>
+            <p className="text-xs text-(--color-ink-muted)">{open?.overdueCount ?? 0} überfällig</p>
+          </Link>
+        </div>
+      )}
+
       <div className="mt-4 flex items-center gap-3 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
         <span className={`plakette ${zustand.farbe}`}>API</span>
         <div>
