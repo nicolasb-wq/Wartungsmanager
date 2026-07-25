@@ -6,6 +6,8 @@ import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
 import type { DefectStatus , DefectSeverity} from '../api/types'
 import { DEFECT_TRANSITIONS } from '../lib/defectTransitions'
+import StatusBadge from '../components/StatusBadge'
+import { DEFECT_TONE } from '../lib/statusBadge'
 
 const SEVERITY_LABEL: Record<DefectSeverity, { text: string; cls: string }> = {
   high: { text: 'Hoch', cls: 'text-(--color-overdue) border-(--color-overdue)' },
@@ -86,9 +88,7 @@ export default function Verkaufschancen() {
             {!isOffice || DEFECT_TRANSITIONS[d.status].length === 0 ? (
               /* Techniker (nur Lesen) ODER terminal (done/dismissed, DefectStateMachine)
                  — Status nur als Anzeige, keine Auswahl. */
-              <span className="rounded border border-(--color-line) px-2 py-1 text-sm text-(--color-ink-muted)">
-                {STATUS_LABEL[d.status]}
-              </span>
+              <StatusBadge tone={DEFECT_TONE[d.status]} label={STATUS_LABEL[d.status]} testid="chance-status" />
             ) : (
               <select value={d.status} aria-label="Status der Verkaufschance ändern"
                 onChange={(e) => setStatus.mutate({ id: d.id, status: e.target.value as DefectStatus })}

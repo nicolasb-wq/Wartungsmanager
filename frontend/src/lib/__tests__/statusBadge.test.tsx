@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import StatusBadge, { type StatusTone } from '../../components/StatusBadge'
-import { INVOICE_TONE, QUOTE_TONE } from '../statusBadge'
+import { DEFECT_TONE, INVOICE_TONE, QUOTE_TONE } from '../statusBadge'
 
 const TONES: StatusTone[] = ['ok', 'due', 'over', 'info', 'active', 'idle']
 
@@ -22,6 +22,13 @@ describe('Status-Zuordnung', () => {
     for (const tone of Object.values(INVOICE_TONE)) expect(TONES).toContain(tone)
     expect(INVOICE_TONE.paid).toBe('ok')
     expect(INVOICE_TONE.cancelled).toBe('idle')
+  })
+
+  it('Mangel/Chance: alle vier Status haben einen gültigen Ton', () => {
+    expect(Object.keys(DEFECT_TONE).sort()).toEqual(['dismissed', 'done', 'open', 'quoted'])
+    for (const tone of Object.values(DEFECT_TONE)) expect(TONES).toContain(tone)
+    expect(DEFECT_TONE.done).toBe('ok')
+    expect(DEFECT_TONE.dismissed).toBe('idle')
   })
 })
 
