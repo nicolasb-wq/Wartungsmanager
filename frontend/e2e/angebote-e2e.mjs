@@ -51,6 +51,13 @@ try {
     signerName: null, signatureDataUrl: null, customerAbsent: true, completedOn: today,
   } })
   check(done.status() === 200, `Protokoll abgeschlossen (${done.status()})`)
+  // D1c — Absenderangaben setzen, damit das PDF sie im Kopf/Fuß trägt (Render-Pfad).
+  await R.put(`${API}/org/company`, { headers: auth(), data: {
+    street: 'Handwerkerweg 5', postalCode: '20095', city: 'Hamburg',
+    phone: '040 1234567', email: 'info@angebot-gmbh.de',
+    vatId: 'DE123456789', taxNumber: '12/345/67890',
+  } })
+
   const defects = await (await R.get(`${API}/defects`, { headers: auth() })).json()
   const defect = defects.find((d) => d.customerName === 'Familie Sanft')
   check(!!defect && defect.status === 'open', `Mangel steht auf „offen" (${defect?.status})`)

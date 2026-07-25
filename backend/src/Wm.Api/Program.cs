@@ -326,6 +326,7 @@ app.MapAuthEndpoints();
 app.MapMeEndpoints();
 app.MapUserEndpoints();
 app.MapOrgSettingsEndpoints();
+app.MapCompanyEndpoints();   // D1c: Absenderangaben des Betriebs (admin-only)
 app.MapAuditEndpoints();
 app.MapCustomerEndpoints();
 app.MapAssetEndpoints();

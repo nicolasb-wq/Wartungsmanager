@@ -33,6 +33,9 @@ public sealed class QuotePdfService(WmDbContext ctx, IProtocolPdfRenderer render
                     q.Number, q.Status, q.TaxRatePercent, q.SmallBusiness, q.Title, q.Notes, q.CreatedAt,
                     OrgName = o.Name, CustomerName = c.DisplayName,
                     c.Street, c.PostalCode, c.City,
+                    // D1c — Absenderangaben des Betriebs für den PDF-Kopf/-Fuß.
+                    o.CompanyStreet, o.CompanyPostalCode, o.CompanyCity,
+                    o.CompanyPhone, o.CompanyEmail, o.VatId, o.TaxNumber,
                 }).SingleOrDefaultAsync(ct);
 
             if (head is null)
@@ -54,7 +57,10 @@ public sealed class QuotePdfService(WmDbContext ctx, IProtocolPdfRenderer render
                 Notes: head.Notes,
                 TaxRatePercent: head.TaxRatePercent,
                 SmallBusiness: head.SmallBusiness,
-                Lines: lines);
+                Lines: lines,
+                Sender: new QuoteHtmlDocument.Sender(
+                    head.CompanyStreet, head.CompanyPostalCode, head.CompanyCity,
+                    head.CompanyPhone, head.CompanyEmail, head.VatId, head.TaxNumber));
 
             var html = QuoteHtmlDocument.Render(model);
             return await renderer.RenderAsync(html, ct);

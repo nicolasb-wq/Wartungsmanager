@@ -220,6 +220,22 @@ export interface OrgSettings {
   smallBusiness: boolean
 }
 
+/** D1c (ADR-0062): Absenderangaben des Betriebs fürs Angebots-PDF (admin-only). */
+export interface CompanyProfile {
+  street: string | null
+  postalCode: string | null
+  city: string | null
+  phone: string | null
+  email: string | null
+  vatId: string | null
+  taxNumber: string | null
+}
+
+export interface CompanyProfileApi {
+  get(): Promise<CompanyProfile>
+  update(profile: CompanyProfile): Promise<CompanyProfile>
+}
+
 export interface OrgSettingsApi {
   get(): Promise<OrgSettings>
   update(settings: OrgSettings): Promise<OrgSettings>

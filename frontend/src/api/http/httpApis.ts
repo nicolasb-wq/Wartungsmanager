@@ -12,7 +12,7 @@ import type {
   DigestPreview, Protocol, ProtocolItem, ProtocolsApi, ReminderRun, RescheduleApi, RescheduleView,
   RetentionInfo, Room, TasksApi, Technician, TechnicianMessage, TechnicianOverview, TechniciansApi,
   UserInput, UserRole, UsersApi, UserRow, WartungsPhoto,
-  QuotesApi, QuoteDetail, QuoteListRow,
+  QuotesApi, QuoteDetail, QuoteListRow, CompanyProfile, CompanyProfileApi,
 } from '../types'
 
 // ---- D1 (ADR-0060): Angebote ----
@@ -34,6 +34,14 @@ export function createHttpOrgSettings(): OrgSettingsApi {
   return {
     get: () => apiFetch<OrgSettings>('/org/settings'),
     update: (settings: OrgSettings) => apiFetch<OrgSettings>('/org/settings', { method: 'PUT', body: settings }),
+  }
+}
+
+// ---- D1c: Absenderangaben des Betriebs (admin-only) ----
+export function createHttpCompanyProfile(): CompanyProfileApi {
+  return {
+    get: () => apiFetch<CompanyProfile>('/org/company'),
+    update: (profile: CompanyProfile) => apiFetch<CompanyProfile>('/org/company', { method: 'PUT', body: profile }),
   }
 }
 

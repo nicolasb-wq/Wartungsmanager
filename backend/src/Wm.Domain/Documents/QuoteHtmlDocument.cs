@@ -25,13 +25,19 @@ public static class QuoteHtmlDocument
 {
     public sealed record LineView(string Description, decimal Quantity, int UnitPriceCents);
 
+    /// <summary>D1c — Absenderangaben des Betriebs; alle optional, nur Gesetztes wird gedruckt.</summary>
+    public sealed record Sender(
+        string? Street, string? PostalCode, string? City,
+        string? Phone, string? Email, string? VatId, string? TaxNumber);
+
     public sealed record Model(
         string OrgName,
         int Number, bool IsDraft, DateOnly CreatedOn,
         string CustomerName, string? CustomerAddress,
         string? Title, string? Notes,
         int TaxRatePercent, bool SmallBusiness,
-        IReadOnlyList<LineView> Lines);
+        IReadOnlyList<LineView> Lines,
+        Sender? Sender = null);
 
     public static string Render(Model m)
     {
@@ -45,9 +51,19 @@ public static class QuoteHtmlDocument
 
         if (m.IsDraft) sb.Append("<div class=\"entwurf\">ENTWURF</div>");
 
-        // ---- Kopf: Betrieb + Dokumenttitel ----
+        // ---- Kopf: Betrieb (+ Anschrift/Kontakt) + Dokumenttitel ----
         sb.Append("<header class=\"kopf\">");
+        sb.Append("<div class=\"absender\">");
         sb.Append($"<div class=\"orgname\">{Esc(m.OrgName)}</div>");
+        var s = m.Sender;
+        if (s is not null)
+        {
+            AppendSenderLine(sb, s.Street);
+            AppendSenderLine(sb, CityLine(s.PostalCode, s.City));
+            AppendSenderLine(sb, s.Phone is null ? null : "Tel. " + s.Phone);
+            AppendSenderLine(sb, s.Email);
+        }
+        sb.Append("</div>");
         sb.Append($"<div class=\"doktitel\"><h1>Angebot</h1><div class=\"nr\">Nr. {m.Number}</div></div>");
         sb.Append("</header>");
 
@@ -92,9 +108,29 @@ public static class QuoteHtmlDocument
         if (!string.IsNullOrWhiteSpace(m.Notes))
             sb.Append($"<div class=\"notiz\"><strong>Hinweis</strong><p>{Esc(m.Notes!)}</p></div>");
 
-        sb.Append("<footer>Erstellt mit Wartungsmanager</footer>");
+        // ---- Fußzeile: Steuer-Identität (falls gesetzt) + dezentes Marketing ----
+        var steuer = new[]
+        {
+            m.Sender?.VatId is { } v ? "USt-IdNr.: " + v : null,
+            m.Sender?.TaxNumber is { } t ? "Steuernr.: " + t : null,
+        }.Where(x => x is not null).Select(x => Esc(x!)).ToArray();
+        sb.Append("<footer>");
+        if (steuer.Length > 0) sb.Append(string.Join(" · ", steuer)).Append(" · ");
+        sb.Append("Erstellt mit Wartungsmanager</footer>");
         sb.Append("</body></html>");
         return sb.ToString();
+    }
+
+    private static void AppendSenderLine(StringBuilder sb, string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+            sb.Append($"<div class=\"absender-zeile\">{Esc(value)}</div>");
+    }
+
+    private static string? CityLine(string? plz, string? city)
+    {
+        var s = string.Join(" ", new[] { plz, city }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        return s.Length == 0 ? null : s;
     }
 
     /// <summary>Menge deutsch: ganze Zahlen ohne Nachkomma, sonst mit Komma und ohne
@@ -154,6 +190,7 @@ public static class QuoteHtmlDocument
                    color: rgba(194,59,46,0.10); transform: rotate(-24deg); z-index: 0; }
         .kopf { display: flex; justify-content: space-between; align-items: flex-start; }
         .orgname { font-size: 14pt; font-weight: 700; }
+        .absender-zeile { font-size: 9pt; color: #5b6672; margin-top: 0.5mm; }
         .doktitel { text-align: right; }
         h1 { font-size: 16pt; margin: 0; }
         .nr { color: #5b6672; }

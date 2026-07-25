@@ -9,7 +9,7 @@ import { createMockAssets } from './mockAssets'
 import { createMockProtocols } from './mockProtocols'
 import { createMockAuth } from './mockAuth'
 import { createMockFeed } from './mockFeed'
-import { createMockMe, createMockOrgSettings, createMockUsers } from './mockUsers'
+import { createMockCompanyProfile, createMockMe, createMockOrgSettings, createMockUsers } from './mockUsers'
 import { createMockAudit } from './mockAudit'
 import { createMockJobs } from './mockJobs'
 import { createMockReschedule } from './mockReschedule'
@@ -19,12 +19,13 @@ import {
   createHttpAuth, createHttpCustomers, createHttpTasks, createHttpAssets, createHttpProtocols,
   createHttpFeed, createHttpMe, createHttpUsers, createHttpOrgSettings, createHttpAudit,
   createHttpJobs, createHttpReschedule, createHttpTechnicians, createHttpQuotes,
+  createHttpCompanyProfile,
 } from './http/httpApis'
 import { isNativePlatform } from './platform'
 import { capacitorSecureStore, webSessionStore } from './refreshStore'
 import type {
   AssetsApi, AuditApi, AuthApi, CustomersApi, FeedApi, JobsApi, MeApi, OrgSettingsApi, ProtocolsApi,
-  RescheduleApi, TasksApi, TechniciansApi, UsersApi, QuotesApi,
+  RescheduleApi, TasksApi, TechniciansApi, UsersApi, QuotesApi, CompanyProfileApi,
 } from './types'
 
 const useReal = import.meta.env.VITE_API_MODE === 'real'
@@ -43,6 +44,7 @@ let jobsApi: JobsApi
 let rescheduleApi: RescheduleApi
 let techniciansApi: TechniciansApi
 let quotesApi: QuotesApi
+let companyProfileApi: CompanyProfileApi
 
 if (useReal) {
   // Stufe-2.2: In der nativen App (Capacitor) reist der Refresh-Token im Body und
@@ -65,12 +67,14 @@ if (useReal) {
   rescheduleApi = createHttpReschedule()
   techniciansApi = createHttpTechnicians()
   quotesApi = createHttpQuotes()
+  companyProfileApi = createHttpCompanyProfile()
 } else {
   authApi = createMockAuth()
   feedApi = createMockFeed()
   meApi = createMockMe()
   usersApi = createMockUsers()
   orgSettingsApi = createMockOrgSettings()
+  companyProfileApi = createMockCompanyProfile()
   auditApi = createMockAudit()
   jobsApi = createMockJobs()
   rescheduleApi = createMockReschedule()
@@ -98,5 +102,5 @@ if (useReal) {
 
 export {
   authApi, customersApi, tasksApi, assetsApi, protocolsApi, feedApi, meApi, usersApi,
-  orgSettingsApi, auditApi, jobsApi, rescheduleApi, techniciansApi, quotesApi,
+  orgSettingsApi, auditApi, jobsApi, rescheduleApi, techniciansApi, quotesApi, companyProfileApi,
 }

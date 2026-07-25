@@ -2,6 +2,7 @@
 // gilt als Admin (Chef), damit die Benutzerverwaltung im Demo sichtbar ist. Die
 // echte Rollen-/RLS-/Passwortlogik steckt im Backend und wird im Real-Modus gefahren.
 import type {
+  CompanyProfile, CompanyProfileApi,
   Me, MeApi, OrgSettings, OrgSettingsApi, UserInput, UserRole, UsersApi, UserRow,
 } from './types'
 
@@ -38,6 +39,24 @@ export function createMockOrgSettings(): OrgSettingsApi {
       demoOrg.quoteTaxRatePercent = settings.quoteTaxRatePercent
       demoOrg.smallBusiness = settings.smallBusiness
       return { ...demoOrg }
+    },
+  }
+}
+
+// D1c: Absenderangaben des Betriebs (Demo). Vorbefüllt, damit das Angebots-PDF
+// in der Vorführung gleich einen echten Absender trägt.
+const demoCompany: CompanyProfile = {
+  street: 'Handwerkerweg 5', postalCode: '20095', city: 'Hamburg',
+  phone: '040 1234567', email: 'info@demo-betrieb.de',
+  vatId: 'DE123456789', taxNumber: '12/345/67890',
+}
+
+export function createMockCompanyProfile(): CompanyProfileApi {
+  return {
+    async get() { return { ...demoCompany } },
+    async update(profile: CompanyProfile) {
+      Object.assign(demoCompany, profile)
+      return { ...demoCompany }
     },
   }
 }

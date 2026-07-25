@@ -4,12 +4,12 @@
 // Benutzerverwaltung) kommen hier dazu.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { auditApi, customersApi, feedApi, jobsApi, orgSettingsApi, usersApi } from '../api'
+import { auditApi, companyProfileApi, customersApi, feedApi, jobsApi, orgSettingsApi, usersApi } from '../api'
 import { calendarSubscribeLinks } from '../lib/calendarLinks'
 import { formatLeadDays, parseLeadDays, sameLeadDays } from '../lib/reminderLeadDays'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
-import type { DigestPreview, OrgSettings, ReminderRun, UserRole, UserRow } from '../api/types'
+import type { CompanyProfile, DigestPreview, OrgSettings, ReminderRun, UserRole, UserRow } from '../api/types'
 
 const PROTOKOLL_SEITE = 20
 
@@ -26,6 +26,7 @@ export default function Einstellungen() {
       <h1 className="text-xl font-semibold">Einstellungen</h1>
       <KalenderAbo />
       {isAdmin && <VersandEinstellungen />}
+      {isAdmin && <BetriebsAngaben />}
       {isAdmin && <AngebotEinstellungen />}
       {isAdmin && <Benutzerverwaltung />}
       {isAdmin && <Datenaufbewahrung />}
@@ -318,6 +319,86 @@ function VersandEinstellungen() {
                 <pre className="mt-1 whitespace-pre-wrap font-sans text-(--color-ink-muted)">{vorschau.body}</pre>
               </div>
             )
+        )}
+      </div>
+    </div>
+  )
+}
+
+// D1c (ADR-0062): Betriebsangaben (Absender) — Anschrift, Kontakt, Steuer-Identität.
+// Erscheinen im Angebots-PDF (Kopf/Fuß). Alle Felder optional; leer bleibt leer.
+const COMPANY_FIELDS: { key: keyof CompanyProfile; label: string; placeholder: string }[] = [
+  { key: 'street', label: 'Straße & Hausnr.', placeholder: 'z. B. Handwerkerweg 5' },
+  { key: 'postalCode', label: 'PLZ', placeholder: 'z. B. 20095' },
+  { key: 'city', label: 'Ort', placeholder: 'z. B. Hamburg' },
+  { key: 'phone', label: 'Telefon', placeholder: 'z. B. 040 1234567' },
+  { key: 'email', label: 'E-Mail', placeholder: 'z. B. info@betrieb.de' },
+  { key: 'vatId', label: 'USt-IdNr.', placeholder: 'z. B. DE123456789' },
+  { key: 'taxNumber', label: 'Steuernummer', placeholder: 'z. B. 12/345/67890' },
+]
+
+function BetriebsAngaben() {
+  const { data, isPending } = useQuery({ queryKey: ['company-profile'], queryFn: companyProfileApi.get })
+  const qc = useQueryClient()
+  const [form, setForm] = useState<CompanyProfile | null>(null)
+  useEffect(() => { if (data) setForm(data) }, [data])
+
+  const save = useMutation({
+    mutationFn: (p: CompanyProfile) => companyProfileApi.update(p),
+    onSuccess: (p) => { setForm(p); qc.setQueryData(['company-profile'], p) },
+  })
+
+  if (isPending || !form) {
+    return (
+      <div className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
+        <h2 className="font-semibold">Betriebsangaben (Absender)</h2>
+        <p role="status" className="mt-2 text-sm text-(--color-ink-muted)">Lädt …</p>
+      </div>
+    )
+  }
+
+  const emailUngueltig = !!form.email?.trim() && !/^[^\s@]+@[^\s@]+$/.test(form.email.trim())
+  const geaendert = !data || COMPANY_FIELDS.some((f) => (form[f.key] ?? '') !== (data[f.key] ?? ''))
+  const set = (key: keyof CompanyProfile, value: string) =>
+    setForm({ ...form, [key]: value })
+
+  return (
+    <div className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
+      <h2 className="font-semibold">Betriebsangaben (Absender)</h2>
+      <p className="mt-1 text-sm text-(--color-ink-muted)">
+        Erscheinen als Absender im Angebots-PDF (Kopf und Fußzeile). Alles optional — leere
+        Felder werden nicht gedruckt.
+      </p>
+
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {COMPANY_FIELDS.map((f) => (
+          <label key={f.key} className="block text-sm text-(--color-ink-muted)">
+            {f.label}
+            <input
+              value={form[f.key] ?? ''} placeholder={f.placeholder}
+              onChange={(e) => set(f.key, e.target.value)}
+              aria-invalid={f.key === 'email' && emailUngueltig}
+              className={`mt-1 w-full rounded border px-3 py-2 text-sm bg-(--color-surface) ${
+                f.key === 'email' && emailUngueltig ? 'border-(--color-overdue)' : 'border-(--color-line)'}`} />
+          </label>
+        ))}
+      </div>
+
+      <div className="mt-4 flex items-center gap-3">
+        <button
+          disabled={emailUngueltig || save.isPending || !geaendert}
+          onClick={() => save.mutate(form)}
+          className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
+          {save.isPending ? 'Speichert …' : 'Speichern'}
+        </button>
+        {save.isSuccess && !save.isPending && (
+          <span role="status" className="text-sm text-(--color-ok)">Gespeichert ✓</span>
+        )}
+        {emailUngueltig && <span className="text-sm text-(--color-warn)">Bitte eine gültige E-Mail angeben.</span>}
+        {save.isError && (
+          <span role="alert" className="text-sm text-(--color-overdue)">
+            {save.error instanceof ApiError ? save.error.message : 'Speichern fehlgeschlagen.'}
+          </span>
         )}
       </div>
     </div>

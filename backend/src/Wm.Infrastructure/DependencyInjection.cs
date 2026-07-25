@@ -101,6 +101,7 @@ public static class DependencyInjection
         services.AddScoped<AuthService>();
         services.AddScoped<UserService>();          // AP 2.x: Benutzerverwaltung (admin-only)
         services.AddScoped<OrgSettingsService>();   // D4: Versand-/Testmodus-Einstellungen (admin-only)
+        services.AddScoped<CompanyProfileService>();   // D1c: Absenderangaben (admin-only)
         return services;
     }
 

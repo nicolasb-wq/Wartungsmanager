@@ -3,6 +3,21 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Betriebsangaben (Absender) fürs Angebots-PDF (D1c)** (2026-07-25, ADR-0062): schließt die
+   ehrliche Grenze aus D1b — das PDF trägt jetzt einen **echten Absender**. Neuer Admin-Abschnitt
+   „Betriebsangaben" unter Einstellungen (Anschrift, Telefon, E-Mail, USt-IdNr., Steuernummer);
+   erscheinen im PDF-Kopf (Anschrift/Kontakt) und -Fuß (Steuer-IDs), **nur was gesetzt ist**,
+   HTML-escaped. Datenmodell: `organization` += 7 optionale Spalten (Migration 035, **vorab
+   angekündigt**). **Eigener Endpoint** `GET/PUT /org/company` (admin-only, org-scoped) statt
+   die OrgSettings zu überladen; leere Eingaben → null; E-Mail grob geprüft (ein „@"). **Ehrliche
+   Grenze:** kein Logo; **„Ich bin kein Anwalt"** — welche Pflichtangaben ein Angebot/eine
+   Rechnung tragen muss und der § 19-Wortlaut gehören mit dem Steuerberater abgestimmt; E-Mail-
+   Prüfung bewusst grob. **Bewiesen:** +1 Unit (Absenderblock: Kopf/Fuß, nur-gesetzt, escaped,
+   teilweise) → 229 Unit; +4 Integration (Default leer→setzen→lesen mit Trim→null, ungültige
+   E-Mail 422, fremde Org 0, 401) → 215 Integration; tsc+Build grün, 183 Vitest; **Browser-E2E**
+   `angebote-e2e.mjs` erweitert (Absender per API gesetzt → PDF rendert mit Kopf/Fuß, ~49 KB
+   `%PDF-` statt ~44 KB) grün. **GitHub:** ab dieser Sitzung wird nach jedem Increment auf
+   `nicolasb-wq/Wartungsmanager` (master) gepusht (löst die ZIP-Übergabe ab).
 - ✅ **Angebot als PDF (D1b)** (2026-07-25, ADR-0061): das Bildschirm-Angebot aus D1 ist jetzt
    als **PDF herunterladbar** (Knopf auf der Angebots-Detailseite). Nutzt dieselbe erprobte
    Pipeline wie das Protokoll-PDF (HTML-Vorlage in der Domäne → headless Chromium über die

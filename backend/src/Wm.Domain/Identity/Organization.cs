@@ -28,5 +28,14 @@ public class Organization
     public int QuoteTaxRatePercent { get; set; } = 19;
     /// <summary>D1 (ADR-0060): Kleinunternehmer (§19 UStG) ⇒ neue Angebote weisen keine MwSt aus.</summary>
     public bool SmallBusiness { get; set; }
+    /// <summary>D1c (ADR-0062): Absenderangaben des Betriebs fürs Angebots-PDF (Migration 035).
+    /// Alle optional — ein frisch registrierter Betrieb hat sie noch nicht.</summary>
+    public string? CompanyStreet { get; set; }
+    public string? CompanyPostalCode { get; set; }
+    public string? CompanyCity { get; set; }
+    public string? CompanyPhone { get; set; }
+    public string? CompanyEmail { get; set; }
+    public string? VatId { get; set; }        // USt-IdNr.
+    public string? TaxNumber { get; set; }     // Steuernummer
     public DateTimeOffset CreatedAt { get; set; }
 }
