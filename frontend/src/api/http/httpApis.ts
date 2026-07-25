@@ -15,7 +15,8 @@ import type {
   QuotesApi, QuoteDetail, QuoteListRow, CompanyProfile, CompanyProfileApi, LegalApi, LegalTexts,
   SendDocumentEmailResult,
   InvoicesApi, InvoiceDetail, InvoiceListRow, ReminderResult, ReminderRunSummary, OpenItemsSummary,
-  CustomerInvoices, ContractsApi, ContractDetail, ContractListRow, ContractRevenueSummary, ReportsApi, YearlyReport,
+  CustomerInvoices, ContractsApi, ContractDetail, ContractListRow, ContractRevenueSummary, ContractAssetRow,
+  ReportsApi, YearlyReport,
   MaterialsApi, MaterialRow, MaterialDetail,
 } from '../types'
 
@@ -78,6 +79,11 @@ export function createHttpContracts(): ContractsApi {
     downloadPdf: (id) => apiFetchBlob(`/contracts/${id}/pdf`),
     summary: (windowDays) =>
       apiFetch<ContractRevenueSummary>(`/contracts/summary${windowDays ? `?windowDays=${windowDays}` : ''}`),
+    assets: (id) => apiFetch<ContractAssetRow[]>(`/contracts/${id}/assets`),
+    setAssets: (id, assetIds) =>
+      apiFetch<ContractAssetRow[]>(`/contracts/${id}/assets`, { method: 'PUT', body: { assetIds } }),
+    generatePlans: (id) =>
+      apiFetch<{ created: number }>(`/contracts/${id}/assets/plans`, { method: 'POST', body: {} }),
   }
 }
 

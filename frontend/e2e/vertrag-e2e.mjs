@@ -78,6 +78,20 @@ try {
   const sum = await (await R.get(`${API}/contracts/summary`, { headers: auth() })).json()
   check(sum.activeCount === 1 && sum.arrCents === 30000 && sum.mrrCents === 2500,
     `MRR/ARR aus aktivem Vertrag (ARR ${sum.arrCents}, MRR ${sum.mrrCents})`)
+
+  // Anlagen-Abdeckung (P7): Objekt + Anlage anlegen, dem Vertrag zuordnen, Plan erzeugen.
+  const custId = (await (await R.get(`${API}/contracts/${contractId}`, { headers: auth() })).json()).customerId
+  const prop = await (await R.post(`${API}/customers/${custId}/properties`, {
+    headers: auth(), data: { label: 'Haupthaus', street: null, postalCode: '20095', city: 'HH', accessNotes: null },
+  })).json()
+  const asset = await (await R.post(`${API}/properties/${prop.id}/assets`, {
+    headers: auth(), data: { roomId: null, categoryId: null, label: 'Gastherme', manufacturer: null, model: null, serialNumber: null, installedOn: null },
+  })).json()
+  await R.put(`${API}/contracts/${contractId}/assets`, { headers: auth(), data: { assetIds: [asset.id] } })
+  const cover = await (await R.get(`${API}/contracts/${contractId}/assets`, { headers: auth() })).json()
+  check(cover.length === 1 && cover[0].inContract === true, `Anlage dem Vertrag zugeordnet`)
+  const gen = await (await R.post(`${API}/contracts/${contractId}/assets/plans`, { headers: auth(), data: {} })).json()
+  check(gen.created === 1, `Wartungsplan aus Vertrag erzeugt (${gen.created})`)
 } catch (e) {
   console.error('FEHLER:', e.message); ok = false
 } finally {

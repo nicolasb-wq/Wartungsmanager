@@ -134,6 +134,17 @@ if (useReal) {
     taxSettings: () => orgSettingsApi.get().then((s) => ({
       taxRatePercent: s.quoteTaxRatePercent, smallBusiness: s.smallBusiness,
     })),
+    // P7: Anlagen des Kunden über Objekte einsammeln (Demo — Intervall pauschal 12 Monate).
+    customerAssets: async (customerId) => {
+      const props = await assetsApi.propertiesByCustomer(customerId)
+      const perProp = await Promise.all(props.map(async (p) => {
+        const assets = await assetsApi.assetsByProperty(p.id)
+        return assets.map((a) => ({
+          assetId: a.id, label: a.label, propertyLabel: p.label, defaultIntervalMonths: 12,
+        }))
+      }))
+      return perProp.flat()
+    },
   })
   // D4: Auswertungs-Mock aggregiert aus den Mock-Listen (Rechnungen/Angebote/Mängel).
   reportsApi = createMockReports({

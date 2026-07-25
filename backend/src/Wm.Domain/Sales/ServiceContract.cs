@@ -42,6 +42,17 @@ public class ServiceContract : ITenantEntity
     public DateTimeOffset CreatedAt { get; set; }
 }
 
+/// <summary>Anlagen-Abdeckung (ADR-0076 P7) — verknüpft einen Vertrag mit einer Anlage (m:n). Eine
+/// Anlage darf in mehreren Verträgen stehen; die Eindeutigkeit gilt je (Vertrag, Anlage).</summary>
+public class ServiceContractAsset : ITenantEntity
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid ServiceContractId { get; set; }
+    public Guid AssetId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
 /// <summary>
 /// Wartungsvertrag (ADR-0076) — reine Laufzeit-/Abrechnungs-Mathematik, getrennt von IO/DB und daher
 /// unit-testbar. „Ein Preis je Intervall": der hinterlegte <see cref="ServiceContract.PriceCents"/>

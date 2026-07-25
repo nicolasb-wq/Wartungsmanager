@@ -98,6 +98,7 @@ public sealed class SchemaMappingTests(PostgresFixture fx)
             "invoice", "invoice_line",   // ADR-0063 (D2): Rechnungen
             "invoice_payment",   // ADR-0071: Zahlungen
             "service_contract",   // ADR-0076: Wartungsverträge
+            "service_contract_asset",   // ADR-0076 P7: Anlagen-Abdeckung
             "material", "material_movement",   // ADR-0066 (D3): Lager
         ];
         foreach (var t in expected)

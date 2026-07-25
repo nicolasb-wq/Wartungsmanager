@@ -150,10 +150,78 @@ export default function VertragDetail() {
         </div>
       )}
 
+      {/* Anlagen-Abdeckung (P7) */}
+      <VertragAnlagen contractId={id} />
+
       {bearbeiten && (
         <VertragForm initial={c} onClose={() => setBearbeiten(false)} onSaved={invalidate} />
       )}
     </section>
+  )
+}
+
+/** P7 — welche Anlagen des Kunden deckt der Vertrag ab; zuordnen + Wartungspläne erzeugen. */
+function VertragAnlagen({ contractId }: { contractId: string }) {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['contract-assets', contractId], queryFn: () => contractsApi.assets(contractId) })
+  const setAssets = useMutation({
+    mutationFn: (ids: string[]) => contractsApi.setAssets(contractId, ids),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['contract-assets', contractId] }),
+  })
+  const genPlans = useMutation({
+    mutationFn: () => contractsApi.generatePlans(contractId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['contract-assets', contractId] }),
+  })
+
+  const rows = q.data ?? []
+  const toggle = (assetId: string, on: boolean) => {
+    const current = rows.filter((r) => r.inContract).map((r) => r.assetId)
+    const next = on ? [...current, assetId] : current.filter((a) => a !== assetId)
+    setAssets.mutate(next)
+  }
+  const abgedeckt = rows.filter((r) => r.inContract)
+  const ohnePlan = abgedeckt.filter((r) => !r.hasActivePlan).length
+
+  return (
+    <div className="mt-6" data-testid="vertrag-anlagen">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-(--color-ink-muted)">Abgedeckte Anlagen</h2>
+        {ohnePlan > 0 && (
+          <button onClick={() => genPlans.mutate()} disabled={genPlans.isPending} data-testid="vertrag-plaene-erzeugen"
+            className="rounded border border-(--color-line) px-3 py-1.5 text-sm font-medium disabled:opacity-40">
+            {genPlans.isPending ? 'Erzeugt …' : `Wartungspläne erzeugen (${ohnePlan})`}
+          </button>
+        )}
+      </div>
+
+      {q.isPending && <p role="status" className="mt-2 text-sm text-(--color-ink-muted)">Lädt …</p>}
+      {q.isError && <p role="alert" className="mt-2 text-sm text-(--color-warn)">Anlagen konnten nicht geladen werden.</p>}
+      {q.data && rows.length === 0 && (
+        <p className="mt-2 text-sm text-(--color-ink-muted)">Für diesen Kunden sind keine Anlagen erfasst.</p>
+      )}
+      {rows.length > 0 && (
+        <ul className="mt-2 divide-y divide-(--color-line) rounded-lg border border-(--color-line) bg-(--color-surface-raised)">
+          {rows.map((r) => (
+            <li key={r.assetId} className="flex items-center justify-between gap-3 p-2.5 text-sm">
+              <label className="flex min-w-0 items-center gap-2">
+                <input type="checkbox" checked={r.inContract} disabled={setAssets.isPending}
+                  onChange={(e) => toggle(r.assetId, e.target.checked)}
+                  aria-label={`${r.label} abdecken`} />
+                <span className="min-w-0 truncate">{r.label} <span className="text-(--color-ink-muted)">· {r.propertyLabel}</span></span>
+              </label>
+              {r.inContract && (
+                <span className={`shrink-0 text-xs ${r.hasActivePlan ? 'text-(--color-ok)' : 'text-(--color-ink-muted)'}`}>
+                  {r.hasActivePlan ? 'Wartungsplan aktiv' : 'kein Plan'}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {genPlans.isSuccess && genPlans.data.created > 0 && (
+        <p role="status" className="mt-2 text-sm text-(--color-ok)">{genPlans.data.created} Wartungsplan/-pläne erzeugt ✓</p>
+      )}
+    </div>
   )
 }
 

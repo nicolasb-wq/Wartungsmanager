@@ -824,6 +824,22 @@ export interface ContractsApi {
   downloadPdf(id: string): Promise<Blob>
   /** Wiederkehrender Umsatz (MRR/ARR) + bald auslaufende Verträge (Standard-Fenster 90 Tage). */
   summary(windowDays?: number): Promise<ContractRevenueSummary>
+  /** Anlagen-Abdeckung (P7): alle Anlagen des Kunden mit Abdeckungs-/Plan-Status. */
+  assets(id: string): Promise<ContractAssetRow[]>
+  /** Abgedeckte Anlagen setzen (Ersetzen). Nur Anlagen des Vertragskunden. */
+  setAssets(id: string, assetIds: string[]): Promise<ContractAssetRow[]>
+  /** Aus dem Vertrag Wartungspläne erzeugen (für abgedeckte Anlagen ohne aktiven Plan). */
+  generatePlans(id: string): Promise<{ created: number }>
+}
+
+/** Eine Anlage des Vertragskunden mit Abdeckungs-Info (P7). */
+export interface ContractAssetRow {
+  assetId: string
+  label: string
+  propertyLabel: string
+  inContract: boolean
+  hasActivePlan: boolean
+  defaultIntervalMonths: number
 }
 
 /** Ein bald auslaufender Vertrag (aktiv, Ende im Fenster). */

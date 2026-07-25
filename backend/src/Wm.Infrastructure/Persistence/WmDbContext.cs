@@ -49,6 +49,7 @@ public class WmDbContext(DbContextOptions<WmDbContext> options, ITenantContext t
     public DbSet<Wm.Domain.Sales.InvoiceLine> InvoiceLines => Set<Wm.Domain.Sales.InvoiceLine>();
     public DbSet<Wm.Domain.Sales.InvoicePayment> InvoicePayments => Set<Wm.Domain.Sales.InvoicePayment>();
     public DbSet<Wm.Domain.Sales.ServiceContract> ServiceContracts => Set<Wm.Domain.Sales.ServiceContract>();
+    public DbSet<Wm.Domain.Sales.ServiceContractAsset> ServiceContractAssets => Set<Wm.Domain.Sales.ServiceContractAsset>();
     public DbSet<Wm.Domain.Inventory.Material> Materials => Set<Wm.Domain.Inventory.Material>();
     public DbSet<Wm.Domain.Inventory.MaterialMovement> MaterialMovements => Set<Wm.Domain.Inventory.MaterialMovement>();
 

@@ -8,6 +8,7 @@ namespace Wm.Api.Sales;
 public sealed record ContractRequest(
     Guid? CustomerId, string? Title, string? Notes, int TermMonths, int PriceCents,
     string? BillingInterval, bool AutoRenew, int? RenewTermMonths, int NoticePeriodDays);
+public sealed record SetAssetsRequest(IReadOnlyList<Guid>? AssetIds);
 public sealed record ActivateContractRequest(DateOnly? StartOn);
 public sealed record CancelContractRequest(string? Note);
 
@@ -71,6 +72,50 @@ public static class ContractEndpoints
         {
             var bytes = await pdf.RenderAsync(id, ct);   // ContractNotFoundException ⇒ 404 (Handler)
             return Results.File(bytes, "application/pdf", $"wartungsvertrag-{id}.pdf");
+        });
+
+        // Anlagen-Abdeckung (P7): welche Anlagen des Kunden deckt dieser Vertrag ab (+ Plan-Status).
+        api.MapGet("/{id:guid}/assets", async (Guid id, ServiceContractRepository repo, CancellationToken ct) =>
+        {
+            var rows = await repo.AssetCoverageAsync(id, ct);
+            return rows is null ? NotFound() : Results.Ok(rows);
+        });
+
+        // Abgedeckte Anlagen setzen (Ersetzen). Nur Anlagen des Vertragskunden.
+        api.MapPut("/{id:guid}/assets", async (
+            Guid id, SetAssetsRequest req, ServiceContractRepository repo, AuditLogger audit,
+            HttpContext http, CancellationToken ct) =>
+        {
+            var result = await repo.SetAssetsAsync(id, req.AssetIds ?? [], ct);
+            if (result == SetAssetsResult.NotFound) return NotFound();
+            if (result == SetAssetsResult.AlienAsset)
+                return Validator.Single("assetIds", "Eine Anlage gehört nicht zu diesem Kunden.");
+            await audit.AppendAsync(http.ActorUserId(), "contract.assets_set", "service_contract", id.ToString(),
+                $"Anlagen-Abdeckung aktualisiert ({(req.AssetIds?.Count ?? 0)} Anlage(n)).", ct);
+            return Results.Ok(await repo.AssetCoverageAsync(id, ct));
+        });
+
+        // Aus dem Vertrag Wartungspläne erzeugen: für jede abgedeckte Anlage ohne aktiven Plan einen
+        // anlegen (Kategorie-Intervall) und die fälligen Aufgaben generieren. Idempotent.
+        api.MapPost("/{id:guid}/assets/plans", async (
+            Guid id, ServiceContractRepository repo, Wm.Infrastructure.Repositories.PlanRepository plans,
+            Wm.Domain.Maintenance.Application.MaintenancePlanService planService, AuditLogger audit,
+            HttpContext http, CancellationToken ct) =>
+        {
+            var rows = await repo.AssetCoverageAsync(id, ct);
+            if (rows is null) return NotFound();
+            int created = 0;
+            foreach (var a in rows.Where(r => r.InContract && !r.HasActivePlan))
+            {
+                var plan = await plans.UpsertAsync(a.AssetId, a.DefaultIntervalMonths, null, null, ct);
+                if (plan is null) continue;
+                await planService.GenerateForPlanAsync(plan.Id, ct);
+                created++;
+            }
+            if (created > 0)
+                await audit.AppendAsync(http.ActorUserId(), "contract.plans_generated", "service_contract", id.ToString(),
+                    $"{created} Wartungsplan/-pläne aus dem Vertrag erzeugt.", ct);
+            return Results.Ok(new { created });
         });
 
         api.MapPost("/{id:guid}/activate", async (

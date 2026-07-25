@@ -4,8 +4,16 @@
 import { ApiError } from './http/client'
 import type {
   BillingInterval, ContractDetail, ContractInput, ContractListRow, ContractsApi,
-  ContractRevenueSummary,
+  ContractRevenueSummary, ContractAssetRow,
 } from './types'
+
+/** Demo-Anlage des Kunden (P7) — schlanke Sicht für die Abdeckung. */
+export interface MockCustomerAsset {
+  assetId: string
+  label: string
+  propertyLabel: string
+  defaultIntervalMonths: number
+}
 
 const isoDate = (d: Date) => d.toISOString().slice(0, 10)
 const addMonths = (iso: string, months: number) => {
@@ -23,9 +31,12 @@ interface Stored extends ContractDetail {}
 export function createMockContracts(deps: {
   customerName: (id: string) => Promise<string>
   taxSettings: () => Promise<{ taxRatePercent: number; smallBusiness: boolean }>
+  customerAssets?: (customerId: string) => Promise<MockCustomerAsset[]>
 }): ContractsApi {
   const contracts: Stored[] = []
   let counter = 1
+  const coverage = new Map<string, Set<string>>()   // contractId → abgedeckte assetIds (P7)
+  const planned = new Set<string>()                   // assetIds mit „aktivem Plan" (Demo)
 
   const listRow = (c: Stored): ContractListRow => ({
     id: c.id, number: c.number, customerName: c.customerName, status: c.status, title: c.title,
@@ -128,6 +139,37 @@ export function createMockContracts(deps: {
       const marke = c.status === 'draft' ? ' (ENTWURF)' : ''
       const text = `%PDF-1.4\n% Wartungsmanager Demo — Wartungsvertrag ${c.number === null ? '(Entwurf)' : 'Nr. ' + c.number}${marke}\n`
       return new Blob([text], { type: 'application/pdf' })
+    },
+
+    async assets(id): Promise<ContractAssetRow[]> {
+      const c = contracts.find((x) => x.id === id)
+      if (!c) throw new ApiError(404, 'Wartungsvertrag nicht gefunden.')
+      const all = (await deps.customerAssets?.(c.customerId)) ?? []
+      const inSet = coverage.get(id) ?? new Set<string>()
+      return all.map((a) => ({
+        assetId: a.assetId, label: a.label, propertyLabel: a.propertyLabel,
+        inContract: inSet.has(a.assetId), hasActivePlan: planned.has(a.assetId),
+        defaultIntervalMonths: a.defaultIntervalMonths,
+      }))
+    },
+
+    async setAssets(id, assetIds): Promise<ContractAssetRow[]> {
+      const c = contracts.find((x) => x.id === id)
+      if (!c) throw new ApiError(404, 'Wartungsvertrag nicht gefunden.')
+      const all = (await deps.customerAssets?.(c.customerId)) ?? []
+      const valid = new Set(all.map((a) => a.assetId))
+      if (assetIds.some((a) => !valid.has(a))) throw new ApiError(422, 'Eine Anlage gehört nicht zu diesem Kunden.')
+      coverage.set(id, new Set(assetIds))
+      return this.assets(id)
+    },
+
+    async generatePlans(id): Promise<{ created: number }> {
+      const c = contracts.find((x) => x.id === id)
+      if (!c) throw new ApiError(404, 'Wartungsvertrag nicht gefunden.')
+      const inSet = coverage.get(id) ?? new Set<string>()
+      let created = 0
+      for (const aid of inSet) if (!planned.has(aid)) { planned.add(aid); created++ }
+      return { created }
     },
 
     async summary(windowDays = 90): Promise<ContractRevenueSummary> {

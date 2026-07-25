@@ -36,6 +36,14 @@ public sealed record ExpiringContractRow(
 public sealed record ContractRevenueSummary(
     int ActiveCount, long MrrCents, long ArrCents, IReadOnlyList<ExpiringContractRow> Expiring);
 
+/// <summary>Eine Anlage des Vertragskunden mit Abdeckungs-Info (P7). <see cref="InContract"/> = in DIESEM
+/// Vertrag; <see cref="HasActivePlan"/> = es existiert ein aktiver Wartungsplan; <see cref="DefaultIntervalMonths"/>
+/// = Wartungsintervall der Kategorie (für die automatische Plan-Erzeugung).</summary>
+public sealed record ContractAssetRow(
+    Guid AssetId, string Label, string PropertyLabel, bool InContract, bool HasActivePlan, int DefaultIntervalMonths);
+
+public enum SetAssetsResult { Ok, NotFound, AlienAsset }
+
 public enum CreateContractError { None, NoCustomer }
 public enum ActivateContractResult { Ok, NotFound, Forbidden }
 public enum CancelContractResult { Ok, NotFound, Forbidden }
@@ -119,6 +127,73 @@ public sealed class ServiceContractRepository(WmDbContext ctx, ITenantContext te
                 c.EndOn!.Value, c.AutoRenew, c.NoticePeriodDays)).ToList();
 
             return new ContractRevenueSummary(active.Count, mrr, arr, expiring);
+        }, ct);
+
+    /// <summary>Anlagen-Abdeckung (P7): alle Anlagen des Vertragskunden mit der Info, ob sie in DIESEM
+    /// Vertrag stehen und ob ein aktiver Wartungsplan existiert. null ⇒ Vertrag unbekannt.</summary>
+    public Task<IReadOnlyList<ContractAssetRow>?> AssetCoverageAsync(Guid contractId, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var c = await ctx.ServiceContracts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == contractId, ct);
+            if (c is null) return (IReadOnlyList<ContractAssetRow>?)null;
+
+            var inContract = await ctx.ServiceContractAssets.AsNoTracking()
+                .Where(l => l.ServiceContractId == contractId).Select(l => l.AssetId).ToListAsync(ct);
+            var inSet = inContract.ToHashSet();
+            var activePlanAssets = (await ctx.MaintenancePlans.AsNoTracking()
+                .Where(p => p.IsActive).Select(p => p.AssetId).ToListAsync(ct)).ToHashSet();
+
+            // Alle Anlagen des Kunden (über Objekt), aktive Kategorie-Intervalle mitziehen.
+            var rows = await (
+                from a in ctx.Assets.AsNoTracking()
+                join p in ctx.Properties.AsNoTracking() on a.PropertyId equals p.Id
+                where p.CustomerId == c.CustomerId && a.DeletedAt == null
+                select new
+                {
+                    a.Id, a.Label, PropertyLabel = p.Label, a.AssetCategoryId,
+                }).ToListAsync(ct);
+
+            var catIntervals = await ctx.AssetCategories.AsNoTracking()
+                .ToDictionaryAsync(x => x.Id, x => x.DefaultIntervalMonths, ct);
+
+            return (IReadOnlyList<ContractAssetRow>?)rows
+                .OrderBy(r => r.PropertyLabel).ThenBy(r => r.Label)
+                .Select(r => new ContractAssetRow(
+                    r.Id, r.Label, r.PropertyLabel, inSet.Contains(r.Id), activePlanAssets.Contains(r.Id),
+                    r.AssetCategoryId is { } cid ? catIntervals.GetValueOrDefault(cid, 12) : 12))
+                .ToList();
+        }, ct);
+
+    /// <summary>Setzt die abgedeckten Anlagen eines Vertrags (Ersetzen). Fremd-Anlagen (nicht vom
+    /// Vertragskunden) werden abgelehnt. NotFound ⇒ Vertrag unbekannt.</summary>
+    public Task<SetAssetsResult> SetAssetsAsync(Guid contractId, IReadOnlyList<Guid> assetIds, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            var c = await ctx.ServiceContracts.SingleOrDefaultAsync(x => x.Id == contractId, ct);
+            if (c is null) return SetAssetsResult.NotFound;
+
+            var wanted = assetIds.Distinct().ToList();
+            if (wanted.Count > 0)
+            {
+                // Nur Anlagen des Vertragskunden zulassen (RLS + Kundenbindung).
+                var valid = await (
+                    from a in ctx.Assets
+                    join p in ctx.Properties on a.PropertyId equals p.Id
+                    where p.CustomerId == c.CustomerId && a.DeletedAt == null && wanted.Contains(a.Id)
+                    select a.Id).ToListAsync(ct);
+                if (valid.Count != wanted.Count) return SetAssetsResult.AlienAsset;
+            }
+
+            var existing = await ctx.ServiceContractAssets
+                .Where(l => l.ServiceContractId == contractId).ToListAsync(ct);
+            ctx.ServiceContractAssets.RemoveRange(existing);
+            foreach (var aid in wanted)
+                ctx.ServiceContractAssets.Add(new ServiceContractAsset
+                {
+                    Id = Guid.NewGuid(), ServiceContractId = contractId, AssetId = aid,
+                });
+            await ctx.SaveChangesAsync(ct);
+            return SetAssetsResult.Ok;
         }, ct);
 
     public Task<ContractDetail?> GetAsync(Guid id, CancellationToken ct = default)

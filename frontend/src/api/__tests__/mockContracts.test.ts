@@ -8,6 +8,10 @@ function neu() {
   return createMockContracts({
     customerName: async () => 'Kunde',
     taxSettings: async () => ({ taxRatePercent: 19, smallBusiness: false }),
+    customerAssets: async () => [
+      { assetId: 'a1', label: 'Gastherme', propertyLabel: 'Haus', defaultIntervalMonths: 12 },
+      { assetId: 'a2', label: 'Wärmepumpe', propertyLabel: 'Haus', defaultIntervalMonths: 24 },
+    ],
   })
 }
 
@@ -86,6 +90,30 @@ describe('mockContracts Lebenszyklus', () => {
     expect(s.mrrCents).toBe(20000)    // 200 €/Monat
     expect(s.expiring).toHaveLength(1)
     expect(s.expiring[0].title).toBe(basis.title)
+  })
+
+  it('Anlagen-Abdeckung: zuordnen, Fremd-Anlage ablehnen, Pläne erzeugen (idempotent)', async () => {
+    const api = neu()
+    const c = await api.create(basis)
+
+    // Zunächst beide Anlagen ohne Abdeckung, ohne Plan.
+    let cover = await api.assets(c.id)
+    expect(cover).toHaveLength(2)
+    expect(cover.every((r) => !r.inContract && !r.hasActivePlan)).toBe(true)
+
+    // Fremde Anlage ⇒ 422.
+    await expect(api.setAssets(c.id, ['fremd'])).rejects.toThrow()
+
+    // Eine zuordnen.
+    cover = await api.setAssets(c.id, ['a1'])
+    expect(cover.find((r) => r.assetId === 'a1')!.inContract).toBe(true)
+    expect(cover.find((r) => r.assetId === 'a2')!.inContract).toBe(false)
+
+    // Pläne erzeugen ⇒ genau die abgedeckte Anlage bekommt einen Plan.
+    expect((await api.generatePlans(c.id)).created).toBe(1)
+    expect((await api.generatePlans(c.id)).created).toBe(0)   // idempotent
+    cover = await api.assets(c.id)
+    expect(cover.find((r) => r.assetId === 'a1')!.hasActivePlan).toBe(true)
   })
 
   it('PDF liefert einen application/pdf-Blob (Entwurf trägt ENTWURF-Marke)', async () => {
