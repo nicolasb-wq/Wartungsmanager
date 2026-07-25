@@ -1,6 +1,7 @@
 using Wm.Api.Common;
 using Wm.Domain.Sales;
 using Wm.Infrastructure.Audit;
+using Wm.Infrastructure.Pdf;
 using Wm.Infrastructure.Repositories;
 
 namespace Wm.Api.Sales;
@@ -80,6 +81,14 @@ public static class QuoteEndpoints
                 return Results.Problem(statusCode: 409, title: "Nicht mehr im Entwurf",
                     detail: "Nur Angebote im Status Entwurf können bearbeitet werden.");
             return Results.Ok(await repo.GetAsync(id, ct));
+        });
+
+        // D1b — Angebot als PDF (office-only). Jederzeit abrufbar; Entwürfe tragen im
+        // PDF sichtbar den Vermerk ENTWURF. Angebot fremd/unbekannt ⇒ 404 (QuoteNotFound).
+        api.MapGet("/{id:guid}/pdf", async (Guid id, QuotePdfService pdf, CancellationToken ct) =>
+        {
+            var bytes = await pdf.RenderAsync(id, ct);   // QuoteNotFoundException ⇒ 404 (Handler)
+            return Results.File(bytes, "application/pdf", $"angebot-{id}.pdf");
         });
 
         api.MapPost("/{id:guid}/status", async (

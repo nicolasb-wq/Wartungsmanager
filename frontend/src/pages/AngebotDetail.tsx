@@ -1,7 +1,7 @@
 // D1 (ADR-0060) — Angebot ansehen/bearbeiten (Büro-only). Positionen (Menge × Einzelpreis)
 // editierbar solange „Entwurf"; Summen live; Statuswechsel per Knopf. Kein PDF (Folge D1b).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { quotesApi } from '../api'
 import { ApiError } from '../api/http/client'
@@ -30,6 +30,7 @@ export default function AngebotDetail() {
   // Serverstand in den Editor spiegeln, sobald geladen/geändert.
   useEffect(() => {
     if (!q.data) return
+    numberRef.current = q.data.number
     setTitle(q.data.title ?? '')
     setNotes(q.data.notes ?? '')
     setLines(q.data.lines.map((l) => ({
@@ -67,6 +68,29 @@ export default function AngebotDetail() {
     mutationFn: (to: QuoteStatus) => quotesApi.setStatus(id, to),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['quote', id] }); qc.invalidateQueries({ queryKey: ['quotes'] }) },
   })
+
+  // D1b — PDF laden (Bearer-Header) und als Datei anbieten (Object-URL, wie Protokoll).
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const [pdfError, setPdfError] = useState(false)
+  const numberRef = useRef(0)
+  async function pdfLaden() {
+    setPdfBusy(true); setPdfError(false)
+    try {
+      const blob = await quotesApi.downloadPdf(id)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `angebot-${numberRef.current || id}.pdf`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch {
+      setPdfError(true)
+    } finally {
+      setPdfBusy(false)
+    }
+  }
 
   const invalidLine = lines.some((l) =>
     l.description.trim() !== '' &&
@@ -175,6 +199,10 @@ export default function AngebotDetail() {
         {invalidLine && <span className="text-sm text-(--color-warn)">Menge &gt; 0 und gültiger Preis je Position nötig.</span>}
 
         <span className="ml-auto flex flex-wrap gap-2">
+          <button onClick={() => void pdfLaden()} disabled={pdfBusy}
+            className="rounded border border-(--color-line) px-3 py-2 text-sm font-medium disabled:opacity-40">
+            {pdfBusy ? 'PDF wird erzeugt …' : 'PDF herunterladen'}
+          </button>
           {NEXT[d.status].map((t) => (
             <button key={t.to} onClick={() => status.mutate(t.to)} disabled={status.isPending}
               className="rounded border border-(--color-line) px-3 py-2 text-sm font-medium disabled:opacity-40">
@@ -183,6 +211,17 @@ export default function AngebotDetail() {
           ))}
         </span>
       </div>
+      {pdfError && (
+        <p role="alert" className="mt-2 text-sm text-(--color-warn)">
+          PDF konnte nicht erzeugt werden. Bitte erneut versuchen.
+        </p>
+      )}
+      {d.status === 'draft' && (
+        <p className="mt-2 text-xs text-(--color-ink-muted)">
+          Das PDF trägt im Entwurf sichtbar den Vermerk „ENTWURF" — erst nach „Als gesendet
+          markieren" ist es ohne diesen Hinweis.
+        </p>
+      )}
       {status.isError && (
         <p role="alert" className="mt-2 text-sm text-(--color-warn)">
           {status.error instanceof ApiError ? status.error.message : 'Statuswechsel fehlgeschlagen.'}

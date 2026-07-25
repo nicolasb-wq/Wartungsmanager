@@ -117,5 +117,15 @@ export function createMockQuotes(deps: {
       q.status = status
       return detail(q)
     },
+
+    // Demo: das echte PDF rendert der Server (Chromium). Im Mock genügt ein
+    // Platzhalter-Blob, damit der Download-Knopf auch in der Vorführung reagiert.
+    async downloadPdf(id) {
+      const q = quotes.find((x) => x.id === id)
+      if (!q) throw new ApiError(404, 'Angebot nicht gefunden.')
+      const text = `%PDF-1.4\n% Wartungsmanager Demo — Angebot Nr. ${q.number}`
+        + `${q.status === 'draft' ? ' (ENTWURF)' : ''}\n`
+      return new Blob([text], { type: 'application/pdf' })
+    },
   }
 }

@@ -576,6 +576,8 @@ export interface QuotesApi {
   /** Entwurf bearbeiten (Betreff/Notiz + Positionen ersetzen). */
   update(id: string, input: { title?: string; notes?: string; lines: QuoteLineInput[] }): Promise<QuoteDetail>
   setStatus(id: string, status: QuoteStatus): Promise<QuoteDetail>
+  /** D1b — Angebot als PDF (Blob zum Download). Entwürfe tragen den Vermerk ENTWURF. */
+  downloadPdf(id: string): Promise<Blob>
 }
 
 /** Checklisten-Vorlage einer Aufgabe (Offline-Start): die Prüfpunkte OHNE Item-Ids.

@@ -3,6 +3,22 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Angebot als PDF (D1b)** (2026-07-25, ADR-0061): das Bildschirm-Angebot aus D1 ist jetzt
+   als **PDF herunterladbar** (Knopf auf der Angebots-Detailseite). Nutzt dieselbe erprobte
+   Pipeline wie das Protokoll-PDF (HTML-Vorlage in der Domäne → headless Chromium über die
+   Node-Brücke). **Jederzeit abrufbar; Entwürfe tragen ein sichtbares Wasserzeichen „ENTWURF"**
+   (Default-Wahl), ab „Gesendet" ohne. Summen kommen **doppelt-deckungsgleich** über dieselben
+   `QuoteMath`-Funktionen wie Repo/Frontend; Geld deutsch formatiert; alle Nutzertexte
+   HTML-escaped (Dokumentfälschung/SSRF-Schutz). **Bewusst ohne Cache** (Entwurf veränderlich →
+   frisch rendern, keine neue Tabelle/Migration). Endpoint `GET /quotes/{id}/pdf` office-only,
+   fremd/unbekannt → 404 (RLS). **Ehrliche Grenze:** Absenderblock schlank (Betriebsname +
+   Empfänger, noch keine volle Betriebsadresse/USt-IdNr. — kleiner Folgeschritt); kein Logo;
+   **„Ich bin kein Anwalt"** — Pflichtangaben/§ 19-Wortlaut mit Steuerberater abstimmen.
+   **Bewiesen:** +8 Unit (FormatEuro/GermanQuantity/ENTWURF/MwSt-vs-§19/Summen/Escaping/SSRF/
+   Betreff-Notiz) → 228 Unit; +4 Integration gegen ECHTES Chromium (PDF 200 %PDF/>1000 B,
+   unbekannt 404, fremde Org 404, 401) → 211 Integration; tsc+Build (streng) grün, 183 Vitest;
+   **Browser-E2E** `angebote-e2e.mjs` erweitert (Knopf lädt echtes 44-KB-PDF `%PDF-` über die
+   API) grün.
 - ✅ **Angebote aus Mängeln (D1, eröffnet Block D)** (2026-07-25, ADR-0060): der Betrieb kann
    aus einem offenen Mangel auf der Seite „Chancen" per Knopf ein **Angebot** erzeugen (Büro-only).
    Positionen `Menge × Einzelpreis` (Geld in ganzen Cent, kaufmännische Rundung), Kunde aus der

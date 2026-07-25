@@ -25,6 +25,7 @@ export function createHttpQuotes(): QuotesApi {
     update: (id, input) => apiFetch<QuoteDetail>(`/quotes/${id}`, { method: 'PUT', body: input }),
     setStatus: (id, status) =>
       apiFetch<QuoteDetail>(`/quotes/${id}/status`, { method: 'POST', body: { status } }),
+    downloadPdf: (id) => apiFetchBlob(`/quotes/${id}/pdf`),
   }
 }
 

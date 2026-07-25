@@ -21,7 +21,7 @@ const check = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) ok
 
 const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] })
 const R = await request.newContext({ baseURL: APP })
-const ctx = await browser.newContext({ baseURL: APP })
+const ctx = await browser.newContext({ baseURL: APP, acceptDownloads: true })
 const email = `angebot-${Date.now()}@test.de`, password = 'passwort-123456'
 let token = ''
 const auth = () => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' })
@@ -85,6 +85,17 @@ try {
   check(true, 'Live-Summe brutto 178,50 € (150,00 netto + 19 % MwSt)')
   await page.getByRole('button', { name: 'Speichern' }).click()
   await page.getByText('Gespeichert ✓').waitFor({ timeout: 10000 })
+
+  // D1b — PDF herunterladen (Entwurf, echtes Chromium-Rendering über die API).
+  const [pdf] = await Promise.all([
+    page.waitForEvent('download', { timeout: 90000 }),
+    page.getByRole('button', { name: 'PDF herunterladen' }).click(),
+  ])
+  const { readFileSync } = await import('node:fs')
+  const pdfBytes = readFileSync(await pdf.path())
+  const magic = pdfBytes.subarray(0, 5).toString('ascii')
+  check(magic === '%PDF-' && pdfBytes.length > 1000,
+    `PDF geladen (${pdfBytes.length} Bytes, beginnt mit ${JSON.stringify(magic)})`)
 
   // Als gesendet markieren ----------------------------------------------------
   await page.getByRole('button', { name: 'Als gesendet markieren' }).click()
