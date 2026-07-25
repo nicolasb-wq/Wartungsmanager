@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { customersApi } from '../api'
 import { cachedRead, useOnline } from '../api/offlineReads'
+import { EmptyState, ListSkeleton, LoadError } from '../components/ListStates'
 import { useAuth } from '../auth/AuthContext'
 import type { Customer, CustomerInput, ImportResult } from '../api/types'
 
@@ -25,7 +26,7 @@ export default function Kunden() {
 
   // networkMode 'always' + Read-Cache je (Suche, Seite): der zuletzt geladene
   // Ausschnitt bleibt offline einsehbar (kein leerer Bildschirm im Funkloch).
-  const { data, isPending } = useQuery({
+  const { data, isPending, isError, refetch } = useQuery({
     queryKey: ['customers', search, page], networkMode: 'always',
     queryFn: () => cachedRead(`customers:${search}:${page}`, () => customersApi.list(search, page, PAGE_SIZE)),
   })
@@ -125,6 +126,23 @@ export default function Kunden() {
         className="mt-4 w-full rounded border border-(--color-line) bg-(--color-surface-raised) px-3 py-2 text-sm md:max-w-sm"
       />
 
+      {isPending && <ListSkeleton rows={6} label="Kunden werden geladen …" />}
+      {isError && (
+        <LoadError message="Kunden konnten nicht geladen werden." onRetry={() => void refetch()} />
+      )}
+      {data && data.items.length === 0 && (
+        search.trim()
+          ? <EmptyState
+              title={`Kein Kunde passt zu „${search.trim()}".`}
+              hint="Suchbegriff prüfen oder die Suche zurücksetzen."
+              action={{ label: 'Suche zurücksetzen', onClick: () => { setSearch(''); setPage(1) } }} />
+          : <EmptyState
+              title="Noch keine Kunden."
+              hint="Lege den ersten Kunden an oder importiere die Kunden per CSV."
+              action={isOffice ? { label: 'Kunde anlegen', onClick: () => setEditing('neu') } : undefined} />
+      )}
+
+      {data && data.items.length > 0 && (
       <div className="mt-4 overflow-x-auto rounded-lg border border-(--color-line) bg-(--color-surface-raised)">
         <table className="w-full text-sm">
           <thead>
@@ -136,15 +154,7 @@ export default function Kunden() {
             </tr>
           </thead>
           <tbody>
-            {isPending && (
-              <tr><td role="status" className="p-3 text-(--color-ink-muted)" colSpan={4}>Lädt …</td></tr>
-            )}
-            {data?.items.length === 0 && (
-              <tr><td className="p-3 text-(--color-ink-muted)" colSpan={4}>
-                Keine Kunden gefunden. Über „Kunde anlegen" oder den CSV-Import starten.
-              </td></tr>
-            )}
-            {data?.items.map((c) => (
+            {data.items.map((c) => (
               <tr key={c.id} className="border-b border-(--color-line) last:border-0">
                 <td className="p-3 font-medium">
                   <Link to={`/kunden/${c.id}`} className="hover:text-(--color-accent) hover:underline">
@@ -179,6 +189,7 @@ export default function Kunden() {
           </tbody>
         </table>
       </div>
+      )}
 
       <div className="mt-3 flex items-center justify-between text-sm text-(--color-ink-muted)">
         <span>{data?.total ?? 0} Kunden</span>

@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { materialsApi } from '../api'
 import { ApiError } from '../api/http/client'
+import { EmptyState, ListSkeleton, LoadError } from '../components/ListStates'
 import { formatCents, parseEuroToCents } from '../lib/money'
 
 function formatQty(n: number): string {
@@ -33,10 +34,15 @@ export default function Lager() {
 
       {neu && <NeuerArtikel onClose={() => setNeu(false)} />}
 
-      {q.isPending && <p role="status" className="mt-4 text-(--color-ink-muted)">Lädt …</p>}
-      {q.isError && <p role="alert" className="mt-4 text-sm text-(--color-warn)">Lager konnte nicht geladen werden.</p>}
+      {q.isPending && <ListSkeleton rows={5} label="Lager wird geladen …" />}
+      {q.isError && (
+        <LoadError message="Lager konnte nicht geladen werden." onRetry={() => void q.refetch()} />
+      )}
       {q.isSuccess && q.data.length === 0 && (
-        <p className="mt-4 text-sm text-(--color-ink-muted)">Noch keine Artikel.</p>
+        <EmptyState
+          title="Noch keine Artikel."
+          hint="Lege den ersten Lagerartikel an, um Bestand und Mindestbestand zu führen."
+          action={{ label: 'Artikel anlegen', onClick: () => setNeu(true) }} />
       )}
 
       {q.isSuccess && q.data.length > 0 && (
