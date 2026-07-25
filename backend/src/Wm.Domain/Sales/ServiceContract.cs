@@ -39,6 +39,9 @@ public class ServiceContract : ITenantEntity
     public int NoticePeriodDays { get; set; } = 90;
     public DateOnly? NextInvoiceOn { get; set; }
     public DateOnly? LastInvoicedOn { get; set; }
+    /// <summary>Datum der letzten Ablauf-/Kündigungs-Erinnerung (ADR-0076 P9). Bei Verlängerung
+    /// wieder null, damit die neue Laufzeit erneut erinnert wird.</summary>
+    public DateOnly? RenewalRemindedOn { get; set; }
     public DateOnly? CancelledOn { get; set; }
     public string? CancelNote { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

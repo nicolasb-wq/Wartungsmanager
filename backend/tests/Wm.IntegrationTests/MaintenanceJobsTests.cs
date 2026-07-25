@@ -168,4 +168,57 @@ public sealed class MaintenanceJobsTests(PostgresFixture fx)
             + "WHERE i.organization_id = @o", ("o", g.OrgId));
         Assert.Equal(12000, lineCents);
     }
+
+    [Fact]
+    public async Task RunContractExpiryReminders_markiert_Vertraege_in_der_Kuendigungsfrist_und_mailt()
+    {
+        // ADR-0076 P9: der Erinnerungs-Job markiert aktive Verträge, deren Kündigungsfrist begonnen hat,
+        // und schickt genau EINE interne Übersicht an die Org-Adresse; ferne Verträge bleiben unberührt.
+        var g = await TestData.SeedOrgGraph(fx);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        Guid faellig = Guid.NewGuid();
+        await using (var ctx = fx.CreateContext(new TenantContext { OrganizationId = g.OrgId }))
+        {
+            await TestData.InTx(ctx, async () =>
+            {
+                // Org-Adresse setzen, sonst geht keine Mail raus.
+                var org = await ctx.Organizations.SingleAsync(o => o.Id == g.OrgId);
+                org.Email = "buero@betrieb.de";
+                // In der Kündigungsfrist: Ende in 30 Tagen, Frist 90 Tage ⇒ Ende−90 ≤ heute.
+                ctx.Add(new ServiceContract
+                {
+                    Id = faellig, CustomerId = g.CustomerId, Status = ContractStatus.Active,
+                    Number = 1, Title = "Ablaufend", TermMonths = 12, StartOn = today.AddMonths(-11),
+                    EndOn = today.AddDays(30), PriceCents = 12000, BillingInterval = BillingInterval.Yearly,
+                    TaxRatePercent = 19, NoticePeriodDays = 90,
+                });
+                // Ferner Vertrag: Ende in 300 Tagen ⇒ Frist noch nicht begonnen.
+                ctx.Add(new ServiceContract
+                {
+                    Id = Guid.NewGuid(), CustomerId = g.CustomerId, Status = ContractStatus.Active,
+                    Number = 2, Title = "Fern", TermMonths = 12, StartOn = today,
+                    EndOn = today.AddDays(300), PriceCents = 9900, BillingInterval = BillingInterval.Yearly,
+                    TaxRatePercent = 19, NoticePeriodDays = 90,
+                });
+                await ctx.SaveChangesAsync();
+            });
+        }
+
+        await using var provider = BuildContainer();
+        var mail = provider.GetRequiredService<CountingMailTransport>();
+        await provider.GetRequiredService<MaintenanceJobs>().RunContractExpiryRemindersAsync();
+
+        // Genau eine Mail an die Org-Adresse.
+        Assert.Single(mail.Sent);
+        Assert.Equal("buero@betrieb.de", mail.Sent[0].ToEmail);
+        // Nur der ablaufende Vertrag ist markiert.
+        var reminded = await fx.RawScalar(
+            "SELECT count(*) FROM service_contract WHERE organization_id = @o AND renewal_reminded_on IS NOT NULL",
+            ("o", g.OrgId));
+        Assert.Equal(1L, reminded);
+
+        // Zweiter Lauf am selben Tag ⇒ keine weitere Mail (idempotent).
+        await provider.GetRequiredService<MaintenanceJobs>().RunContractExpiryRemindersAsync();
+        Assert.Single(mail.Sent);
+    }
 }

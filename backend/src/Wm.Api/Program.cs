@@ -308,6 +308,8 @@ if (jobsEnabled)
         "weekly-digest", j => j.RunWeeklyDigestAsync(CancellationToken.None), "0 6 * * 1");
     recurring.AddOrUpdate<Wm.Infrastructure.Jobs.MaintenanceJobs>(   // ADR-0076 P3: Vertrags-Rechnungen
         "contract-billing", j => j.RunContractBillingAsync(CancellationToken.None), "0 4 * * *");
+    recurring.AddOrUpdate<Wm.Infrastructure.Jobs.MaintenanceJobs>(   // ADR-0076 P9: Ablauf-/Kündigungs-Erinnerung
+        "contract-expiry-reminders", j => j.RunContractExpiryRemindersAsync(CancellationToken.None), "0 5 * * *");
 }
 
 // Stufe-1: Versions-/Kompatibilitäts-Handshake (UNVERSIONIERT, anonym, stabil).

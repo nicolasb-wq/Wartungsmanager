@@ -66,6 +66,7 @@ public static class DependencyInjection
         services.AddScoped<Repositories.InvoiceRepository>();   // D2 (ADR-0063)
         services.AddScoped<Repositories.ServiceContractRepository>();   // ADR-0076: Wartungsverträge
         services.AddScoped<Billing.ContractBillingService>();   // ADR-0076 P3: automatische Vertrags-Rechnung
+        // ContractReminderService (P9) braucht IInternalMailSender ⇒ in AddWmMail registriert.
         services.AddScoped<Repositories.ReportsRepository>();   // D4 (ADR-0065): Auswertungen
         services.AddScoped<Repositories.MaterialRepository>();   // D3 (ADR-0066): Lager
         services.AddScoped<Repositories.CustomerRepository>();
@@ -137,6 +138,7 @@ public static class DependencyInjection
         services.AddScoped<InvoiceReminderService>();   // Mahnwesen (ADR-0070) — Mahnung senden + Stufe fortführen
         services.AddScoped<ReminderSendService>();
         services.AddScoped<WeeklyDigestService>();
+        services.AddScoped<Billing.ContractReminderService>();   // ADR-0076 P9: Ablauf-/Kündigungs-Erinnerung
         return services;
     }
 

@@ -97,6 +97,7 @@ public sealed class ContractBillingService(WmDbContext ctx, ITenantContext tenan
             {
                 c.EndOn = ContractMath.RenewedEnd(end, c.TermMonths, c.RenewTermMonths);
                 c.NextInvoiceOn = next;
+                c.RenewalRemindedOn = null;   // neue Laufzeit ⇒ erneut an Ablauf/Kündigung erinnern (P9)
             }
             else
             {
