@@ -3,6 +3,22 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Beleg per E-Mail (A2)** (2026-07-25, ADR-0069): Angebote UND Rechnungen lassen sich als
+   **PDF im Anhang per E-Mail** an die Kundschaft senden — Knopf „Per E-Mail senden" auf beiden
+   Detailseiten öffnet ein Panel mit **vorbelegtem, bearbeitbarem** Empfänger/Betreff/Text
+   (Nutzerwahl). **Testmodus** leitet wie bei den Erinnerungen an die **Betriebsadresse** um
+   (`[TESTMODUS]`-Betreff), sonst geht es an die Kunden-E-Mail (Empfänger leer ⇒ hinterlegte
+   Kundenadresse; fehlt beides ⇒ 422). Baut auf B8 (Mail) + D1b/D2b (PDF) auf; der Anhang wurde am
+   `OutgoingMail`/`SmtpMailTransport` nachgerüstet (multipart), neuer `DocumentMailService`,
+   `POST /quotes|invoices/{id}/email` (office-only) mit Audit `quote|invoice.emailed`. **Keine
+   Datenmodell-Änderung** (Versand übers Audit-Protokoll; Detail-DTOs += `customerEmail` fürs
+   Vorbelegen). Bewusst **ohne Einwilligungs-Schranke** (gezieltes 1:1-Zusenden des eigenen Belegs,
+   kein Massenversand). **Ehrliche Grenze:** echtes Ausliefern in Prod braucht **SMTP-Zugangsdaten**
+   (bis dahin Logging-Fallback); kein Sende-Verlauf je Beleg, keine Empfangsbestätigung; „Ich bin
+   kein Anwalt". **Bewiesen:** +4 Integration (Testmodus-Umleitung mit echt gerendertem %PDF-Anhang;
+   ohne Testmodus an Kunden-E-Mail; kein Empfänger→422; leerer Betreff→422) → 240 Integration; tsc+
+   Build grün, **190 Vitest** (+3 `documentEmail`); **Browser-E2E** `rechnung-email-e2e.mjs`
+   (Rechnung öffnen → senden → Erfolgsmeldung „Testmodus → Betriebsadresse") grün, in `run-all-e2e.sh`.
 - ✅ **Rechtstexte (A3)** (2026-07-25, ADR-0068): neuer Einstellungen-Abschnitt „Rechtstexte" —
    **Impressum, Datenschutzerklärung, AGB** als frei bearbeitbare Langtexte (admin-only). „Vorlage
    einfügen" erzeugt einen deutschen Textbaustein und **befüllt bekannte Betriebsangaben**

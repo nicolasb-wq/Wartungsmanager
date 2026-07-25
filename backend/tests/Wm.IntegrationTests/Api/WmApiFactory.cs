@@ -17,14 +17,17 @@ public static class TestSecrets
     public const string FeedSecret = "integrationstest-feed-secret-mit-mehr-als-32-zeichen";
 }
 
-/// <summary>Test-Transport: kein SMTP-Netz. Zählt Zustellungen (prozessweit).</summary>
+/// <summary>Test-Transport: kein SMTP-Netz. Zählt Zustellungen (prozessweit) und merkt sich
+/// die versandten Mails (inkl. Anhang), damit Tests Empfänger/Betreff/PDF prüfen können.</summary>
 public sealed class TestMailTransport : IMailTransport
 {
     private static int _count;
     public static int Count => _count;
+    public static readonly System.Collections.Concurrent.ConcurrentQueue<OutgoingMail> Sent = new();
     public Task SendAsync(OutgoingMail mail, CancellationToken ct = default)
     {
         Interlocked.Increment(ref _count);
+        Sent.Enqueue(mail);
         return Task.CompletedTask;
     }
 }

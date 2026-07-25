@@ -578,11 +578,24 @@ export interface QuoteLineView {
   sourceDefectId: string | null
 }
 
+/** A2 (ADR-0069): Beleg per E-Mail — Eingabe (Empfänger optional ⇒ Kunden-E-Mail). */
+export interface SendDocumentEmailInput {
+  to?: string | null
+  subject: string
+  body: string
+}
+/** Ergebnis: wohin tatsächlich gesendet wurde; testMode ⇒ an die Betriebsadresse umgeleitet. */
+export interface SendDocumentEmailResult {
+  sentTo: string
+  testMode: boolean
+}
+
 export interface QuoteDetail {
   id: string
   number: number
   customerId: string
   customerName: string
+  customerEmail: string | null
   status: QuoteStatus
   taxRatePercent: number
   smallBusiness: boolean
@@ -612,6 +625,8 @@ export interface QuotesApi {
   setStatus(id: string, status: QuoteStatus): Promise<QuoteDetail>
   /** D1b — Angebot als PDF (Blob zum Download). Entwürfe tragen den Vermerk ENTWURF. */
   downloadPdf(id: string): Promise<Blob>
+  /** A2 — Angebot als PDF per E-Mail (Testmodus ⇒ an die Betriebsadresse). */
+  sendEmail(id: string, input: SendDocumentEmailInput): Promise<SendDocumentEmailResult>
 }
 
 // ---- D2 (ADR-0063): Rechnungen ----
@@ -645,6 +660,7 @@ export interface InvoiceDetail {
   number: number | null
   customerId: string
   customerName: string
+  customerEmail: string | null
   status: InvoiceStatus
   taxRatePercent: number
   smallBusiness: boolean
@@ -678,6 +694,8 @@ export interface InvoicesApi {
   setStatus(id: string, status: InvoiceStatus): Promise<InvoiceDetail>
   /** D2b — Rechnung als PDF (Blob zum Download). Entwürfe tragen ENTWURF, Stornos STORNIERT. */
   downloadPdf(id: string): Promise<Blob>
+  /** A2 — Rechnung als PDF per E-Mail (Testmodus ⇒ an die Betriebsadresse). */
+  sendEmail(id: string, input: SendDocumentEmailInput): Promise<SendDocumentEmailResult>
 }
 
 // ---- D4 (ADR-0065): Auswertungen ----

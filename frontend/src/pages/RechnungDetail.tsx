@@ -10,6 +10,9 @@ import { formatCents, grossCents, parseEuroToCents, subtotalCents, taxCents } fr
 import type { InvoiceStatus, MaterialRow } from '../api/types'
 import { INVOICE_STATUS_LABEL } from './Rechnungen'
 import MaterialPicker from '../components/MaterialPicker'
+import SendDocumentDialog from '../components/SendDocumentDialog'
+import { defaultInvoiceEmail } from '../lib/documentEmail'
+import { useAuth } from '../auth/AuthContext'
 
 interface EditLine { description: string; quantityInput: string; priceInput: string; sourceMaterialId: string | null }
 
@@ -27,12 +30,14 @@ function formatDate(iso: string | null): string {
 export default function RechnungDetail() {
   const { id = '' } = useParams()
   const qc = useQueryClient()
+  const { me } = useAuth()
   const q = useQuery({ queryKey: ['invoice', id], queryFn: () => invoicesApi.get(id) })
 
   const [title, setTitle] = useState('')
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState<EditLine[]>([])
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [emailOpen, setEmailOpen] = useState(false)
 
   useEffect(() => {
     if (!q.data) return
@@ -242,6 +247,10 @@ export default function RechnungDetail() {
             className="rounded border border-(--color-line) px-3 py-2 text-sm font-medium disabled:opacity-40">
             {pdfBusy ? 'PDF wird erzeugt …' : 'PDF herunterladen'}
           </button>
+          <button onClick={() => setEmailOpen((o) => !o)}
+            className="rounded border border-(--color-line) px-3 py-2 text-sm font-medium">
+            Per E-Mail senden
+          </button>
           {NEXT[d.status].map((t) => (
             <button key={t.to} onClick={() => status.mutate(t.to)} disabled={status.isPending}
               className={`rounded border px-3 py-2 text-sm font-medium disabled:opacity-40 ${
@@ -253,6 +262,14 @@ export default function RechnungDetail() {
       </div>
       {pdfError && (
         <p role="alert" className="mt-2 text-sm text-(--color-warn)">PDF konnte nicht erzeugt werden. Bitte erneut versuchen.</p>
+      )}
+      {emailOpen && (
+        <SendDocumentDialog
+          defaultTo={d.customerEmail ?? ''}
+          defaultSubject={defaultInvoiceEmail(me?.orgName ?? '', d.number).subject}
+          defaultBody={defaultInvoiceEmail(me?.orgName ?? '', d.number).body}
+          onSend={(input) => invoicesApi.sendEmail(id, input)}
+          onClose={() => setEmailOpen(false)} />
       )}
       {d.status === 'draft' && (
         <p className="mt-2 text-xs text-(--color-ink-muted)">

@@ -9,6 +9,9 @@ import { formatCents, grossCents, parseEuroToCents, subtotalCents, taxCents } fr
 import type { QuoteStatus, MaterialRow } from '../api/types'
 import { QUOTE_STATUS_LABEL } from './Angebote'
 import MaterialPicker from '../components/MaterialPicker'
+import SendDocumentDialog from '../components/SendDocumentDialog'
+import { defaultQuoteEmail } from '../lib/documentEmail'
+import { useAuth } from '../auth/AuthContext'
 
 interface EditLine { description: string; quantityInput: string; priceInput: string }
 
@@ -23,12 +26,14 @@ export default function AngebotDetail() {
   const { id = '' } = useParams()
   const qc = useQueryClient()
   const navigate = useNavigate()
+  const { me } = useAuth()
   const q = useQuery({ queryKey: ['quote', id], queryFn: () => quotesApi.get(id) })
 
   const [title, setTitle] = useState('')
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState<EditLine[]>([])
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [emailOpen, setEmailOpen] = useState(false)
 
   // Serverstand in den Editor spiegeln, sobald geladen/geändert.
   useEffect(() => {
@@ -234,6 +239,10 @@ export default function AngebotDetail() {
             className="rounded border border-(--color-line) px-3 py-2 text-sm font-medium disabled:opacity-40">
             {pdfBusy ? 'PDF wird erzeugt …' : 'PDF herunterladen'}
           </button>
+          <button onClick={() => setEmailOpen((o) => !o)}
+            className="rounded border border-(--color-line) px-3 py-2 text-sm font-medium">
+            Per E-Mail senden
+          </button>
           {NEXT[d.status].map((t) => (
             <button key={t.to} onClick={() => status.mutate(t.to)} disabled={status.isPending}
               className="rounded border border-(--color-line) px-3 py-2 text-sm font-medium disabled:opacity-40">
@@ -246,6 +255,14 @@ export default function AngebotDetail() {
         <p role="alert" className="mt-2 text-sm text-(--color-warn)">
           PDF konnte nicht erzeugt werden. Bitte erneut versuchen.
         </p>
+      )}
+      {emailOpen && (
+        <SendDocumentDialog
+          defaultTo={d.customerEmail ?? ''}
+          defaultSubject={defaultQuoteEmail(me?.orgName ?? '', d.number).subject}
+          defaultBody={defaultQuoteEmail(me?.orgName ?? '', d.number).body}
+          onSend={(input) => quotesApi.sendEmail(id, input)}
+          onClose={() => setEmailOpen(false)} />
       )}
       {d.status === 'draft' && (
         <p className="mt-2 text-xs text-(--color-ink-muted)">

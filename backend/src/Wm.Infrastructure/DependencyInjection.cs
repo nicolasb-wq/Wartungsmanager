@@ -131,6 +131,7 @@ public static class DependencyInjection
             sp.GetRequiredService<IMailTransport>(),
             rescheduleSecret ?? [], publicBaseUrl ?? ""));
         services.AddScoped<IInternalMailSender, InternalMailSender>();
+        services.AddScoped<DocumentMailService>();   // A2 — Beleg als PDF per Mail (nutzt PDF-Services)
         services.AddScoped<ReminderSendService>();
         services.AddScoped<WeeklyDigestService>();
         return services;

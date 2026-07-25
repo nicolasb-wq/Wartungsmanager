@@ -37,6 +37,7 @@ export function createMockInvoices(deps: {
     const sub = subtotalCents(inv.lines)
     return {
       id: inv.id, number: inv.number, customerId: inv.customerId, customerName: inv.customerName,
+      customerEmail: null,
       status: inv.status, taxRatePercent: inv.taxRatePercent, smallBusiness: inv.smallBusiness,
       paymentTermDays: inv.paymentTermDays, title: inv.title, notes: inv.notes,
       sourceQuoteId: inv.sourceQuoteId, issuedOn: inv.issuedOn, dueOn: inv.dueOn, paidOn: inv.paidOn,
@@ -150,6 +151,15 @@ export function createMockInvoices(deps: {
       const marke = inv.status === 'draft' ? ' (ENTWURF)' : inv.status === 'cancelled' ? ' (STORNIERT)' : ''
       const text = `%PDF-1.4\n% Wartungsmanager Demo — Rechnung ${inv.number === null ? '(Entwurf)' : '#' + inv.number}${marke}\n`
       return new Blob([text], { type: 'application/pdf' })
+    },
+
+    // A2: Im Demo/Mock kein echter Versand — bestätigt nur, wohin es ginge.
+    async sendEmail(id, input) {
+      const inv = invoices.find((x) => x.id === id)
+      if (!inv) throw new ApiError(404, 'Rechnung nicht gefunden.')
+      const to = input.to?.trim()
+      if (!to) throw new ApiError(422, 'Bitte eine E-Mail-Adresse angeben.')
+      return { sentTo: to, testMode: false }
     },
   }
 }

@@ -32,6 +32,7 @@ export function createMockQuotes(deps: {
     const sub = subtotalCents(q.lines)
     return {
       id: q.id, number: q.number, customerId: q.customerId, customerName: q.customerName,
+      customerEmail: null,
       status: q.status, taxRatePercent: q.taxRatePercent, smallBusiness: q.smallBusiness,
       title: q.title, notes: q.notes, createdAt: q.createdAt,
       lines: q.lines.map((l) => ({
@@ -126,6 +127,15 @@ export function createMockQuotes(deps: {
       const text = `%PDF-1.4\n% Wartungsmanager Demo — Angebot Nr. ${q.number}`
         + `${q.status === 'draft' ? ' (ENTWURF)' : ''}\n`
       return new Blob([text], { type: 'application/pdf' })
+    },
+
+    // A2: Im Demo/Mock kein echter Versand — bestätigt nur, wohin es ginge.
+    async sendEmail(id, input) {
+      const q = quotes.find((x) => x.id === id)
+      if (!q) throw new ApiError(404, 'Angebot nicht gefunden.')
+      const to = input.to?.trim()
+      if (!to) throw new ApiError(422, 'Bitte eine E-Mail-Adresse angeben.')
+      return { sentTo: to, testMode: false }
     },
   }
 }

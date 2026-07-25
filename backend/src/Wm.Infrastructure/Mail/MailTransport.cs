@@ -16,7 +16,11 @@ public sealed class MailOptions
     public string? Password { get; set; }
 }
 
-public sealed record OutgoingMail(string ToEmail, string Subject, string Body);
+/// <summary>Eine ausgehende Mail. <see cref="AttachmentBytes"/>/<see cref="AttachmentName"/>
+/// optional (A2, ADR-0069): gesetzt ⇒ die Mail trägt ein PDF im Anhang (z. B. Angebot/Rechnung).</summary>
+public sealed record OutgoingMail(
+    string ToEmail, string Subject, string Body,
+    byte[]? AttachmentBytes = null, string? AttachmentName = null);
 
 /// <summary>Abstrahiert den Versandkanal — SMTP in Prod/Dev, Logging ohne Server.</summary>
 public interface IMailTransport
@@ -33,7 +37,17 @@ public sealed class SmtpMailTransport(MailOptions options) : IMailTransport
         message.From.Add(new MailboxAddress(options.FromName, options.FromEmail));
         message.To.Add(MailboxAddress.Parse(mail.ToEmail));
         message.Subject = mail.Subject;
-        message.Body = new TextPart("plain") { Text = mail.Body };
+        // A2 (ADR-0069): mit PDF-Anhang ⇒ multipart, sonst wie bisher reiner Text.
+        if (mail.AttachmentBytes is { } bytes && !string.IsNullOrEmpty(mail.AttachmentName))
+        {
+            var builder = new BodyBuilder { TextBody = mail.Body };
+            builder.Attachments.Add(mail.AttachmentName, bytes, new ContentType("application", "pdf"));
+            message.Body = builder.ToMessageBody();
+        }
+        else
+        {
+            message.Body = new TextPart("plain") { Text = mail.Body };
+        }
 
         // Dieser Transport wird nur registriert, wenn Host gesetzt ist (AddWmMail).
         var host = options.Host ?? throw new InvalidOperationException("Mail:Host fehlt.");
@@ -56,8 +70,9 @@ public sealed class LoggingMailTransport(ILogger<LoggingMailTransport> logger) :
 {
     public Task SendAsync(OutgoingMail mail, CancellationToken ct = default)
     {
-        logger.LogInformation("MAIL (nicht versandt, kein SMTP konfiguriert) an {To}: {Subject}",
-            mail.ToEmail, mail.Subject);
+        logger.LogInformation("MAIL (nicht versandt, kein SMTP konfiguriert) an {To}: {Subject}{Anhang}",
+            mail.ToEmail, mail.Subject,
+            mail.AttachmentName is { } n ? $" [Anhang: {n}]" : "");
         return Task.CompletedTask;
     }
 }

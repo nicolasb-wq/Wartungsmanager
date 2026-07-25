@@ -13,7 +13,7 @@ public sealed record InvoiceLineView(
 
 /// <summary>Vollständige Rechnung (Kopf + Positionen + Summen + Zahlungsdaten).</summary>
 public sealed record InvoiceDetail(
-    Guid Id, int? Number, Guid CustomerId, string CustomerName, string Status,
+    Guid Id, int? Number, Guid CustomerId, string CustomerName, string? CustomerEmail, string Status,
     int TaxRatePercent, bool SmallBusiness, int PaymentTermDays, string? Title, string? Notes,
     Guid? SourceQuoteId, DateOnly? IssuedOn, DateOnly? DueOn, DateOnly? PaidOn, DateTimeOffset CreatedAt,
     IReadOnlyList<InvoiceLineView> Lines, long SubtotalCents, long TaxCents, long GrossCents);
@@ -142,11 +142,14 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
             if (i is null) return null;
 
             var name = (await CustomerNames([i.CustomerId], ct)).GetValueOrDefault(i.CustomerId, "—");
+            // A2: Kunden-E-Mail fürs Vorbelegen des Empfängers beim Mailversand.
+            var email = await ctx.Customers.AsNoTracking()
+                .Where(c => c.Id == i.CustomerId).Select(c => c.Email).SingleOrDefaultAsync(ct);
             var lines = i.Lines.Select(l => new InvoiceLineView(
                 l.Id, l.Position, l.Description, l.Quantity, l.UnitPriceCents,
                 QuoteMath.LineCents(l.Quantity, l.UnitPriceCents), l.SourceMaterialId)).ToList();
             var sub = QuoteMath.SubtotalCents(i.Lines.Select(l => (l.Quantity, l.UnitPriceCents)));
-            return new InvoiceDetail(i.Id, i.Number, i.CustomerId, name, Wire(i.Status),
+            return new InvoiceDetail(i.Id, i.Number, i.CustomerId, name, email, Wire(i.Status),
                 i.TaxRatePercent, i.SmallBusiness, i.PaymentTermDays, i.Title, i.Notes, i.SourceQuoteId,
                 i.IssuedOn, i.DueOn, i.PaidOn, i.CreatedAt, lines,
                 sub, QuoteMath.TaxCents(sub, i.TaxRatePercent, i.SmallBusiness),

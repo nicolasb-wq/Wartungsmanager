@@ -13,6 +13,7 @@ import type {
   RetentionInfo, Room, TasksApi, Technician, TechnicianMessage, TechnicianOverview, TechniciansApi,
   UserInput, UserRole, UsersApi, UserRow, WartungsPhoto,
   QuotesApi, QuoteDetail, QuoteListRow, CompanyProfile, CompanyProfileApi, LegalApi, LegalTexts,
+  SendDocumentEmailResult,
   InvoicesApi, InvoiceDetail, InvoiceListRow, ReportsApi, YearlyReport,
   MaterialsApi, MaterialRow, MaterialDetail,
 } from '../types'
@@ -28,6 +29,8 @@ export function createHttpQuotes(): QuotesApi {
     setStatus: (id, status) =>
       apiFetch<QuoteDetail>(`/quotes/${id}/status`, { method: 'POST', body: { status } }),
     downloadPdf: (id) => apiFetchBlob(`/quotes/${id}/pdf`),
+    sendEmail: (id, input) =>
+      apiFetch<SendDocumentEmailResult>(`/quotes/${id}/email`, { method: 'POST', body: input }),
   }
 }
 
@@ -42,6 +45,8 @@ export function createHttpInvoices(): InvoicesApi {
     setStatus: (id, status) =>
       apiFetch<InvoiceDetail>(`/invoices/${id}/status`, { method: 'POST', body: { status } }),
     downloadPdf: (id) => apiFetchBlob(`/invoices/${id}/pdf`),
+    sendEmail: (id, input) =>
+      apiFetch<SendDocumentEmailResult>(`/invoices/${id}/email`, { method: 'POST', body: input }),
   }
 }
 

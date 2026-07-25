@@ -13,7 +13,7 @@ public sealed record QuoteLineView(
 
 /// <summary>Vollständiges Angebot (Kopf + Positionen + gerechnete Summen).</summary>
 public sealed record QuoteDetail(
-    Guid Id, int Number, Guid CustomerId, string CustomerName, string Status,
+    Guid Id, int Number, Guid CustomerId, string CustomerName, string? CustomerEmail, string Status,
     int TaxRatePercent, bool SmallBusiness, string? Title, string? Notes, DateTimeOffset CreatedAt,
     IReadOnlyList<QuoteLineView> Lines, long SubtotalCents, long TaxCents, long GrossCents);
 
@@ -143,11 +143,14 @@ public sealed class QuoteRepository(WmDbContext ctx, ITenantContext tenant)
             if (q is null) return null;
 
             var name = (await CustomerNames([q.CustomerId], ct)).GetValueOrDefault(q.CustomerId, "—");
+            // A2: Kunden-E-Mail fürs Vorbelegen des Empfängers beim Mailversand.
+            var email = await ctx.Customers.AsNoTracking()
+                .Where(c => c.Id == q.CustomerId).Select(c => c.Email).SingleOrDefaultAsync(ct);
             var lines = q.Lines.Select(l => new QuoteLineView(
                 l.Id, l.Position, l.Description, l.Quantity, l.UnitPriceCents,
                 QuoteMath.LineCents(l.Quantity, l.UnitPriceCents), l.SourceDefectId)).ToList();
             var sub = QuoteMath.SubtotalCents(q.Lines.Select(l => (l.Quantity, l.UnitPriceCents)));
-            return new QuoteDetail(q.Id, q.Number, q.CustomerId, name, Wire(q.Status),
+            return new QuoteDetail(q.Id, q.Number, q.CustomerId, name, email, Wire(q.Status),
                 q.TaxRatePercent, q.SmallBusiness, q.Title, q.Notes, q.CreatedAt, lines,
                 sub, QuoteMath.TaxCents(sub, q.TaxRatePercent, q.SmallBusiness),
                 QuoteMath.GrossCents(sub, q.TaxRatePercent, q.SmallBusiness));

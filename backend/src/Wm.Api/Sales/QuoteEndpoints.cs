@@ -1,6 +1,7 @@
 using Wm.Api.Common;
 using Wm.Domain.Sales;
 using Wm.Infrastructure.Audit;
+using Wm.Infrastructure.Mail;
 using Wm.Infrastructure.Pdf;
 using Wm.Infrastructure.Repositories;
 
@@ -89,6 +90,17 @@ public static class QuoteEndpoints
         {
             var bytes = await pdf.RenderAsync(id, ct);   // QuoteNotFoundException ⇒ 404 (Handler)
             return Results.File(bytes, "application/pdf", $"angebot-{id}.pdf");
+        });
+
+        // A2 (ADR-0069) — Angebot als PDF per E-Mail an die Kundschaft (office-only).
+        // Empfänger optional (leer ⇒ Kunden-E-Mail); Testmodus leitet an die Betriebsadresse um.
+        api.MapPost("/{id:guid}/email", async (
+            Guid id, SendDocumentEmailRequest req, DocumentMailService mail, AuditLogger audit,
+            HttpContext http, CancellationToken ct) =>
+        {
+            if (DocumentEmail.Validate(req) is { } problem) return problem;
+            var r = await mail.SendAsync(DocumentKind.Quote, id, req.To, req.Subject.Trim(), req.Body, ct);
+            return await DocumentEmail.FinishAsync(r, "quote", id, "Angebot", audit, http, ct);
         });
 
         api.MapPost("/{id:guid}/status", async (
