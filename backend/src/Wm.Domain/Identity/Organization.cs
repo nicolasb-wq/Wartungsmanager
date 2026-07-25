@@ -47,6 +47,9 @@ public class Organization
     /// <summary>Mahnwesen (ADR-0070): Mahngebühr je Mahnstufe in Cent (Standard 500 = 5,00 €;
     /// Migration 040). Ab der 1. Mahnung fällig; Zahlungserinnerung bleibt gebührenfrei.</summary>
     public int ReminderFeeCents { get; set; } = 500;
+    /// <summary>Wartungsverträge (ADR-0076): nächste fortlaufende Vertragsnummer (erst bei „aktiv"
+    /// vergeben; Migration 042).</summary>
+    public int NextContractNumber { get; set; } = 1;
     /// <summary>A3 (ADR-0068): frei bearbeitbare Rechtstexte des Betriebs (Migration 039).
     /// Impressum + Datenschutz erscheinen auch auf der login-losen Kunden-Portalseite;
     /// AGB nur in den Einstellungen. Alle optional.</summary>

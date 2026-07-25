@@ -64,6 +64,7 @@ public static class DependencyInjection
         // B6: CRUD-Repositories (reiner Datenzugriff, direkt von Endpoints genutzt).
         services.AddScoped<Repositories.QuoteRepository>();   // D1 (ADR-0060)
         services.AddScoped<Repositories.InvoiceRepository>();   // D2 (ADR-0063)
+        services.AddScoped<Repositories.ServiceContractRepository>();   // ADR-0076: Wartungsverträge
         services.AddScoped<Repositories.ReportsRepository>();   // D4 (ADR-0065): Auswertungen
         services.AddScoped<Repositories.MaterialRepository>();   // D3 (ADR-0066): Lager
         services.AddScoped<Repositories.CustomerRepository>();

@@ -1,0 +1,112 @@
+using Wm.Api.Common;
+using Wm.Domain.Sales;
+using Wm.Infrastructure.Audit;
+using Wm.Infrastructure.Repositories;
+
+namespace Wm.Api.Sales;
+
+public sealed record ContractRequest(
+    Guid? CustomerId, string? Title, string? Notes, int TermMonths, int PriceCents,
+    string? BillingInterval, bool AutoRenew, int? RenewTermMonths, int NoticePeriodDays);
+public sealed record ActivateContractRequest(DateOnly? StartOn);
+public sealed record CancelContractRequest(string? Note);
+
+/// <summary>
+/// Wartungsverträge (ADR-0076) — Verwaltung (office-only). Anlegen (Entwurf), Liste, Detail, Entwurf
+/// bearbeiten, Aktivieren (Nummer + Laufzeit + erste Abrechnung), Kündigen/Verwerfen.
+/// </summary>
+public static class ContractEndpoints
+{
+    public static void MapContractEndpoints(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapGroup("/api/v1/contracts").RequireAuthorization("office");
+
+        api.MapGet("/", async (int? page, int? pageSize, ServiceContractRepository repo, CancellationToken ct) =>
+        {
+            var p = PageParams.From(page, pageSize);
+            var items = await repo.ListAsync((p.Page - 1) * p.PageSize, p.PageSize, ct);
+            return Results.Ok(new Paged<ContractListRow>(items, p.Page, p.PageSize, await repo.CountAsync(ct)));
+        });
+
+        api.MapGet("/{id:guid}", async (Guid id, ServiceContractRepository repo, CancellationToken ct) =>
+        {
+            var c = await repo.GetAsync(id, ct);
+            return c is null ? NotFound() : Results.Ok(c);
+        });
+
+        api.MapPost("/", async (
+            ContractRequest req, ServiceContractRepository repo, AuditLogger audit, HttpContext http, CancellationToken ct) =>
+        {
+            if (Validate(req, out var input) is { } problem) return problem;
+            var (error, id) = await repo.CreateAsync(input, ct);
+            if (error != CreateContractError.None || id is null)
+                return Validator.Single("customerId", "Bitte einen Kunden wählen.");
+            var c = await repo.GetAsync(id.Value, ct);
+            await audit.AppendAsync(http.ActorUserId(), "contract.created", "service_contract", id.Value.ToString(),
+                $"Wartungsvertrag-Entwurf für {c!.CustomerName} angelegt.", ct);
+            return Results.Created($"/api/v1/contracts/{id}", c);
+        });
+
+        api.MapPut("/{id:guid}", async (
+            Guid id, ContractRequest req, ServiceContractRepository repo, CancellationToken ct) =>
+        {
+            if (Validate(req, out var input) is { } problem) return problem;
+            var ok = await repo.UpdateDraftAsync(id, input, ct);
+            if (ok is null) return NotFound();
+            if (ok == false)
+                return Results.Problem(statusCode: 409, title: "Nicht mehr im Entwurf",
+                    detail: "Nur ein Vertrag im Status Entwurf kann bearbeitet werden.");
+            return Results.Ok(await repo.GetAsync(id, ct));
+        });
+
+        api.MapPost("/{id:guid}/activate", async (
+            Guid id, ActivateContractRequest req, ServiceContractRepository repo, AuditLogger audit,
+            HttpContext http, CancellationToken ct) =>
+        {
+            var result = await repo.ActivateAsync(id, req.StartOn, ct);
+            if (result == ActivateContractResult.NotFound) return NotFound();
+            if (result == ActivateContractResult.Forbidden)
+                return Validator.Single("status", "Nur ein Vertrag im Status Entwurf kann aktiviert werden.");
+            var c = await repo.GetAsync(id, ct);
+            await audit.AppendAsync(http.ActorUserId(), "contract.activated", "service_contract", id.ToString(),
+                $"Wartungsvertrag Nr. {c!.Number} aktiviert (Laufzeit bis {c.EndOn}).", ct);
+            return Results.Ok(c);
+        });
+
+        api.MapPost("/{id:guid}/cancel", async (
+            Guid id, CancelContractRequest req, ServiceContractRepository repo, AuditLogger audit,
+            HttpContext http, CancellationToken ct) =>
+        {
+            var result = await repo.CancelAsync(id, req.Note, ct);
+            if (result == CancelContractResult.NotFound) return NotFound();
+            if (result == CancelContractResult.Forbidden)
+                return Validator.Single("status", "Dieser Vertrag kann nicht (mehr) gekündigt werden.");
+            var c = await repo.GetAsync(id, ct);
+            await audit.AppendAsync(http.ActorUserId(), "contract.cancelled", "service_contract", id.ToString(),
+                $"Wartungsvertrag {(c!.Number is { } n ? "Nr. " + n : "(Entwurf)")} gekündigt/verworfen.", ct);
+            return Results.Ok(c);
+        });
+    }
+
+    /// <summary>Prüft die Eingabe und baut den <see cref="ContractInput"/>; null ⇒ ok.</summary>
+    private static IResult? Validate(ContractRequest req, out ContractInput input)
+    {
+        input = null!;
+        var v = new Validator();
+        v.Check(!string.IsNullOrWhiteSpace(req.Title) && req.Title.Length <= 200, "title", "Titel fehlt oder ist zu lang.");
+        v.Check(req.TermMonths is >= 1 and <= 600, "termMonths", "Laufzeit muss zwischen 1 und 600 Monaten liegen.");
+        v.Check(req.PriceCents >= 0, "priceCents", "Der Preis darf nicht negativ sein.");
+        v.Check(req.NoticePeriodDays is >= 0 and <= 365, "noticePeriodDays", "Kündigungsfrist muss zwischen 0 und 365 Tagen liegen.");
+        v.Check(req.RenewTermMonths is null or (>= 1 and <= 600), "renewTermMonths", "Verlängerungslaufzeit muss zwischen 1 und 600 Monaten liegen.");
+        var okInterval = EnumWire.TryParse(req.BillingInterval ?? "yearly", out BillingInterval interval);
+        v.Check(okInterval, "billingInterval", "Ungültiges Abrechnungsintervall (monthly, quarterly, yearly).");
+        if (v.ToResult() is { } problem) return problem;
+
+        input = new ContractInput(req.CustomerId, req.Title!, req.Notes, req.TermMonths, req.PriceCents,
+            interval, req.AutoRenew, req.RenewTermMonths, req.NoticePeriodDays);
+        return null;
+    }
+
+    private static IResult NotFound()
+        => Results.Problem(statusCode: 404, title: "Nicht gefunden", detail: "Wartungsvertrag nicht gefunden.");
+}

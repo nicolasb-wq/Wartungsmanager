@@ -1,0 +1,100 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Wm.Domain.Crm;
+using Wm.Infrastructure.Tenancy;
+
+namespace Wm.IntegrationTests.Api;
+
+/// <summary>Wartungsverträge (ADR-0076) — Verwaltung + Lebenszyklus: anlegen (Entwurf ohne Nummer),
+/// bearbeiten (nur Entwurf), aktivieren (Nummer + Start/Ende + erste Abrechnung), kündigen. office-only.</summary>
+public sealed class ContractEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
+{
+    private async Task<Guid> SeedCustomer(Guid orgId, string name = "Kunde")
+    {
+        await using var ctx = Fx.CreateContext(new TenantContext { OrganizationId = orgId });
+        var c = new Customer { Id = Guid.NewGuid(), DisplayName = name };
+        await TestData.InTx(ctx, async () => { ctx.Add(c); await ctx.SaveChangesAsync(); });
+        return c.Id;
+    }
+
+    private static object DraftBody(Guid customerId) => new
+    {
+        customerId, title = "Wartung Heizung", notes = "jährliche Wartung",
+        termMonths = 24, priceCents = 30000, billingInterval = "yearly",
+        autoRenew = true, renewTermMonths = 12, noticePeriodDays = 90,
+    };
+
+    [Fact]
+    public async Task Lebenszyklus_Anlegen_Bearbeiten_Aktivieren_Kuendigen()
+    {
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+
+        // Anlegen ⇒ Entwurf, keine Nummer.
+        var created = await (await client.PostAsJsonAsync("/api/v1/contracts", DraftBody(customerId)))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var id = created.GetProperty("id").GetGuid();
+        Assert.Equal("draft", created.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, created.GetProperty("number").ValueKind);
+        Assert.Equal(24, created.GetProperty("termMonths").GetInt32());
+
+        // Entwurf bearbeiten (Preis + Intervall).
+        var updated = await (await client.PutAsJsonAsync($"/api/v1/contracts/{id}", new
+        {
+            customerId, title = "Wartung Heizung + Gastherme", termMonths = 24, priceCents = 36000,
+            billingInterval = "yearly", autoRenew = true, renewTermMonths = 12, noticePeriodDays = 90,
+        })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(36000, updated.GetProperty("priceCents").GetInt32());
+
+        // Aktivieren ab einem festen Startdatum ⇒ Nummer, Start/Ende (Start + 24 Monate), erste Abrechnung = Start.
+        var start = new DateOnly(2026, 3, 1);
+        var activated = await (await client.PostAsJsonAsync($"/api/v1/contracts/{id}/activate", new { startOn = start }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("active", activated.GetProperty("status").GetString());
+        Assert.Equal(1, activated.GetProperty("number").GetInt32());
+        Assert.Equal("2026-03-01", activated.GetProperty("startOn").GetString());
+        Assert.Equal("2028-03-01", activated.GetProperty("endOn").GetString());
+        Assert.Equal("2026-03-01", activated.GetProperty("nextInvoiceOn").GetString());
+
+        // Nach Aktivierung ist keine Entwurfs-Bearbeitung mehr möglich (409).
+        var edit = await client.PutAsJsonAsync($"/api/v1/contracts/{id}", DraftBody(customerId));
+        Assert.Equal(HttpStatusCode.Conflict, edit.StatusCode);
+
+        // Kündigen.
+        var cancelled = await (await client.PostAsJsonAsync($"/api/v1/contracts/{id}/cancel", new { note = "Kunde verkauft" }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("cancelled", cancelled.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, cancelled.GetProperty("nextInvoiceOn").ValueKind);
+
+        // Liste enthält den (gekündigten) Vertrag.
+        var list = await (await client.GetAsync("/api/v1/contracts?page=1&pageSize=20")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(list.GetProperty("total").GetInt32() >= 1);
+    }
+
+    [Fact]
+    public async Task Ungueltige_Laufzeit_ist_422()
+    {
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var resp = await client.PostAsJsonAsync("/api/v1/contracts", new
+        {
+            customerId, title = "X", termMonths = 0, priceCents = 1000, billingInterval = "yearly",
+            autoRenew = false, renewTermMonths = (int?)null, noticePeriodDays = 30,
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Aktivieren_eines_gekuendigten_Vertrags_ist_verboten()
+    {
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var id = (await (await client.PostAsJsonAsync("/api/v1/contracts", DraftBody(customerId)))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await client.PostAsJsonAsync($"/api/v1/contracts/{id}/cancel", new { });   // Entwurf verwerfen
+
+        var resp = await client.PostAsJsonAsync($"/api/v1/contracts/{id}/activate", new { });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);   // Validator.Single ⇒ 422
+    }
+}
