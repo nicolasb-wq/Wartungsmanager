@@ -32,6 +32,22 @@ public sealed class TechnicianMessageEndpointsTests(PostgresFixture fx) : ApiTes
         return (client, userId);
     }
 
+    private async Task<HttpClient> CreateOfficeAsync(HttpClient admin)
+    {
+        var email = $"office-{Guid.NewGuid():N}@x.de";
+        const string pw = "officepass-123456";
+        var created = await admin.PostAsJsonAsync("/api/v1/users",
+            new { email, displayName = "Office B", role = "office", password = pw });
+        created.EnsureSuccessStatusCode();
+
+        var client = Factory.CreateClient();
+        var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { email, password = pw });
+        login.EnsureSuccessStatusCode();
+        var token = (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        return client;
+    }
+
     private static async Task<int> UnreadForMe(HttpClient tech)
         => (await tech.GetFromJsonAsync<JsonElement>("/api/v1/me/messages/unread-count")).GetProperty("count").GetInt32();
 
@@ -71,6 +87,33 @@ public sealed class TechnicianMessageEndpointsTests(PostgresFixture fx) : ApiTes
         var full = await office.GetFromJsonAsync<JsonElement>($"/api/v1/technicians/{techId}/messages");
         Assert.Equal(2, full.GetArrayLength());              // GET quittiert die Techniker-Antwort
         Assert.Equal(0, await OfficeUnread(office, techId));
+    }
+
+    [Fact]
+    public async Task Lesestand_ist_pro_Buero_Nutzer_getrennt()   // C1 (ADR-0056)
+    {
+        var (officeA, _) = await RegisterAsync();
+        var officeB = await CreateOfficeAsync(officeA);           // zweiter Büro-Nutzer, gleiche Org
+        var (tech, techId) = await CreateTechnicianAsync(officeA);
+
+        // Techniker meldet sich (tech → Büro).
+        var reply = await tech.PostAsJsonAsync("/api/v1/me/messages", new { body = "Bin fertig" });
+        Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
+
+        // Beide Büro-Nutzer sehen zunächst 1 ungelesene.
+        Assert.Equal(1, await OfficeUnread(officeA, techId));
+        Assert.Equal(1, await OfficeUnread(officeB, techId));
+
+        // A liest den Verlauf (GET quittiert NUR für A).
+        var thread = await officeA.GetFromJsonAsync<JsonElement>($"/api/v1/technicians/{techId}/messages");
+        Assert.Equal(1, thread.GetArrayLength());
+
+        Assert.Equal(0, await OfficeUnread(officeA, techId));     // A: gelesen
+        Assert.Equal(1, await OfficeUnread(officeB, techId));     // B: WEITERHIN ungelesen (pro Nutzer!)
+
+        // B liest ebenfalls ⇒ auch B nun 0.
+        await officeB.GetFromJsonAsync<JsonElement>($"/api/v1/technicians/{techId}/messages");
+        Assert.Equal(0, await OfficeUnread(officeB, techId));
     }
 
     [Fact]

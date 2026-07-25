@@ -36,9 +36,11 @@ public static class TechnicianOverviewEndpoints
     public static void MapTechnicianOverviewEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/technicians/overview", async (
-            TechnicianOverviewRepository repo, CancellationToken ct) =>
+            TechnicianOverviewRepository repo, HttpContext http, CancellationToken ct) =>
         {
-            var overview = await repo.GetAsync(ct);
+            // C1 (ADR-0056): „neu"-Zähler pro Büro-Nutzer ⇒ aktuellen Nutzer mitgeben.
+            var viewer = Guid.Parse(http.User.FindFirst("sub")!.Value);
+            var overview = await repo.GetAsync(viewer, ct);
             return Results.Ok(overview.Select(TechnicianOverviewDto.From).ToList());
         }).RequireAuthorization("office");
     }

@@ -3,6 +3,17 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Nachrichten-Lesestand pro Nutzer (C1)** (2026-07-23, ADR-0056): behebt, dass bei
+   MEHREREN Büro-Nutzern der Erste, der einen Techniker-Verlauf öffnet, alle als gelesen
+   quittierte — die anderen bekamen nie ihren „neu"-Hinweis. Neu: ein Lesestand JE (Verlauf,
+   Nutzer) (Tabelle `technician_message_read`, Wasserstands-Zeitstempel) statt der globalen
+   `read_at`-Spalte (die entfällt; UPDATE-Recht auf `technician_message` entzogen ⇒ reines
+   Append). Ungelesen = Nachrichten anderer nach dem eigenen Lesestand; Büro-Badge rechnet
+   pro Büro-Nutzer. **API/Frontend unverändert** (nur die Bedeutung wird pro Nutzer korrekt).
+   **Ehrliche Grenze:** bei der Migration gehen alte Lesestände verloren (einmal „ungelesen"
+   bis jeder öffnet); das Pro-Nachricht-Häkchen bleibt grob („jemand hat gelesen"). **Bewiesen:**
+   +1 Integration (zwei Büro-Nutzer: A liest → A 0 / B weiter 1) → 199 Integration; Schema
+   21 Entities inkl. `technician_message_read`; 214 Unit; API-Build grün.
 - ✅ **Wartungs-Dokumentationsfotos offline-fähig (Etappe ⑤b)** (2026-07-23, ADR-0055):
    holt die in ⑤ bewusst online-only gelassenen Fotos auf dieselbe Offline-Pipeline wie die
    Mangelfotos — ein im Funkloch aufgenommenes Foto liegt durabel als Blob in IndexedDB +

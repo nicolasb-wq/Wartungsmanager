@@ -75,7 +75,7 @@ public sealed class SchemaMappingTests(PostgresFixture fx)
     }
 
     [Fact]
-    public async Task Alle_20_erwarteten_Entities_sind_im_Modell()
+    public async Task Alle_21_erwarteten_Entities_sind_im_Modell()
     {
         // Gegenprobe zur Vollständigkeit: Wenn jemand ein DbSet löscht, bleibt
         // der Abgleich oben grün (er prüft nur gemappte Typen). Hier die Anzahl.
@@ -93,6 +93,7 @@ public sealed class SchemaMappingTests(PostgresFixture fx)
             "notification", "checklist_template", "checklist_item_template",
             "protocol", "protocol_item", "protocol_pdf", "protocol_photo", "defect", "audit_log",
             "technician_message",   // ADR-0052 (④b)
+            "technician_message_read",   // ADR-0056 (C1): pro-Nutzer-Lesestand
         ];
         foreach (var t in expected)
             Assert.Contains(t, tables);

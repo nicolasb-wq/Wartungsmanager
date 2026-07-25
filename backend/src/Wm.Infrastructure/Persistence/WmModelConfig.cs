@@ -88,6 +88,10 @@ internal static class WmModelConfig
         // ProtocolPdf hat kein "Id" — PK ist die ProtocolId (1:1 zum Protokoll).
         b.Entity<ProtocolPdf>().HasKey(p => p.ProtocolId);
 
+        // C1 (ADR-0056): pro-Nutzer-Lesestand — zusammengesetzter PK (Verlauf, Leser),
+        // kein "Id" (spiegelt Migration 032 PRIMARY KEY (technician_id, user_id)).
+        b.Entity<TechnicianMessageRead>().HasKey(r => new { r.TechnicianId, r.UserId });
+
         // AuditLog (Migration 018): id ist bigint GENERATED ALWAYS AS IDENTITY —
         // EF muss beim INSERT auf die id verzichten (serverseitig erzeugt).
         b.Entity<Wm.Domain.Audit.AuditLog>().Property(a => a.Id).ValueGeneratedOnAdd();
@@ -158,6 +162,14 @@ internal static class WmModelConfig
             .HasForeignKey(d => d.ProtocolId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Defect>().HasOne<ProtocolItem>().WithMany()
             .HasForeignKey(d => d.ProtocolItemId).OnDelete(DeleteBehavior.Restrict);
+
+        // C1 (ADR-0056): pro-Nutzer-Lesestand — FKs auf organization + app_user (zweimal:
+        // Verlauf-Techniker UND Leser). Ohne Navigation, DeleteBehavior spiegelt Migration 032.
+        Org<TechnicianMessageRead>(b);
+        b.Entity<TechnicianMessageRead>().HasOne<AppUser>().WithMany()
+            .HasForeignKey(r => r.TechnicianId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<TechnicianMessageRead>().HasOne<AppUser>().WithMany()
+            .HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Restrict);
 
         // Navigations-basierte Beziehungen: FK per Konvention korrekt, aber das
         // Löschverhalten muss die DB spiegeln (EF-Default für required wäre Cascade).

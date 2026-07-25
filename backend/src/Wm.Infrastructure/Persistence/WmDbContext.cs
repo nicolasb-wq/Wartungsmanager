@@ -34,6 +34,7 @@ public class WmDbContext(DbContextOptions<WmDbContext> options, ITenantContext t
     public DbSet<MaintenanceTask> MaintenanceTasks => Set<MaintenanceTask>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<TechnicianMessage> TechnicianMessages => Set<TechnicianMessage>();
+    public DbSet<TechnicianMessageRead> TechnicianMessageReads => Set<TechnicianMessageRead>();
     public DbSet<ChecklistTemplate> ChecklistTemplates => Set<ChecklistTemplate>();
     public DbSet<ChecklistItemTemplate> ChecklistItemTemplates => Set<ChecklistItemTemplate>();
     public DbSet<Protocol> Protocols => Set<Protocol>();
