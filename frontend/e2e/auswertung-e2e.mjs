@@ -27,7 +27,8 @@ try {
   const inv = await (await R.post(`${API}/invoices`, { headers: auth(), data: { customerId: cust.id } })).json()
   await R.put(`${API}/invoices/${inv.id}`, { headers: auth(), data: { lines: [{ description: 'Leistung', quantity: 1, unitPriceCents: 10000 }] } })
   await R.post(`${API}/invoices/${inv.id}/status`, { headers: auth(), data: { status: 'issued' } })
-  await R.post(`${API}/invoices/${inv.id}/status`, { headers: auth(), data: { status: 'paid' } })
+  // Umsatz = Zahlungseingang (ADR-0071): volle Zahlung buchen ⇒ Rechnung automatisch bezahlt.
+  await R.post(`${API}/invoices/${inv.id}/payments`, { headers: auth(), data: { amountCents: 11900 } })
 
   const year = new Date().getFullYear()
   const report = await (await R.get(`${API}/reports/yearly?year=${year}`, { headers: auth() })).json()

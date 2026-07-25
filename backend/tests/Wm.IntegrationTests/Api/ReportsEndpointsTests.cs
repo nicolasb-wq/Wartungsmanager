@@ -43,9 +43,14 @@ public sealed class ReportsEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
             Severity = DefectSeverity.Medium, Status = DefectStatus.Open,
         };
 
-        // Rechnungen: bezahlt (Umsatz), offen (nicht fällig), offen+überfällig.
+        // Rechnungen: bezahlt (Umsatz = Zahlungseingang, ADR-0071), offen (nicht fällig), offen+überfällig.
         var paid = Invoice(customer.Id, InvoiceStatus.Paid, line: 10000,
             issued: new DateOnly(Year, 3, 10), due: new DateOnly(Year, 3, 24), paid: new DateOnly(Year, 3, 15), number: 1);
+        // Umsatz zählt jetzt die tatsächliche Zahlung (119,00 € im März), nicht den Rechnungsstatus.
+        var payment = new InvoicePayment
+        {
+            Id = Guid.NewGuid(), InvoiceId = paid.Id, AmountCents = 11900, PaidOn = new DateOnly(Year, 3, 15),
+        };
         var open = Invoice(customer.Id, InvoiceStatus.Issued, line: 20000,
             issued: Today, due: Today.AddDays(30), paid: null, number: 2);
         var overdue = Invoice(customer.Id, InvoiceStatus.Issued, line: 5000,
@@ -62,6 +67,10 @@ public sealed class ReportsEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
             ctx.AddRange(paid, open, overdue, qAcc, qRej, qSent);
             await ctx.SaveChangesAsync();
         });
+        // Zahlung separat (die Rechnung existiert bereits) — EF kennt die FK-Reihenfolge nicht,
+        // da InvoicePayment bewusst ohne Navigation modelliert ist (die App bucht immer zu
+        // bereits gespeicherten Rechnungen).
+        await TestData.InTx(ctx, async () => { ctx.Add(payment); await ctx.SaveChangesAsync(); });
     }
 
     private static Invoice Invoice(Guid customerId, InvoiceStatus status, int line,
@@ -125,6 +134,37 @@ public sealed class ReportsEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal(0, r.GetProperty("revenuePaidCents").GetInt32());
         Assert.Equal(0, r.GetProperty("quotesTotal").GetInt32());
         Assert.Equal(0, r.GetProperty("openDefects").GetInt32());
+    }
+
+    [Fact]
+    public async Task Teilzahlung_zaehlt_anteilig_als_Umsatz_und_mindert_den_offenen_Posten()
+    {
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomerViaCtx(orgId);
+
+        // Gestellte Rechnung 100 € netto (119 € brutto), noch nicht fällig.
+        var id = (await (await client.PostAsJsonAsync("/api/v1/invoices", new { customerId }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await client.PutAsJsonAsync($"/api/v1/invoices/{id}", new
+        {
+            lines = new[] { new { description = "Pos", quantity = 1m, unitPriceCents = 10000 } },
+        });
+        await client.PostAsJsonAsync($"/api/v1/invoices/{id}/status", new { status = "issued" });
+        // Teilzahlung 50 € in diesem Jahr.
+        await client.PostAsJsonAsync($"/api/v1/invoices/{id}/payments", new { amountCents = 5000 });
+
+        var r = await client.GetFromJsonAsync<JsonElement>($"/api/v1/reports/yearly?year={Year}");
+        Assert.Equal(5000, r.GetProperty("revenuePaidCents").GetInt32());          // anteilig
+        Assert.Equal(11900 - 5000, r.GetProperty("openInvoicesCents").GetInt32());  // Rest offen
+        Assert.Equal(1, r.GetProperty("openInvoicesCount").GetInt32());
+    }
+
+    private async Task<Guid> SeedCustomerViaCtx(Guid orgId)
+    {
+        await using var ctx = Fx.CreateContext(new TenantContext { OrganizationId = orgId });
+        var c = new Customer { Id = Guid.NewGuid(), DisplayName = "Kunde" };
+        await TestData.InTx(ctx, async () => { ctx.Add(c); await ctx.SaveChangesAsync(); });
+        return c.Id;
     }
 
     [Fact]

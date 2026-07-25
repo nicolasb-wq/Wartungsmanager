@@ -7,10 +7,13 @@ namespace Wm.Infrastructure.Repositories;
 
 /// <summary>
 /// D4 (ADR-0065) — Jahres-Auswertung (Büro). Aggregiert über die vorhandenen Belege
-/// (Rechnungen, Angebote, Protokolle, Mängel) — KEIN eigenes Datenmodell. Jahres-
+/// (Rechnungen, Zahlungen, Angebote, Protokolle, Mängel) — KEIN eigenes Datenmodell. Jahres-
 /// bezogene Zahlen (Umsatz, Angebots-Ausgang, erledigte Wartungen) filtern nach Datum;
 /// „aktuelle" Zahlen (offene Posten, offenes Angebotsvolumen, offene Mängel) sind ein
 /// Momentanwert, jahresunabhängig. Geld über <see cref="QuoteMath"/> (eine Rundungsquelle).
+/// <b>Umsatz</b> ist seit ADR-0071 der tatsächliche Zahlungseingang (Zahlungen nach Zahldatum,
+/// Teilzahlungen zählen anteilig); <b>offene Posten</b> sind Forderung (brutto + Mahngebühr) minus
+/// bereits eingegangener Zahlungen — konsistent zur Offene-Posten-Liste.
 /// </summary>
 public sealed record YearlyReport(
     int Year,
@@ -30,31 +33,36 @@ public sealed class ReportsRepository(WmDbContext ctx)
         {
             var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
-            // ---- Rechnungen (mit Positionen) einmal laden, in C# aggregieren ----
-            var invoices = await ctx.Invoices.AsNoTracking()
-                .Select(i => new
-                {
-                    i.Status, i.TaxRatePercent, i.SmallBusiness, i.PaidOn, i.DueOn,
-                    Lines = i.Lines.Select(l => new { l.Quantity, l.UnitPriceCents }).ToList(),
-                }).ToListAsync(ct);
+            // ---- Umsatz = tatsächlicher Zahlungseingang (ADR-0071), nach Zahldatum ----
+            // Teilzahlungen zählen anteilig; unabhängig vom aktuellen Rechnungsstatus.
+            var payments = await ctx.InvoicePayments.AsNoTracking()
+                .Select(p => new { p.InvoiceId, p.AmountCents, p.PaidOn }).ToListAsync(ct);
 
             long revenue = 0;
             var byMonth = new long[12];
+            foreach (var p in payments)
+                if (p.PaidOn.Year == year) { revenue += p.AmountCents; byMonth[p.PaidOn.Month - 1] += p.AmountCents; }
+            var paidByInvoice = payments.GroupBy(p => p.InvoiceId)
+                .ToDictionary(g => g.Key, g => g.Sum(x => (long)x.AmountCents));
+
+            // ---- Offene Posten = Forderung (brutto + Mahngebühr) − eingegangene Zahlungen ----
+            var invoices = await ctx.Invoices.AsNoTracking()
+                .Where(i => i.Status == InvoiceStatus.Issued)
+                .Select(i => new
+                {
+                    i.Id, i.TaxRatePercent, i.SmallBusiness, i.DueOn, i.ReminderFeeCents,
+                    Lines = i.Lines.Select(l => new { l.Quantity, l.UnitPriceCents }).ToList(),
+                }).ToListAsync(ct);
+
             long openCents = 0, overdueCents = 0;
             int openCount = 0, overdueCount = 0;
             foreach (var inv in invoices)
             {
                 var gross = Gross(inv.Lines.Select(l => (l.Quantity, l.UnitPriceCents)), inv.TaxRatePercent, inv.SmallBusiness);
-                if (inv.Status == InvoiceStatus.Paid && inv.PaidOn is { } po && po.Year == year)
-                {
-                    revenue += gross;
-                    byMonth[po.Month - 1] += gross;
-                }
-                else if (inv.Status == InvoiceStatus.Issued)
-                {
-                    openCents += gross; openCount++;
-                    if (inv.DueOn is { } d && d < today) { overdueCents += gross; overdueCount++; }
-                }
+                var open = InvoicePayments.OpenCents(gross + inv.ReminderFeeCents, paidByInvoice.GetValueOrDefault(inv.Id, 0));
+                if (open <= 0) continue;
+                openCents += open; openCount++;
+                if (inv.DueOn is { } d && d < today) { overdueCents += open; overdueCount++; }
             }
 
             // ---- Angebote (im Jahr erstellt) ----
