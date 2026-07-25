@@ -2,7 +2,7 @@
 // editierbar solange „Entwurf"; Summen live; Statuswechsel per Knopf. Kein PDF (Folge D1b).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { invoicesApi, quotesApi } from '../api'
 import { ApiError } from '../api/http/client'
 import { formatCents, grossCents, parseEuroToCents, subtotalCents, taxCents } from '../lib/money'
@@ -11,6 +11,7 @@ import { QUOTE_STATUS_LABEL } from './Angebote'
 import StatusBadge from '../components/StatusBadge'
 import { QUOTE_TONE } from '../lib/statusBadge'
 import MaterialPicker from '../components/MaterialPicker'
+import ObjektKopf from '../components/ObjektKopf'
 import SendDocumentDialog from '../components/SendDocumentDialog'
 import { defaultQuoteEmail } from '../lib/documentEmail'
 import { useAuth } from '../auth/AuthContext'
@@ -117,14 +118,11 @@ export default function AngebotDetail() {
 
   return (
     <section className="mx-auto max-w-3xl">
-      <Link to="/angebote" className="text-sm text-(--color-accent) hover:underline">← Angebote</Link>
-      <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-xl font-semibold">Angebot #{d.number}</h1>
-        <StatusBadge tone={QUOTE_TONE[d.status]} label={QUOTE_STATUS_LABEL[d.status]} testid="angebot-status" />
-      </div>
-      <p className="mt-1 text-sm text-(--color-ink-muted)">
-        {d.customerName}{d.smallBusiness ? ' · Kleinunternehmer (keine MwSt)' : ` · MwSt ${d.taxRatePercent}%`}
-      </p>
+      <ObjektKopf
+        backTo="/angebote" backLabel="Angebote"
+        title={`Angebot #${d.number}`}
+        status={<StatusBadge tone={QUOTE_TONE[d.status]} label={QUOTE_STATUS_LABEL[d.status]} testid="angebot-status" />}
+        subtitle={<>{d.customerName}{d.smallBusiness ? ' · Kleinunternehmer (keine MwSt)' : ` · MwSt ${d.taxRatePercent}%`}</>} />
 
       <label className="mt-4 block text-sm text-(--color-ink-muted)">
         Betreff

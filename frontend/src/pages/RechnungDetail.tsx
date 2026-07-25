@@ -3,7 +3,7 @@
 // Zahldatum bei „bezahlt"). Kein PDF (Folge D2b).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { invoicesApi } from '../api'
 import { ApiError } from '../api/http/client'
 import { formatCents, grossCents, parseEuroToCents, subtotalCents, taxCents } from '../lib/money'
@@ -12,6 +12,7 @@ import { INVOICE_STATUS_LABEL } from './Rechnungen'
 import StatusBadge from '../components/StatusBadge'
 import { INVOICE_TONE } from '../lib/statusBadge'
 import MaterialPicker from '../components/MaterialPicker'
+import ObjektKopf from '../components/ObjektKopf'
 import SendDocumentDialog from '../components/SendDocumentDialog'
 import { defaultInvoiceEmail } from '../lib/documentEmail'
 import { useAuth } from '../auth/AuthContext'
@@ -116,17 +117,14 @@ export default function RechnungDetail() {
 
   return (
     <section className="mx-auto max-w-3xl">
-      <Link to="/rechnungen" className="text-sm text-(--color-accent) hover:underline">← Rechnungen</Link>
-      <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-xl font-semibold">
-          {d.number === null ? 'Rechnung (Entwurf)' : `Rechnung #${d.number}`}
-        </h1>
-        <StatusBadge tone={INVOICE_TONE[d.status]} label={INVOICE_STATUS_LABEL[d.status]} testid="rechnung-status" />
-      </div>
-      <p className="mt-1 text-sm text-(--color-ink-muted)">
-        {d.customerName}{d.smallBusiness ? ' · Kleinunternehmer (keine MwSt)' : ` · MwSt ${d.taxRatePercent}%`}
-        {d.sourceQuoteId && ' · aus Angebot'}
-      </p>
+      <ObjektKopf
+        backTo="/rechnungen" backLabel="Rechnungen"
+        title={d.number === null ? 'Rechnung (Entwurf)' : `Rechnung #${d.number}`}
+        status={<StatusBadge tone={INVOICE_TONE[d.status]} label={INVOICE_STATUS_LABEL[d.status]} testid="rechnung-status" />}
+        subtitle={<>
+          {d.customerName}{d.smallBusiness ? ' · Kleinunternehmer (keine MwSt)' : ` · MwSt ${d.taxRatePercent}%`}
+          {d.sourceQuoteId && ' · aus Angebot'}
+        </>} />
 
       {/* Zahlungs-/Datumsangaben, sobald gestellt */}
       {d.status !== 'draft' && (
