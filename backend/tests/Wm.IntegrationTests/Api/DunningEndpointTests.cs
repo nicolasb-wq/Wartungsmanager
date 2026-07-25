@@ -108,6 +108,35 @@ public sealed class DunningEndpointTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Sammel_Mahnung_mahnt_alle_ueberfaelligen_und_laesst_andere_unberuehrt()
+    {
+        var (client, orgId) = await RegisterAsync();
+        await ConfigureOrg(orgId, "betrieb@test.de", testMode: true, reminderFeeCents: 500);
+        var customerId = await SeedCustomer(orgId, "kunde@test.de");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        var overdue1 = await IssueInvoice(client, customerId);
+        await Backdate(orgId, overdue1, today.AddDays(-10));
+        var overdue2 = await IssueInvoice(client, customerId);
+        await Backdate(orgId, overdue2, today.AddDays(-3));
+        var notOverdue = await IssueInvoice(client, customerId);   // Fälligkeit in der Zukunft
+
+        var s = await (await client.PostAsync("/api/v1/invoices/reminders/run", null))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, s.GetProperty("total").GetInt32());
+        Assert.Equal(2, s.GetProperty("redirectedTestMode").GetInt32());   // Testmodus ⇒ an die Betriebsadresse
+        Assert.Equal(0, s.GetProperty("noRecipient").GetInt32());
+        Assert.Equal(0, s.GetProperty("failed").GetInt32());
+
+        // Beide überfälligen sind jetzt Stufe 1 (Zahlungserinnerung), die nicht-überfällige unberührt.
+        Assert.Equal(1, (await GetInvoice(client, overdue1)).GetProperty("reminderLevel").GetInt32());
+        Assert.Equal(1, (await GetInvoice(client, overdue2)).GetProperty("reminderLevel").GetInt32());
+        Assert.Equal(0, (await GetInvoice(client, notOverdue)).GetProperty("reminderLevel").GetInt32());
+        // Jede Mahnung liegt als PDF-Mail an der Betriebsadresse vor.
+        Assert.True(TestMailTransport.Sent.Count(m => m.ToEmail == "betrieb@test.de") >= 2);
+    }
+
+    [Fact]
     public async Task Nicht_ueberfaellige_Rechnung_kann_nicht_gemahnt_werden()
     {
         var (client, orgId) = await RegisterAsync();

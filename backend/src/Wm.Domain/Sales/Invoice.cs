@@ -134,3 +134,42 @@ public static class Dunning
         _ => "—",
     };
 }
+
+/// <summary>
+/// Mahnwesen (ADR-0075) — Standard-Betreff/-Text einer Mahnung, server-seitig für die Sammel-Mahnung
+/// (dort wird nicht je Rechnung von Hand editiert). Spiegelt bewusst die Frontend-Vorlage
+/// (<c>lib/dunning.ts</c>); Beträge kommen fertig gerechnet herein (eine Wahrheit: Backend).
+/// </summary>
+public static class ReminderText
+{
+    public static (string Subject, string Body) Build(
+        string orgName, int? number, int level, long grossCents, long feeCents, long totalCents, DateOnly? dueOn)
+    {
+        var stage = Dunning.StageLabel(level);
+        var bez = number is { } n ? $"Nr. {n}" : "(Entwurf)";
+        var gruss = "Mit freundlichen Grüßen" + (string.IsNullOrEmpty(orgName) ? "" : "\n" + orgName);
+
+        var anrede = level >= 2
+            ? $"leider konnten wir für unsere Rechnung {bez} bis heute keinen Zahlungseingang feststellen."
+            : $"sicher ist es Ihrer Aufmerksamkeit entgangen — unsere Rechnung {bez} ist noch offen.";
+        var gebuehrZeile = feeCents > 0 ? $"\nMahngebühr: {Euro(feeCents)}" : "";
+        var bitte = level >= 2
+            ? "Wir bitten Sie, den offenen Gesamtbetrag umgehend zu begleichen."
+            : "Wir bitten Sie, den offenen Betrag zeitnah zu begleichen.";
+
+        var subject = $"{stage}: Rechnung {bez}" + (string.IsNullOrEmpty(orgName) ? "" : $" von {orgName}");
+        var body = "Sehr geehrte Damen und Herren,\n\n"
+            + anrede + "\n\n"
+            + $"Rechnungsbetrag: {Euro(grossCents)}"
+            + (dueOn is { } d ? $" (fällig am {d:dd.MM.yyyy})" : "")
+            + gebuehrZeile + "\n"
+            + $"Zu zahlender Gesamtbetrag: {Euro(totalCents)}\n\n"
+            + bitte + " Die Rechnung finden Sie zur Erinnerung im Anhang.\n"
+            + "Sollte sich Ihre Zahlung mit dieser Nachricht überschnitten haben, betrachten Sie sie bitte als gegenstandslos.\n\n"
+            + gruss;
+        return (subject, body);
+    }
+
+    private static string Euro(long cents)
+        => (cents / 100m).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("de-DE")) + " €";
+}

@@ -705,6 +705,15 @@ export interface AddPaymentInput {
   note?: string | null
 }
 
+/** Sammel-Mahnung (ADR-0075): Ergebnis eines Mahnlaufs über alle überfälligen Rechnungen. */
+export interface ReminderRunSummary {
+  total: number
+  sent: number
+  redirectedTestMode: number
+  noRecipient: number
+  failed: number
+}
+
 /** Mahnwesen (ADR-0070): Ergebnis eines Mahn-Versands (Stufe, Gebühr, Gesamtforderung). */
 export interface ReminderResult {
   sentTo: string
@@ -788,6 +797,8 @@ export interface InvoicesApi {
   exportCsv(year?: number): Promise<Blob>
   /** Kundenakte: Rechnungen eines Kunden (Historie) + offener Saldo. */
   byCustomer(customerId: string): Promise<CustomerInvoices>
+  /** Sammel-Mahnung (ADR-0075): alle überfälligen Rechnungen auf einmal mahnen. */
+  runReminders(): Promise<ReminderRunSummary>
 }
 
 // ---- D4 (ADR-0065): Auswertungen ----

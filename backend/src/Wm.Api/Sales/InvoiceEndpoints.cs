@@ -125,6 +125,17 @@ public static class InvoiceEndpoints
             return await DocumentEmail.FinishAsync(r, "invoice", id, "Rechnung", audit, http, ct);
         });
 
+        // Sammel-Mahnung (ADR-0075) — alle überfälligen Rechnungen auf einmal mahnen (office-only).
+        api.MapPost("/reminders/run", async (
+            InvoiceReminderService reminder, AuditLogger audit, HttpContext http, CancellationToken ct) =>
+        {
+            var s = await reminder.RunOverdueRemindersAsync(ct);
+            await audit.AppendAsync(http.ActorUserId(), "invoice.reminders_run", "invoice", "",
+                $"Sammel-Mahnung: {s.Total} überfällig, {s.Sent + s.RedirectedTestMode} verschickt, "
+                + $"{s.NoRecipient} ohne Empfänger.", ct);
+            return Results.Ok(s);
+        });
+
         // Mahnwesen (ADR-0070) — manuell eine Mahnung zur überfälligen Rechnung senden (office-only).
         // Eskaliert die Mahnstufe, setzt die Mahngebühr und hängt das Rechnungs-PDF an; Testmodus
         // leitet an die Betriebsadresse um. Nicht gestellt/nicht überfällig ⇒ 409.

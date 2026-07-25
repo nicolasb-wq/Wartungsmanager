@@ -259,6 +259,18 @@ export function createMockInvoices(deps: {
       return new Blob(['﻿' + [header, ...rows].join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' })
     },
 
+    async runReminders() {
+      const heute = isoDate(new Date())
+      const faellig = invoices.filter((i) => i.status === 'issued' && i.dueOn && i.dueOn < heute)
+      for (const inv of faellig) {
+        const level = nextDunningLevel(inv.reminderLevel)
+        inv.reminderLevel = level
+        inv.reminderFeeCents = dunningFeeCents(level, MOCK_ORG_FEE_CENTS)
+        inv.lastRemindedOn = heute
+      }
+      return { total: faellig.length, sent: faellig.length, redirectedTestMode: 0, noRecipient: 0, failed: 0 }
+    },
+
     async byCustomer(customerId) {
       const heute = isoDate(new Date())
       const items = invoices

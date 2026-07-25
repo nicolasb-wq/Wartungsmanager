@@ -14,8 +14,8 @@ import type {
   UserInput, UserRole, UsersApi, UserRow, WartungsPhoto,
   QuotesApi, QuoteDetail, QuoteListRow, CompanyProfile, CompanyProfileApi, LegalApi, LegalTexts,
   SendDocumentEmailResult,
-  InvoicesApi, InvoiceDetail, InvoiceListRow, ReminderResult, OpenItemsSummary, CustomerInvoices,
-  ReportsApi, YearlyReport,
+  InvoicesApi, InvoiceDetail, InvoiceListRow, ReminderResult, ReminderRunSummary, OpenItemsSummary,
+  CustomerInvoices, ReportsApi, YearlyReport,
   MaterialsApi, MaterialRow, MaterialDetail,
 } from '../types'
 
@@ -58,6 +58,7 @@ export function createHttpInvoices(): InvoicesApi {
     exportCsv: (year) =>
       apiFetchBlob(year ? `/invoices/export.csv?year=${year}` : '/invoices/export.csv'),
     byCustomer: (customerId) => apiFetch<CustomerInvoices>(`/invoices/by-customer/${customerId}`),
+    runReminders: () => apiFetch<ReminderRunSummary>('/invoices/reminders/run', { method: 'POST' }),
   }
 }
 

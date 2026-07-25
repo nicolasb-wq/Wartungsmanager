@@ -13,6 +13,11 @@ public enum ReminderStatus { Sent, RedirectedTestMode, NoRecipient, NotFound, No
 public sealed record ReminderResult(
     ReminderStatus Status, string? SentTo, int Level, string StageLabel, int FeeCents, long TotalCents);
 
+/// <summary>Ergebnis einer Sammel-Mahnung (ADR-0075): wie viele überfällige Rechnungen mahnt/umgeleitet
+/// wurden, wie viele mangels Empfänger übersprungen und wie viele fehlschlugen.</summary>
+public sealed record ReminderRunSummary(
+    int Total, int Sent, int RedirectedTestMode, int NoRecipient, int Failed);
+
 /// <summary>
 /// Mahnwesen (ADR-0070) — verschickt manuell eine Mahnung zu einer überfälligen Rechnung
 /// (Status „gestellt", Fälligkeit überschritten) und führt den Mahnstand fort. Jeder Aufruf
@@ -26,6 +31,54 @@ public sealed record ReminderResult(
 public sealed class InvoiceReminderService(WmDbContext ctx, DocumentMailService mail)
 {
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+
+    /// <summary>Sammel-Mahnung (ADR-0075): mahnt ALLE überfälligen, gestellten Rechnungen (jede eine
+    /// Stufe weiter) mit dem server-seitigen Standardtext. Gibt eine Zusammenfassung zurück.</summary>
+    public async Task<ReminderRunSummary> RunOverdueRemindersAsync(CancellationToken ct = default)
+    {
+        var today = Today;
+        var ids = await ctx.InTxAsync(() => ctx.Invoices.AsNoTracking()
+            .Where(i => i.Status == InvoiceStatus.Issued && i.DueOn != null && i.DueOn < today)
+            .OrderBy(i => i.DueOn).Select(i => i.Id).ToListAsync(ct));
+
+        int sent = 0, testmode = 0, noRecipient = 0, failed = 0;
+        foreach (var id in ids)
+        {
+            var r = await SendDefaultAsync(id, ct);
+            switch (r.Status)
+            {
+                case ReminderStatus.Sent: sent++; break;
+                case ReminderStatus.RedirectedTestMode: testmode++; break;
+                case ReminderStatus.NoRecipient: noRecipient++; break;
+                default: failed++; break;   // sollte nach der Vorfilterung nicht auftreten
+            }
+        }
+        return new ReminderRunSummary(ids.Count, sent, testmode, noRecipient, failed);
+    }
+
+    /// <summary>Mahnt eine überfällige Rechnung mit dem server-seitigen Standardtext (für die
+    /// Sammel-Mahnung; Beträge/Stufe werden von <see cref="SendAsync"/> maßgeblich neu berechnet).</summary>
+    public async Task<ReminderResult> SendDefaultAsync(Guid invoiceId, CancellationToken ct = default)
+    {
+        var h = await ctx.InTxAsync(async () => await (
+            from i in ctx.Invoices.AsNoTracking()
+            join o in ctx.Organizations.AsNoTracking() on i.OrganizationId equals o.Id
+            where i.Id == invoiceId
+            select new
+            {
+                i.Number, i.DueOn, i.ReminderLevel, i.TaxRatePercent, i.SmallBusiness,
+                OrgName = o.Name, OrgFee = o.ReminderFeeCents,
+                Lines = i.Lines.Select(l => new { l.Quantity, l.UnitPriceCents }).ToList(),
+            }).SingleOrDefaultAsync(ct), ct);
+        if (h is null) return new ReminderResult(ReminderStatus.NotFound, null, 0, Dunning.StageLabel(0), 0, 0);
+
+        var sub = QuoteMath.SubtotalCents(h.Lines.Select(l => (l.Quantity, l.UnitPriceCents)));
+        var gross = QuoteMath.GrossCents(sub, h.TaxRatePercent, h.SmallBusiness);
+        var nextLevel = Dunning.NextLevel(h.ReminderLevel);
+        var fee = Dunning.FeeCents(nextLevel, h.OrgFee);
+        var (subject, body) = ReminderText.Build(h.OrgName, h.Number, nextLevel, gross, fee, gross + fee, h.DueOn);
+        return await SendAsync(invoiceId, null, subject, body, ct);
+    }
 
     public async Task<ReminderResult> SendAsync(
         Guid invoiceId, string? requestedTo, string subject, string body, CancellationToken ct = default)

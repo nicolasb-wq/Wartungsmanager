@@ -1,9 +1,10 @@
 // Offene Posten (Büro-only) — alle gestellten, noch nicht bezahlten Rechnungen auf einen Blick,
 // überfällige zuerst. Zeigt Fälligkeit, Tage überfällig, Mahnstufe und den offenen Betrag
 // (Rechnung + Mahngebühr) und verlinkt ins Detail, wo gemahnt/als bezahlt markiert wird.
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { invoicesApi } from '../api'
+import { ApiError } from '../api/http/client'
 import { formatCents } from '../lib/money'
 import { dunningStageLabel } from '../lib/dunning'
 import StatusBadge from '../components/StatusBadge'
@@ -21,16 +22,55 @@ function daysOverdue(dueOn: string | null, heute: string): number | null {
 }
 
 export default function OffenePosten() {
+  const qc = useQueryClient()
   const q = useQuery({ queryKey: ['invoices', 'open'], queryFn: () => invoicesApi.openItems() })
   const heute = new Date().toISOString().slice(0, 10)
 
+  // Sammel-Mahnung (ADR-0075): alle überfälligen auf einmal mahnen.
+  const mahnlauf = useMutation({
+    mutationFn: () => invoicesApi.runReminders(),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['invoices'] })
+      qc.invalidateQueries({ queryKey: ['report'] })
+    },
+  })
+  const overdueCount = q.data?.overdueCount ?? 0
+
   return (
     <section className="mx-auto max-w-4xl">
-      <h1 className="text-xl font-semibold">Offene Posten</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold">Offene Posten</h1>
+        {overdueCount > 0 && (
+          <button
+            data-testid="sammel-mahnung"
+            disabled={mahnlauf.isPending}
+            onClick={() => {
+              if (window.confirm(`${overdueCount} überfällige Rechnung(en) jetzt mahnen? Jede rückt eine Mahnstufe weiter.`))
+                mahnlauf.mutate()
+            }}
+            className="rounded border border-(--color-overdue) px-3 py-2 text-sm font-medium text-(--color-overdue) disabled:opacity-40">
+            {mahnlauf.isPending ? 'Mahnt …' : `Überfällige mahnen (${overdueCount})`}
+          </button>
+        )}
+      </div>
       <p className="mt-1 text-sm text-(--color-ink-muted)">
         Gestellte, noch nicht bezahlte Rechnungen — die mit der frühesten Fälligkeit oben. Zum
         Mahnen oder „Als bezahlt markieren" die Rechnung öffnen.
       </p>
+
+      {mahnlauf.isSuccess && (
+        <p role="status" data-testid="sammel-mahnung-ergebnis"
+          className="mt-3 rounded-lg border border-(--color-ok) bg-(--color-surface-raised) px-3 py-2 text-sm text-(--color-ok)">
+          Sammel-Mahnung: {mahnlauf.data.sent + mahnlauf.data.redirectedTestMode} von {mahnlauf.data.total} verschickt
+          {mahnlauf.data.redirectedTestMode > 0 && ' (Testmodus → Betriebsadresse)'}
+          {mahnlauf.data.noRecipient > 0 && ` · ${mahnlauf.data.noRecipient} ohne E-Mail übersprungen`}.
+        </p>
+      )}
+      {mahnlauf.isError && (
+        <p role="alert" className="mt-3 text-sm text-(--color-overdue)">
+          {mahnlauf.error instanceof ApiError ? mahnlauf.error.message : 'Sammel-Mahnung fehlgeschlagen.'}
+        </p>
+      )}
 
       {q.isPending && <ListSkeleton rows={5} label="Offene Posten werden geladen …" />}
       {q.isError && (

@@ -59,6 +59,25 @@ public static class InvoiceTests
             Assert.Equal("2. Mahnung", Dunning.StageLabel(3));
         }),
 
+        ("ReminderText.Build: Stufe, Beträge und Betriebsname stehen im Standardtext (Sammel-Mahnung)", () =>
+        {
+            var (subject, body) = ReminderText.Build("Muster GmbH", 7, 2, 47600, 500, 48100, new DateOnly(2026, 7, 10));
+            Assert.True(subject.Contains("1. Mahnung"), "Betreff nennt die Stufe");
+            Assert.True(subject.Contains("Nr. 7"), "Betreff nennt die Rechnungsnummer");
+            Assert.True(body.Contains("476,00 €"), "Rechnungsbetrag");
+            Assert.True(body.Contains("5,00 €"), "Mahngebühr");
+            Assert.True(body.Contains("481,00 €"), "Gesamtbetrag");
+            Assert.True(body.Contains("10.07.2026"), "Fälligkeitsdatum");
+            Assert.True(body.Contains("Muster GmbH"), "Betriebsname im Gruß");
+        }),
+
+        ("ReminderText.Build: Zahlungserinnerung nennt keine Mahngebühr", () =>
+        {
+            var (_, body) = ReminderText.Build("", 3, 1, 10000, 0, 10000, null);
+            Assert.False(body.Contains("Mahngebühr"), "keine Gebühr in der Zahlungserinnerung");
+            Assert.True(body.Contains("100,00 €"), "Rechnungsbetrag");
+        }),
+
         // Zahlungen (ADR-0071) — reine Zahlungs-Mathematik.
         ("InvoicePayments.PaidCents: summiert die Zahlungen (long, kein Überlauf)", () =>
         {
