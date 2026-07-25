@@ -44,5 +44,11 @@ public class Organization
     public string? Iban { get; set; }
     public string? Bic { get; set; }
     public string? BankName { get; set; }
+    /// <summary>A3 (ADR-0068): frei bearbeitbare Rechtstexte des Betriebs (Migration 039).
+    /// Impressum + Datenschutz erscheinen auch auf der login-losen Kunden-Portalseite;
+    /// AGB nur in den Einstellungen. Alle optional.</summary>
+    public string? LegalImpressum { get; set; }
+    public string? LegalDatenschutz { get; set; }
+    public string? LegalAgb { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }

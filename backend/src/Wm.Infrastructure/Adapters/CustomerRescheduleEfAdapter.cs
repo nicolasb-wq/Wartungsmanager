@@ -59,7 +59,8 @@ public sealed class CustomerRescheduleEfAdapter(WmDbContext ctx, ITenantContext 
                 where t.Id == taskId
                 select new RescheduleView(
                     c.DisplayName, a.Label, t.Status, t.DueFrom, t.DueUntil,
-                    t.ScheduledStart, o.Name, t.CustomerRequestedDate)
+                    t.ScheduledStart, o.Name, t.CustomerRequestedDate,
+                    o.LegalImpressum, o.LegalDatenschutz)
             ).SingleOrDefaultAsync(ct), ct);
     }
 

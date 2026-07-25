@@ -3,6 +3,22 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Rechtstexte (A3)** (2026-07-25, ADR-0068): neuer Einstellungen-Abschnitt „Rechtstexte" —
+   **Impressum, Datenschutzerklärung, AGB** als frei bearbeitbare Langtexte (admin-only). „Vorlage
+   einfügen" erzeugt einen deutschen Textbaustein und **befüllt bekannte Betriebsangaben**
+   (Firmenname/Anschrift/Kontakt/USt-IdNr.), Lücken bleiben als `[Platzhalter]`. **Impressum +
+   Datenschutz erscheinen zusätzlich auf der login-losen Kunden-Terminseite** (dort gehören sie
+   rechtlich hin) — über die bereits im Org-Scope gejointe `RescheduleView`, ohne neuen anonymen
+   Endpoint/Slug/RLS-Policy; AGB nur intern. Datenmodell: `organization` += `legal_impressum`/
+   `legal_datenschutz`/`legal_agb` (Migration 039, **vorab angekündigt**, Spalten wie ADR-0062, kein
+   neues Aggregat). `PUT/GET /org/legal` admin-only mit Audit `org.legal_changed`. **Ehrliche
+   Grenze: Ich bin kein Anwalt** — Vorlagen sind Starthilfe, keine Rechtsberatung (in der UI
+   vermerkt); außer der Terminseite keine öffentliche Rechtstexte-Seite; kein Versionsverlauf.
+   **Bewiesen:** +4 Integration (leer→setzen→lesen, AGB-Whitespace→null; fremde Org 0; 401;
+   Durchstich Impressum/Datenschutz auf `/reschedule/{token}`, AGB nicht) → 236 Integration; 238
+   Unit; tsc+Build grün, **187 Vitest** (+4 `legalTemplates`); **Browser-E2E** `rechtstexte-e2e.mjs`
+   (Betriebsangaben → Vorlage einfügen → speichern → `GET /org/legal` enthält „§ 5 DDG"/„20095
+   Hamburg", AGB null) grün, in `run-all-e2e.sh`.
 - ✅ **Material auf Rechnung/Angebot (D3b, schließt D3 + die Belegkette ab)** (2026-07-25,
    ADR-0067): auf einer Entwurfs-Rechnung „+ Material aus Lager" → Artikel als Position
    (Beschreibung + **Verkaufspreis**, Menge editierbar); beim **Stellen** der Rechnung bucht jede

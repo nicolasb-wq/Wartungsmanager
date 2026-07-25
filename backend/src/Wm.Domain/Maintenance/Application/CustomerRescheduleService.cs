@@ -63,7 +63,11 @@ public sealed class CustomerRescheduleService(ICustomerReschedulePort port, byte
 public sealed record RescheduleView(
     string CustomerName, string AssetLabel, TaskStatus Status,
     DateOnly DueFrom, DateOnly DueUntil, DateTimeOffset? ScheduledStart,
-    string OrgName, DateOnly? AlreadyRequestedDate);
+    string OrgName, DateOnly? AlreadyRequestedDate,
+    // A3 (ADR-0068): Rechtstexte des Betriebs — auf einer öffentlichen Kundenseite
+    // gehören Impressum + Datenschutz rechtlich hin. Aus dem bereits im Org-Scope
+    // gejointen organization-Datensatz; null, wenn der Betrieb sie nicht gepflegt hat.
+    string? Impressum = null, string? Datenschutz = null);
 
 /// <summary>
 /// Reine Regeln fürs Verschiebe-Fenster (unit-getestet). Der Kunde darf innerhalb des

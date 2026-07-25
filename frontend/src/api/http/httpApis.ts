@@ -12,7 +12,7 @@ import type {
   DigestPreview, Protocol, ProtocolItem, ProtocolsApi, ReminderRun, RescheduleApi, RescheduleView,
   RetentionInfo, Room, TasksApi, Technician, TechnicianMessage, TechnicianOverview, TechniciansApi,
   UserInput, UserRole, UsersApi, UserRow, WartungsPhoto,
-  QuotesApi, QuoteDetail, QuoteListRow, CompanyProfile, CompanyProfileApi,
+  QuotesApi, QuoteDetail, QuoteListRow, CompanyProfile, CompanyProfileApi, LegalApi, LegalTexts,
   InvoicesApi, InvoiceDetail, InvoiceListRow, ReportsApi, YearlyReport,
   MaterialsApi, MaterialRow, MaterialDetail,
 } from '../types'
@@ -76,6 +76,14 @@ export function createHttpCompanyProfile(): CompanyProfileApi {
   return {
     get: () => apiFetch<CompanyProfile>('/org/company'),
     update: (profile: CompanyProfile) => apiFetch<CompanyProfile>('/org/company', { method: 'PUT', body: profile }),
+  }
+}
+
+// ---- A3: Rechtstexte des Betriebs (admin-only) ----
+export function createHttpLegal(): LegalApi {
+  return {
+    get: () => apiFetch<LegalTexts>('/org/legal'),
+    update: (texts: LegalTexts) => apiFetch<LegalTexts>('/org/legal', { method: 'PUT', body: texts }),
   }
 }
 

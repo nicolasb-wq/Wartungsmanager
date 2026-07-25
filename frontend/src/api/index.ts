@@ -9,7 +9,7 @@ import { createMockAssets } from './mockAssets'
 import { createMockProtocols } from './mockProtocols'
 import { createMockAuth } from './mockAuth'
 import { createMockFeed } from './mockFeed'
-import { createMockCompanyProfile, createMockMe, createMockOrgSettings, createMockUsers } from './mockUsers'
+import { createMockCompanyProfile, createMockLegal, createMockMe, createMockOrgSettings, createMockUsers } from './mockUsers'
 import { createMockAudit } from './mockAudit'
 import { createMockJobs } from './mockJobs'
 import { createMockReschedule } from './mockReschedule'
@@ -22,13 +22,13 @@ import {
   createHttpAuth, createHttpCustomers, createHttpTasks, createHttpAssets, createHttpProtocols,
   createHttpFeed, createHttpMe, createHttpUsers, createHttpOrgSettings, createHttpAudit,
   createHttpJobs, createHttpReschedule, createHttpTechnicians, createHttpQuotes,
-  createHttpCompanyProfile, createHttpInvoices, createHttpReports, createHttpMaterials,
+  createHttpCompanyProfile, createHttpLegal, createHttpInvoices, createHttpReports, createHttpMaterials,
 } from './http/httpApis'
 import { isNativePlatform } from './platform'
 import { capacitorSecureStore, webSessionStore } from './refreshStore'
 import type {
   AssetsApi, AuditApi, AuthApi, CustomersApi, FeedApi, JobsApi, MeApi, OrgSettingsApi, ProtocolsApi,
-  RescheduleApi, TasksApi, TechniciansApi, UsersApi, QuotesApi, CompanyProfileApi, InvoicesApi,
+  RescheduleApi, TasksApi, TechniciansApi, UsersApi, QuotesApi, CompanyProfileApi, LegalApi, InvoicesApi,
   ReportsApi, MaterialsApi,
 } from './types'
 
@@ -49,6 +49,7 @@ let rescheduleApi: RescheduleApi
 let techniciansApi: TechniciansApi
 let quotesApi: QuotesApi
 let companyProfileApi: CompanyProfileApi
+let legalApi: LegalApi
 let invoicesApi: InvoicesApi
 let reportsApi: ReportsApi
 let materialsApi: MaterialsApi
@@ -75,6 +76,7 @@ if (useReal) {
   techniciansApi = createHttpTechnicians()
   quotesApi = createHttpQuotes()
   companyProfileApi = createHttpCompanyProfile()
+  legalApi = createHttpLegal()
   invoicesApi = createHttpInvoices()
   reportsApi = createHttpReports()
   materialsApi = createHttpMaterials()
@@ -85,6 +87,7 @@ if (useReal) {
   usersApi = createMockUsers()
   orgSettingsApi = createMockOrgSettings()
   companyProfileApi = createMockCompanyProfile()
+  legalApi = createMockLegal()
   auditApi = createMockAudit()
   jobsApi = createMockJobs()
   rescheduleApi = createMockReschedule()
@@ -133,5 +136,5 @@ if (useReal) {
 export {
   authApi, customersApi, tasksApi, assetsApi, protocolsApi, feedApi, meApi, usersApi,
   orgSettingsApi, auditApi, jobsApi, rescheduleApi, techniciansApi, quotesApi, companyProfileApi,
-  invoicesApi, reportsApi, materialsApi,
+  legalApi, invoicesApi, reportsApi, materialsApi,
 }

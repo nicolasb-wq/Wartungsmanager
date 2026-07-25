@@ -4,6 +4,7 @@
 // Techniker in der Region ist) und ein in-memory gemerkter Wunschtermin. Die echte
 // HMAC-Token-Prüfung, RLS-Absicherung und PLZ-Nähe-Query stecken im Backend.
 import type { RescheduleApi, RescheduleView } from './types'
+import { demoLegal } from './mockUsers'
 
 const iso = (d: Date) => d.toLocaleDateString('sv-SE')            // YYYY-MM-DD (lokal)
 const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
@@ -35,6 +36,8 @@ export function createMockReschedule(): RescheduleApi {
     suggestions,
     minDate: iso(minDate),
     maxDate: iso(dueUntil),
+    impressum: demoLegal.impressum,       // A3: gepflegte Rechtstexte des Betriebs (Demo)
+    datenschutz: demoLegal.datenschutz,
   })
 
   return {

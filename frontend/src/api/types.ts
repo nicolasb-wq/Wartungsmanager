@@ -149,6 +149,8 @@ export interface RescheduleView {
   suggestions: string[]                  // ISO-Daten (Werktage im Fenster)
   minDate: string                        // frühestes wählbares ISO-Datum
   maxDate: string                        // spätestes wählbares ISO-Datum (= dueUntil)
+  impressum: string | null               // A3 (ADR-0068): Rechtstexte des Betriebs (falls gepflegt)
+  datenschutz: string | null
 }
 
 export interface RescheduleApi {
@@ -238,6 +240,18 @@ export interface CompanyProfile {
 export interface CompanyProfileApi {
   get(): Promise<CompanyProfile>
   update(profile: CompanyProfile): Promise<CompanyProfile>
+}
+
+/** A3 (ADR-0068): Rechtstexte des Betriebs (admin-only) — frei bearbeitbare Langtexte. */
+export interface LegalTexts {
+  impressum: string | null
+  datenschutz: string | null
+  agb: string | null
+}
+
+export interface LegalApi {
+  get(): Promise<LegalTexts>
+  update(texts: LegalTexts): Promise<LegalTexts>
 }
 
 export interface OrgSettingsApi {

@@ -4,12 +4,13 @@
 // Benutzerverwaltung) kommen hier dazu.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { auditApi, companyProfileApi, customersApi, feedApi, jobsApi, orgSettingsApi, usersApi } from '../api'
+import { auditApi, companyProfileApi, customersApi, feedApi, jobsApi, legalApi, orgSettingsApi, usersApi } from '../api'
 import { calendarSubscribeLinks } from '../lib/calendarLinks'
 import { formatLeadDays, parseLeadDays, sameLeadDays } from '../lib/reminderLeadDays'
+import { buildAgb, buildDatenschutz, buildImpressum, type LegalTemplateData } from '../lib/legalTemplates'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/http/client'
-import type { CompanyProfile, DigestPreview, OrgSettings, ReminderRun, UserRole, UserRow } from '../api/types'
+import type { CompanyProfile, DigestPreview, LegalTexts, OrgSettings, ReminderRun, UserRole, UserRow } from '../api/types'
 
 const PROTOKOLL_SEITE = 20
 
@@ -27,6 +28,7 @@ export default function Einstellungen() {
       <KalenderAbo />
       {isAdmin && <VersandEinstellungen />}
       {isAdmin && <BetriebsAngaben />}
+      {isAdmin && <Rechtstexte />}
       {isAdmin && <AngebotEinstellungen />}
       {isAdmin && <Benutzerverwaltung />}
       {isAdmin && <Datenaufbewahrung />}
@@ -416,6 +418,109 @@ function BetriebsAngaben() {
           <span role="status" className="text-sm text-(--color-ok)">Gespeichert ✓</span>
         )}
         {emailUngueltig && <span className="text-sm text-(--color-warn)">Bitte eine gültige E-Mail angeben.</span>}
+        {save.isError && (
+          <span role="alert" className="text-sm text-(--color-overdue)">
+            {save.error instanceof ApiError ? save.error.message : 'Speichern fehlgeschlagen.'}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// A3 (ADR-0068): Rechtstexte — Impressum, Datenschutzerklärung, AGB. Frei bearbeitbare
+// Langtexte (admin-only). „Vorlage einfügen" befüllt ein leeres Feld mit einem
+// Baustein, vorbelegt aus den Betriebsangaben; der Betrieb passt ihn an. Impressum +
+// Datenschutz erscheinen auch auf der login-losen Kunden-Portalseite (Terminverschiebung).
+type LegalKey = keyof LegalTexts   // 'impressum' | 'datenschutz' | 'agb'
+const LEGAL_FIELDS: {
+  key: LegalKey; label: string; hint: string; build: (d: LegalTemplateData) => string
+}[] = [
+  { key: 'impressum', label: 'Impressum', build: buildImpressum,
+    hint: 'Pflichtangaben nach § 5 DDG. Erscheint auch auf der Kunden-Portalseite.' },
+  { key: 'datenschutz', label: 'Datenschutzerklärung', build: buildDatenschutz,
+    hint: 'Informationen nach DSGVO. Erscheint auch auf der Kunden-Portalseite.' },
+  { key: 'agb', label: 'AGB', build: buildAgb,
+    hint: 'Allgemeine Geschäftsbedingungen (optional). Nur intern hinterlegt.' },
+]
+
+function Rechtstexte() {
+  const { me } = useAuth()
+  const { data, isPending } = useQuery({ queryKey: ['legal-texts'], queryFn: legalApi.get })
+  const company = useQuery({ queryKey: ['company-profile'], queryFn: companyProfileApi.get })
+  const qc = useQueryClient()
+  const [form, setForm] = useState<LegalTexts | null>(null)
+  useEffect(() => { if (data) setForm(data) }, [data])
+
+  const save = useMutation({
+    mutationFn: (t: LegalTexts) => legalApi.update(t),
+    onSuccess: (t) => { setForm(t); qc.setQueryData(['legal-texts'], t) },
+  })
+
+  if (isPending || !form) {
+    return (
+      <div className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
+        <h2 className="font-semibold">Rechtstexte</h2>
+        <p role="status" className="mt-2 text-sm text-(--color-ink-muted)">Lädt …</p>
+      </div>
+    )
+  }
+
+  // Vorbelegung der Vorlagen aus Org-Name + Betriebsangaben (Lücken bleiben [Platzhalter]).
+  const templateData: LegalTemplateData = {
+    orgName: me?.orgName,
+    street: company.data?.street, postalCode: company.data?.postalCode, city: company.data?.city,
+    phone: company.data?.phone, email: company.data?.email, vatId: company.data?.vatId,
+  }
+  const geaendert = LEGAL_FIELDS.some((f) => (form[f.key] ?? '') !== (data?.[f.key] ?? ''))
+  const set = (key: LegalKey, value: string) => setForm({ ...form, [key]: value })
+
+  return (
+    <div className="mt-6 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
+      <h2 className="font-semibold">Rechtstexte</h2>
+      <p className="mt-1 text-sm text-(--color-ink-muted)">
+        Impressum, Datenschutzerklärung und AGB Ihres Betriebs. Impressum und Datenschutz zeigt
+        auch die Terminseite, die Ihre Kundschaft ohne Login öffnet. Alles optional.
+      </p>
+      <p className="mt-2 rounded border border-(--color-warn) bg-(--color-surface) p-2 text-xs text-(--color-ink-muted)">
+        <strong>Hinweis:</strong> Ich bin kein Anwalt. Die Vorlagen sind eine Starthilfe und ersetzen
+        keine Rechtsberatung — bitte vor der Veröffentlichung fachlich prüfen und an Ihren Betrieb anpassen.
+      </p>
+
+      <div className="mt-3 space-y-4">
+        {LEGAL_FIELDS.map((f) => (
+          <div key={f.key}>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor={`legal-${f.key}`} className="text-sm font-medium">{f.label}</label>
+              <button
+                type="button"
+                onClick={() => set(f.key, f.build(templateData))}
+                className="rounded border border-(--color-line) px-2 py-1 text-xs hover:border-(--color-accent)">
+                Vorlage einfügen
+              </button>
+            </div>
+            <p className="mt-0.5 text-xs text-(--color-ink-muted)">{f.hint}</p>
+            <textarea
+              id={`legal-${f.key}`}
+              value={form[f.key] ?? ''}
+              onChange={(e) => set(f.key, e.target.value)}
+              rows={8}
+              placeholder="Noch kein Text hinterlegt — Vorlage einfügen oder frei schreiben."
+              className="mt-1 w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 font-mono text-xs" />
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-4 flex items-center gap-3">
+        <button
+          disabled={save.isPending || !geaendert}
+          onClick={() => save.mutate(form)}
+          className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
+          {save.isPending ? 'Speichert …' : 'Speichern'}
+        </button>
+        {save.isSuccess && !save.isPending && (
+          <span role="status" className="text-sm text-(--color-ok)">Gespeichert ✓</span>
+        )}
         {save.isError && (
           <span role="alert" className="text-sm text-(--color-overdue)">
             {save.error instanceof ApiError ? save.error.message : 'Speichern fehlgeschlagen.'}

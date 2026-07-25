@@ -42,8 +42,31 @@ export default function TerminVerschieben() {
           </div>
         )}
         {view.isSuccess && <Formular token={token} view={view.data} />}
+        {view.isSuccess && <Rechtliches view={view.data} />}
       </main>
     </div>
+  )
+}
+
+// A3 (ADR-0068): Impressum + Datenschutz des Betriebs — auf einer öffentlichen
+// Kundenseite gehören sie rechtlich hin. Nur anzeigen, was der Betrieb gepflegt hat;
+// als aufklappbarer Fuß, damit die Terminwahl im Vordergrund bleibt.
+function Rechtliches({ view }: { view: RescheduleView }) {
+  const texte = [
+    { label: 'Impressum', text: view.impressum },
+    { label: 'Datenschutz', text: view.datenschutz },
+  ].filter((t) => !!t.text?.trim())
+  if (texte.length === 0) return null
+
+  return (
+    <footer className="mt-4 text-sm">
+      {texte.map((t) => (
+        <details key={t.label} className="border-t border-(--color-line) py-2">
+          <summary className="cursor-pointer text-(--color-ink-muted)">{t.label}</summary>
+          <p className="mt-2 whitespace-pre-wrap text-(--color-ink-muted)">{t.text}</p>
+        </details>
+      ))}
+    </footer>
   )
 }
 

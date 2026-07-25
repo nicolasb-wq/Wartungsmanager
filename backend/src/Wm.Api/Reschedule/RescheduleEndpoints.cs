@@ -7,7 +7,8 @@ public sealed record RescheduleViewDto(
     string CustomerName, string AssetLabel, string Status,
     DateOnly DueFrom, DateOnly DueUntil, DateTimeOffset? ScheduledStart,
     string OrgName, DateOnly? AlreadyRequestedDate,
-    IReadOnlyList<DateOnly> Suggestions, DateOnly MinDate, DateOnly MaxDate);
+    IReadOnlyList<DateOnly> Suggestions, DateOnly MinDate, DateOnly MaxDate,
+    string? Impressum, string? Datenschutz);
 
 public sealed record RescheduleSubmitDto(DateOnly Date);
 
@@ -31,7 +32,7 @@ public static class RescheduleEndpoints
             return Results.Ok(new RescheduleViewDto(
                 v.CustomerName, v.AssetLabel, v.Status.ToString(), v.DueFrom, v.DueUntil,
                 v.ScheduledStart, v.OrgName, v.AlreadyRequestedDate,
-                ok.Suggestions, ok.MinDate, ok.MaxDate));
+                ok.Suggestions, ok.MinDate, ok.MaxDate, v.Impressum, v.Datenschutz));
         });
 
         // Wunschtermin eintragen (Kunde wählt ein Datum). Antworten:

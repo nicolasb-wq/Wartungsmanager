@@ -2,7 +2,7 @@
 // gilt als Admin (Chef), damit die Benutzerverwaltung im Demo sichtbar ist. Die
 // echte Rollen-/RLS-/Passwortlogik steckt im Backend und wird im Real-Modus gefahren.
 import type {
-  CompanyProfile, CompanyProfileApi,
+  CompanyProfile, CompanyProfileApi, LegalApi, LegalTexts,
   Me, MeApi, OrgSettings, OrgSettingsApi, UserInput, UserRole, UsersApi, UserRow,
 } from './types'
 
@@ -59,6 +59,21 @@ export function createMockCompanyProfile(): CompanyProfileApi {
     async update(profile: CompanyProfile) {
       Object.assign(demoCompany, profile)
       return { ...demoCompany }
+    },
+  }
+}
+
+// A3 (ADR-0068): Rechtstexte (Demo). Leer vorbelegt — im Demo befüllt der Nutzer sie
+// über die Vorlagen. Der Wert wird geteilt gehalten, damit das Kunden-Portal (Mock)
+// ein gepflegtes Impressum/Datenschutz zeigen kann.
+export const demoLegal: LegalTexts = { impressum: null, datenschutz: null, agb: null }
+
+export function createMockLegal(): LegalApi {
+  return {
+    async get() { return { ...demoLegal } },
+    async update(texts: LegalTexts) {
+      Object.assign(demoLegal, texts)
+      return { ...demoLegal }
     },
   }
 }
