@@ -37,6 +37,14 @@ public sealed class MaintenanceJobs(
         }, ct);
 
     /// <summary>Montags früh: interner Wochen-Digest.</summary>
+    /// <summary>ADR-0076 P3: fällige Wartungsvertrags-Rechnungen je Org erzeugen (täglich).</summary>
+    public Task RunContractBillingAsync(CancellationToken ct = default)
+        => ForEachOrg("ContractBilling", async sp =>
+        {
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            await sp.GetRequiredService<Wm.Infrastructure.Billing.ContractBillingService>().RunDueAsync(today, ct);
+        }, ct);
+
     public Task RunWeeklyDigestAsync(CancellationToken ct = default)
         => ForEachOrg("WeeklyDigest", async sp =>
             await sp.GetRequiredService<WeeklyDigestService>().RunAsync(ct), ct);

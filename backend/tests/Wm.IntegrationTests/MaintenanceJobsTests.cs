@@ -6,6 +6,7 @@ using Wm.Domain.Crm;
 using Wm.Domain.Maintenance;
 using Wm.Domain.Messaging;
 using Wm.Domain.Messaging.Application;
+using Wm.Domain.Sales;
 using Wm.Infrastructure;
 using Wm.Infrastructure.Jobs;
 using Wm.Infrastructure.Mail;
@@ -125,5 +126,46 @@ public sealed class MaintenanceJobsTests(PostgresFixture fx)
         await provider.GetRequiredService<MaintenanceJobs>().RunRemindersAsync();
 
         Assert.Empty(mail.Sent);
+    }
+
+    [Fact]
+    public async Task RunContractBilling_rechnet_faellige_aktive_Vertraege_ab_und_ueberspringt_nicht_faellige()
+    {
+        // ADR-0076 P3: der Abrechnungs-Job (org-übergreifend) erzeugt für fällige aktive Verträge
+        // je eine Rechnung; ein Vertrag mit künftigem Termin bleibt unberührt.
+        var g = await TestData.SeedOrgGraph(fx);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        await using (var ctx = fx.CreateContext(new TenantContext { OrganizationId = g.OrgId }))
+        {
+            await TestData.InTx(ctx, async () =>
+            {
+                ctx.Add(new ServiceContract
+                {
+                    Id = Guid.NewGuid(), CustomerId = g.CustomerId, Status = ContractStatus.Active,
+                    Number = 1, Title = "Fällig", TermMonths = 12, StartOn = today, EndOn = today.AddMonths(12),
+                    PriceCents = 12000, BillingInterval = BillingInterval.Yearly, TaxRatePercent = 19,
+                    NextInvoiceOn = today,
+                });
+                ctx.Add(new ServiceContract
+                {
+                    Id = Guid.NewGuid(), CustomerId = g.CustomerId, Status = ContractStatus.Active,
+                    Number = 2, Title = "Künftig", TermMonths = 12, StartOn = today, EndOn = today.AddMonths(12),
+                    PriceCents = 9900, BillingInterval = BillingInterval.Yearly, TaxRatePercent = 19,
+                    NextInvoiceOn = today.AddMonths(1),   // noch nicht fällig
+                });
+                await ctx.SaveChangesAsync();
+            });
+        }
+
+        await using var provider = BuildContainer();
+        await provider.GetRequiredService<MaintenanceJobs>().RunContractBillingAsync();
+
+        // Genau eine Rechnung (nur der fällige Vertrag), Betrag 12.000 netto.
+        var count = await fx.RawScalar("SELECT count(*) FROM invoice WHERE organization_id = @o", ("o", g.OrgId));
+        Assert.Equal(1L, count);
+        var lineCents = await fx.RawScalar(
+            "SELECT unit_price_cents FROM invoice_line l JOIN invoice i ON i.id = l.invoice_id "
+            + "WHERE i.organization_id = @o", ("o", g.OrgId));
+        Assert.Equal(12000, lineCents);
     }
 }

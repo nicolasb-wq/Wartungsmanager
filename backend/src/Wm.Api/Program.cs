@@ -306,6 +306,8 @@ if (jobsEnabled)
         "send-reminders", j => j.RunRemindersAsync(CancellationToken.None), "0 3 * * *");
     recurring.AddOrUpdate<Wm.Infrastructure.Jobs.MaintenanceJobs>(
         "weekly-digest", j => j.RunWeeklyDigestAsync(CancellationToken.None), "0 6 * * 1");
+    recurring.AddOrUpdate<Wm.Infrastructure.Jobs.MaintenanceJobs>(   // ADR-0076 P3: Vertrags-Rechnungen
+        "contract-billing", j => j.RunContractBillingAsync(CancellationToken.None), "0 4 * * *");
 }
 
 // Stufe-1: Versions-/Kompatibilitäts-Handshake (UNVERSIONIERT, anonym, stabil).

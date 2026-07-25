@@ -73,6 +73,26 @@ public static class ContractEndpoints
             return Results.Ok(c);
         });
 
+        // „Jetzt abrechnen" — die anstehende Periode eines aktiven Vertrags sofort in Rechnung stellen.
+        api.MapPost("/{id:guid}/invoice", async (
+            Guid id, Wm.Infrastructure.Billing.ContractBillingService billing, ServiceContractRepository repo,
+            AuditLogger audit, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await billing.BillNowAsync(id, ct);
+            switch (result)
+            {
+                case Wm.Infrastructure.Billing.ContractBillingResult.NotFound: return NotFound();
+                case Wm.Infrastructure.Billing.ContractBillingResult.NotActive:
+                    return Validator.Single("status", "Nur ein aktiver Vertrag kann abgerechnet werden.");
+                case Wm.Infrastructure.Billing.ContractBillingResult.Nothing:
+                    return Validator.Single("status", "Für diesen Vertrag ist keine Abrechnung offen.");
+            }
+            var c = await repo.GetAsync(id, ct);
+            await audit.AppendAsync(http.ActorUserId(), "contract.invoiced", "service_contract", id.ToString(),
+                $"Wartungsvertrag Nr. {c!.Number} abgerechnet (nächste Abrechnung: {c.NextInvoiceOn?.ToString() ?? "—"}).", ct);
+            return Results.Ok(c);
+        });
+
         api.MapPost("/{id:guid}/cancel", async (
             Guid id, CancelContractRequest req, ServiceContractRepository repo, AuditLogger audit,
             HttpContext http, CancellationToken ct) =>

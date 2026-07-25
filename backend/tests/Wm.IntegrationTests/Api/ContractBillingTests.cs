@@ -1,0 +1,117 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Wm.Domain.Crm;
+using Wm.Infrastructure.Tenancy;
+
+namespace Wm.IntegrationTests.Api;
+
+/// <summary>Wartungsverträge (ADR-0076 P3) — automatische Abrechnung: „jetzt abrechnen" erzeugt eine
+/// gestellte Rechnung für die anstehende Periode und rückt den Vertrag weiter; am Laufzeitende
+/// verlängert Auto-Verlängerung, sonst endet die Abrechnung.</summary>
+public sealed class ContractBillingTests(PostgresFixture fx) : ApiTestBase(fx)
+{
+    private async Task<Guid> SeedCustomer(Guid orgId)
+    {
+        await using var ctx = Fx.CreateContext(new TenantContext { OrganizationId = orgId });
+        var c = new Customer { Id = Guid.NewGuid(), DisplayName = "Vertragskunde" };
+        await TestData.InTx(ctx, async () => { ctx.Add(c); await ctx.SaveChangesAsync(); });
+        return c.Id;
+    }
+
+    private static async Task<Guid> ActivateContract(HttpClient client, Guid customerId,
+        int termMonths, string interval, int priceCents, bool autoRenew, int? renewTermMonths, DateOnly start)
+    {
+        var id = (await (await client.PostAsJsonAsync("/api/v1/contracts", new
+        {
+            customerId, title = "Heizungswartung", termMonths, priceCents, billingInterval = interval,
+            autoRenew, renewTermMonths, noticePeriodDays = 90,
+        })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await client.PostAsJsonAsync($"/api/v1/contracts/{id}/activate", new { startOn = start });
+        return id;
+    }
+
+    private static async Task<JsonElement> Get(HttpClient client, Guid id)
+        => await (await client.GetAsync($"/api/v1/contracts/{id}")).Content.ReadFromJsonAsync<JsonElement>();
+
+    private static async Task<JsonElement> Invoices(HttpClient client)
+        => await (await client.GetAsync("/api/v1/invoices?page=1&pageSize=20")).Content.ReadFromJsonAsync<JsonElement>();
+
+    [Fact]
+    public async Task Jetzt_abrechnen_erzeugt_eine_gestellte_Rechnung_und_rueckt_weiter()
+    {
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var start = new DateOnly(2026, 3, 1);
+        var id = await ActivateContract(client, customerId, 24, "yearly", 30000, false, null, start);
+
+        var billed = await (await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        // 24-Monats-Vertrag jährlich: nach der 1. Periode ist der nächste Termin start+12 (< Ende).
+        Assert.Equal("2027-03-01", billed.GetProperty("nextInvoiceOn").GetString());
+        Assert.Equal("2026-03-01", billed.GetProperty("lastInvoicedOn").GetString());
+
+        // Es gibt jetzt eine gestellte Rechnung über 30.000 netto + 19 % = 35.700 brutto.
+        var inv = (await Invoices(client)).GetProperty("items")[0];
+        Assert.Equal("issued", inv.GetProperty("status").GetString());
+        Assert.Equal(35700, inv.GetProperty("grossCents").GetInt64());
+        // Titel trägt die Vertragsnummer + Zeitraum.
+        var invDetail = await (await client.GetAsync($"/api/v1/invoices/{inv.GetProperty("id").GetGuid()}"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("Wartungsvertrag Nr. 1", invDetail.GetProperty("title").GetString());
+
+        // Zweite Periode abrechnen ⇒ Ende erreicht, ohne Verlängerung endet die Abrechnung.
+        var billed2 = await (await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Null, billed2.GetProperty("nextInvoiceOn").ValueKind);
+        Assert.Equal(2, (await Invoices(client)).GetProperty("total").GetInt32());
+
+        // Nichts mehr abzurechnen ⇒ 422.
+        var third = await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, third.StatusCode);
+    }
+
+    [Fact]
+    public async Task Auto_Verlaengerung_verlaengert_das_Ende_und_rechnet_weiter()
+    {
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var start = new DateOnly(2026, 1, 1);
+        // 12-Monats-Vertrag, jährlich, Auto-Verlängerung um 12 Monate.
+        var id = await ActivateContract(client, customerId, 12, "yearly", 20000, true, 12, start);
+
+        var billed = await (await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        // Nächster Termin = Ende (2027-01-01) ⇒ Auto-Verlängerung: Ende auf 2028-01-01, weiter abrechnen.
+        Assert.Equal("2027-01-01", billed.GetProperty("nextInvoiceOn").GetString());
+        Assert.Equal("2028-01-01", billed.GetProperty("endOn").GetString());
+    }
+
+    [Fact]
+    public async Task Monatliche_Abrechnung_rueckt_um_einen_Monat()
+    {
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var start = new DateOnly(2026, 1, 1);
+        var id = await ActivateContract(client, customerId, 24, "monthly", 5000, false, null, start);
+
+        await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { });
+        var c = await Get(client, id);
+        Assert.Equal("2026-02-01", c.GetProperty("nextInvoiceOn").GetString());   // +1 Monat
+    }
+
+    [Fact]
+    public async Task Entwurf_kann_nicht_abgerechnet_werden()
+    {
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var id = (await (await client.PostAsJsonAsync("/api/v1/contracts", new
+        {
+            customerId, title = "X", termMonths = 12, priceCents = 1000, billingInterval = "yearly",
+            autoRenew = false, renewTermMonths = (int?)null, noticePeriodDays = 30,
+        })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var resp = await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+    }
+}
