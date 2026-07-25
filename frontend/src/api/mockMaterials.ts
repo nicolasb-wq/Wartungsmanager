@@ -11,8 +11,18 @@ interface Stored {
   movements: MovementView[]
 }
 
-export function createMockMaterials(): MaterialsApi {
+export function createMockMaterials(): { api: MaterialsApi; consume: (materialId: string, qty: number) => void } {
   const items: Stored[] = []
+
+  // Verbrauch beim Stellen einer Rechnung (D3b): darf — wie das echte Backend — unter 0 gehen.
+  const consume = (materialId: string, qty: number) => {
+    const m = items.find((x) => x.id === materialId)
+    if (!m) return
+    m.stock -= qty
+    m.movements.unshift({
+      id: crypto.randomUUID(), delta: -qty, reason: 'consumption', note: 'Rechnung', createdAt: new Date().toISOString(),
+    })
+  }
 
   const row = (m: Stored): MaterialRow => ({
     id: m.id, name: m.name, unit: m.unit, stock: m.stock, minStock: m.minStock,
@@ -21,7 +31,7 @@ export function createMockMaterials(): MaterialsApi {
   })
   const detail = (m: Stored): MaterialDetail => ({ ...row(m), movements: [...m.movements] })
 
-  return {
+  const api: MaterialsApi = {
     async list() {
       return [...items]
         .sort((a, b) => (a.active === b.active ? a.name.localeCompare(b.name) : a.active ? -1 : 1))
@@ -62,4 +72,6 @@ export function createMockMaterials(): MaterialsApi {
       return detail(m)
     },
   }
+
+  return { api, consume }
 }

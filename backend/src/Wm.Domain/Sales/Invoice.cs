@@ -42,6 +42,8 @@ public class InvoiceLine : ITenantEntity
     public required string Description { get; set; }
     public decimal Quantity { get; set; } = 1m;
     public int UnitPriceCents { get; set; }
+    /// <summary>D3b (ADR-0067): aus einem Lagerartikel erzeugt ⇒ Abgang beim Stellen (Migration 038).</summary>
+    public Guid? SourceMaterialId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
 

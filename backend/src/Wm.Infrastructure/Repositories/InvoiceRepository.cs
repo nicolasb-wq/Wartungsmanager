@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Wm.Domain.Inventory;
 using Wm.Domain.Sales;
 using Wm.Infrastructure.Persistence;
 using Wm.Infrastructure.Tenancy;
@@ -7,7 +8,8 @@ namespace Wm.Infrastructure.Repositories;
 
 /// <summary>Eine Position in der Rechnungssicht (mit gerechneter Zeilensumme in Cent).</summary>
 public sealed record InvoiceLineView(
-    Guid Id, int Position, string Description, decimal Quantity, int UnitPriceCents, long LineCents);
+    Guid Id, int Position, string Description, decimal Quantity, int UnitPriceCents, long LineCents,
+    Guid? SourceMaterialId);
 
 /// <summary>Vollständige Rechnung (Kopf + Positionen + Summen + Zahlungsdaten).</summary>
 public sealed record InvoiceDetail(
@@ -21,8 +23,9 @@ public sealed record InvoiceListRow(
     Guid Id, int? Number, string CustomerName, string Status,
     long GrossCents, DateOnly? IssuedOn, DateOnly? DueOn, DateOnly? PaidOn, DateTimeOffset CreatedAt);
 
-/// <summary>Eingabe-Position (Entwurf bearbeiten).</summary>
-public sealed record InvoiceLineInput(string Description, decimal Quantity, int UnitPriceCents);
+/// <summary>Eingabe-Position (Entwurf bearbeiten). SourceMaterialId (optional) bucht beim
+/// Stellen der Rechnung einen Lager-Abgang.</summary>
+public sealed record InvoiceLineInput(string Description, decimal Quantity, int UnitPriceCents, Guid? SourceMaterialId);
 
 public enum CreateInvoiceError { None, NoCustomer, QuoteNotFound, QuoteNotAccepted, QuoteAlreadyInvoiced }
 
@@ -133,7 +136,7 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
                     x.IssuedOn, x.DueOn, x.PaidOn, x.CreatedAt,
                     Lines = x.Lines.OrderBy(l => l.Position).Select(l => new
                     {
-                        l.Id, l.Position, l.Description, l.Quantity, l.UnitPriceCents,
+                        l.Id, l.Position, l.Description, l.Quantity, l.UnitPriceCents, l.SourceMaterialId,
                     }).ToList(),
                 }).SingleOrDefaultAsync(ct);
             if (i is null) return null;
@@ -141,7 +144,7 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
             var name = (await CustomerNames([i.CustomerId], ct)).GetValueOrDefault(i.CustomerId, "—");
             var lines = i.Lines.Select(l => new InvoiceLineView(
                 l.Id, l.Position, l.Description, l.Quantity, l.UnitPriceCents,
-                QuoteMath.LineCents(l.Quantity, l.UnitPriceCents))).ToList();
+                QuoteMath.LineCents(l.Quantity, l.UnitPriceCents), l.SourceMaterialId)).ToList();
             var sub = QuoteMath.SubtotalCents(i.Lines.Select(l => (l.Quantity, l.UnitPriceCents)));
             return new InvoiceDetail(i.Id, i.Number, i.CustomerId, name, Wire(i.Status),
                 i.TaxRatePercent, i.SmallBusiness, i.PaymentTermDays, i.Title, i.Notes, i.SourceQuoteId,
@@ -168,7 +171,7 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
                 ctx.InvoiceLines.Add(new InvoiceLine
                 {
                     Id = Guid.NewGuid(), InvoiceId = id, Position = pos++, Description = l.Description.Trim(),
-                    Quantity = l.Quantity, UnitPriceCents = l.UnitPriceCents,
+                    Quantity = l.Quantity, UnitPriceCents = l.UnitPriceCents, SourceMaterialId = l.SourceMaterialId,
                 });
             await ctx.SaveChangesAsync(ct);
             return true;
@@ -196,6 +199,26 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
                 org.NextInvoiceNumber++;
                 inv.IssuedOn = Today;
                 inv.DueOn = Today.AddDays(inv.PaymentTermDays);
+
+                // D3b: Material-Positionen buchen jetzt einen Lager-Abgang (Material verbraucht).
+                // Bewusst OHNE Negativ-Sperre — das Material wurde am Auftrag real verwendet;
+                // ein Zählfehler wird per Korrektur bereinigt, die Rechnung bildet die Realität ab.
+                var matLines = await ctx.InvoiceLines
+                    .Where(l => l.InvoiceId == id && l.SourceMaterialId != null)
+                    .Select(l => new { MaterialId = l.SourceMaterialId!.Value, l.Quantity })
+                    .ToListAsync(ct);
+                foreach (var group in matLines.GroupBy(l => l.MaterialId))
+                {
+                    var qty = group.Sum(x => x.Quantity);
+                    var mat = await ctx.Materials.SingleOrDefaultAsync(m => m.Id == group.Key, ct);
+                    if (mat is null) continue;
+                    mat.Stock -= qty;
+                    ctx.MaterialMovements.Add(new MaterialMovement
+                    {
+                        Id = Guid.NewGuid(), MaterialId = mat.Id, Delta = -qty,
+                        Reason = MovementReason.Consumption, Note = $"Rechnung Nr. {inv.Number}",
+                    });
+                }
             }
             else if (inv.Status != to && to == InvoiceStatus.Paid)
             {

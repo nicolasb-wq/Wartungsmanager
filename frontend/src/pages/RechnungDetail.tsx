@@ -7,10 +7,11 @@ import { Link, useParams } from 'react-router-dom'
 import { invoicesApi } from '../api'
 import { ApiError } from '../api/http/client'
 import { formatCents, grossCents, parseEuroToCents, subtotalCents, taxCents } from '../lib/money'
-import type { InvoiceStatus } from '../api/types'
+import type { InvoiceStatus, MaterialRow } from '../api/types'
 import { INVOICE_STATUS_LABEL } from './Rechnungen'
+import MaterialPicker from '../components/MaterialPicker'
 
-interface EditLine { description: string; quantityInput: string; priceInput: string }
+interface EditLine { description: string; quantityInput: string; priceInput: string; sourceMaterialId: string | null }
 
 const NEXT: Record<InvoiceStatus, { to: InvoiceStatus; label: string; danger?: boolean }[]> = {
   draft: [{ to: 'issued', label: 'Rechnung stellen' }, { to: 'cancelled', label: 'Verwerfen', danger: true }],
@@ -31,6 +32,7 @@ export default function RechnungDetail() {
   const [title, setTitle] = useState('')
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState<EditLine[]>([])
+  const [pickerOpen, setPickerOpen] = useState(false)
 
   useEffect(() => {
     if (!q.data) return
@@ -41,6 +43,7 @@ export default function RechnungDetail() {
       description: l.description,
       quantityInput: String(l.quantity).replace('.', ','),
       priceInput: (l.unitPriceCents / 100).toFixed(2).replace('.', ','),
+      sourceMaterialId: l.sourceMaterialId,
     })))
   }, [q.data])
 
@@ -63,6 +66,7 @@ export default function RechnungDetail() {
           description: l.description.trim(),
           quantity: Number(l.quantityInput.replace(',', '.')) || 0,
           unitPriceCents: parseEuroToCents(l.priceInput) ?? 0,
+          sourceMaterialId: l.sourceMaterialId,
         })),
     }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['invoice', id] }),
@@ -184,8 +188,29 @@ export default function RechnungDetail() {
       </div>
 
       {isDraft && (
-        <button onClick={() => setLines((xs) => [...xs, { description: '', quantityInput: '1', priceInput: '' }])}
-          className="mt-2 rounded border border-(--color-line) px-3 py-1.5 text-sm">+ Position</button>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button onClick={() => setLines((xs) => [...xs, { description: '', quantityInput: '1', priceInput: '', sourceMaterialId: null }])}
+            className="rounded border border-(--color-line) px-3 py-1.5 text-sm">+ Position</button>
+          <button onClick={() => setPickerOpen((v) => !v)}
+            className="rounded border border-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent)">
+            + Material aus Lager
+          </button>
+        </div>
+      )}
+      {isDraft && pickerOpen && (
+        <MaterialPicker onClose={() => setPickerOpen(false)} onPick={(m: MaterialRow) => {
+          setLines((xs) => [...xs, {
+            description: m.name, quantityInput: '1',
+            priceInput: (m.salePriceCents / 100).toFixed(2).replace('.', ','),
+            sourceMaterialId: m.id,
+          }])
+          setPickerOpen(false)
+        }} />
+      )}
+      {isDraft && lines.some((l) => l.sourceMaterialId) && (
+        <p className="mt-2 text-xs text-(--color-ink-muted)">
+          Material-Positionen buchen beim „Rechnung stellen" automatisch einen Lager-Abgang.
+        </p>
       )}
 
       <div className="mt-4 ml-auto max-w-xs space-y-1 text-sm">

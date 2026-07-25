@@ -7,7 +7,7 @@ using Wm.Infrastructure.Repositories;
 namespace Wm.Api.Sales;
 
 public sealed record CreateInvoiceRequest(Guid? CustomerId, Guid? SourceQuoteId, string? Title);
-public sealed record InvoiceLineDto(string Description, decimal Quantity, int UnitPriceCents);
+public sealed record InvoiceLineDto(string Description, decimal Quantity, int UnitPriceCents, Guid? SourceMaterialId);
 public sealed record UpdateInvoiceRequest(string? Title, string? Notes, IReadOnlyList<InvoiceLineDto>? Lines);
 public sealed record SetInvoiceStatusRequest(string Status);
 
@@ -73,7 +73,7 @@ public static class InvoiceEndpoints
             }
             if (v.ToResult() is { } problem) return problem;
 
-            var mapped = (req.Lines ?? []).Select(l => new InvoiceLineInput(l.Description, l.Quantity, l.UnitPriceCents)).ToList();
+            var mapped = (req.Lines ?? []).Select(l => new InvoiceLineInput(l.Description, l.Quantity, l.UnitPriceCents, l.SourceMaterialId)).ToList();
             var ok = await repo.UpdateDraftAsync(id, req.Title, req.Notes, mapped, ct);
             if (ok is null) return NotFound();
             if (ok == false)

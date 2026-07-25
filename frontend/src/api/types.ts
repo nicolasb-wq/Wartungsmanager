@@ -622,6 +622,8 @@ export interface InvoiceLineView {
   quantity: number
   unitPriceCents: number
   lineCents: number
+  /** D3b: aus einem Lagerartikel erzeugt ⇒ Abgang beim Stellen. */
+  sourceMaterialId: string | null
 }
 
 export interface InvoiceDetail {
@@ -650,6 +652,7 @@ export interface InvoiceLineInput {
   description: string
   quantity: number
   unitPriceCents: number
+  sourceMaterialId?: string | null
 }
 
 export interface InvoicesApi {

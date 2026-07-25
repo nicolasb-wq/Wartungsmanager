@@ -8,6 +8,7 @@ import type {
 
 interface StoredLine {
   id: string; position: number; description: string; quantity: number; unitPriceCents: number
+  sourceMaterialId: string | null
 }
 interface StoredInvoice {
   id: string; number: number | null; customerId: string; customerName: string; status: InvoiceStatus
@@ -27,6 +28,7 @@ export function createMockInvoices(deps: {
   getQuote: (id: string) => Promise<QuoteDetail>
   customerName: (id: string) => Promise<string>
   orgDefaults: () => Promise<{ taxRatePercent: number; smallBusiness: boolean; paymentTermDays: number }>
+  consumeMaterial: (materialId: string, qty: number) => void
 }): InvoicesApi {
   const invoices: StoredInvoice[] = []
   let counter = 1
@@ -42,6 +44,7 @@ export function createMockInvoices(deps: {
       lines: inv.lines.map((l) => ({
         id: l.id, position: l.position, description: l.description, quantity: l.quantity,
         unitPriceCents: l.unitPriceCents, lineCents: lineCents(l.quantity, l.unitPriceCents),
+        sourceMaterialId: l.sourceMaterialId,
       })),
       subtotalCents: sub, taxCents: taxCents(sub, inv.taxRatePercent, inv.smallBusiness),
       grossCents: grossCents(sub, inv.taxRatePercent, inv.smallBusiness),
@@ -92,7 +95,7 @@ export function createMockInvoices(deps: {
         inv.title = inv.title ?? q.title
         inv.lines = q.lines.map((l, i) => ({
           id: crypto.randomUUID(), position: i + 1, description: l.description,
-          quantity: l.quantity, unitPriceCents: l.unitPriceCents,
+          quantity: l.quantity, unitPriceCents: l.unitPriceCents, sourceMaterialId: null,
         }))
       } else if (input.customerId) {
         inv.customerId = input.customerId
@@ -113,7 +116,7 @@ export function createMockInvoices(deps: {
       inv.notes = input.notes?.trim() || null
       inv.lines = input.lines.map((l, i) => ({
         id: crypto.randomUUID(), position: i + 1, description: l.description.trim(),
-        quantity: l.quantity, unitPriceCents: l.unitPriceCents,
+        quantity: l.quantity, unitPriceCents: l.unitPriceCents, sourceMaterialId: l.sourceMaterialId ?? null,
       }))
       return detail(inv)
     },
@@ -131,6 +134,8 @@ export function createMockInvoices(deps: {
         inv.issuedOn = isoDate(now)
         const due = new Date(now); due.setDate(due.getDate() + inv.paymentTermDays)
         inv.dueOn = isoDate(due)
+        // D3b: Material-Positionen buchen einen Lager-Abgang.
+        for (const l of inv.lines) if (l.sourceMaterialId) deps.consumeMaterial(l.sourceMaterialId, l.quantity)
       } else if (inv.status !== status && status === 'paid') {
         inv.paidOn = isoDate(new Date())
       }

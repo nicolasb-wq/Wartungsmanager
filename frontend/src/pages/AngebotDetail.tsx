@@ -6,8 +6,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { invoicesApi, quotesApi } from '../api'
 import { ApiError } from '../api/http/client'
 import { formatCents, grossCents, parseEuroToCents, subtotalCents, taxCents } from '../lib/money'
-import type { QuoteStatus } from '../api/types'
+import type { QuoteStatus, MaterialRow } from '../api/types'
 import { QUOTE_STATUS_LABEL } from './Angebote'
+import MaterialPicker from '../components/MaterialPicker'
 
 interface EditLine { description: string; quantityInput: string; priceInput: string }
 
@@ -27,6 +28,7 @@ export default function AngebotDetail() {
   const [title, setTitle] = useState('')
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState<EditLine[]>([])
+  const [pickerOpen, setPickerOpen] = useState(false)
 
   // Serverstand in den Editor spiegeln, sobald geladen/geändert.
   useEffect(() => {
@@ -175,8 +177,25 @@ export default function AngebotDetail() {
       </div>
 
       {isDraft && (
-        <button onClick={() => setLines((xs) => [...xs, { description: '', quantityInput: '1', priceInput: '' }])}
-          className="mt-2 rounded border border-(--color-line) px-3 py-1.5 text-sm">+ Position</button>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button onClick={() => setLines((xs) => [...xs, { description: '', quantityInput: '1', priceInput: '' }])}
+            className="rounded border border-(--color-line) px-3 py-1.5 text-sm">+ Position</button>
+          <button onClick={() => setPickerOpen((v) => !v)}
+            className="rounded border border-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent)">
+            + Material aus Lager
+          </button>
+        </div>
+      )}
+      {isDraft && pickerOpen && (
+        <MaterialPicker onClose={() => setPickerOpen(false)} onPick={(m: MaterialRow) => {
+          // Angebot: nur Beschreibung + Verkaufspreis übernehmen (kein Lager-Abgang — ein Angebot
+          // verbraucht nichts; der Abgang bucht erst auf der Rechnung, D3b).
+          setLines((xs) => [...xs, {
+            description: m.name, quantityInput: '1',
+            priceInput: (m.salePriceCents / 100).toFixed(2).replace('.', ','),
+          }])
+          setPickerOpen(false)
+        }} />
       )}
 
       {/* Summen */}

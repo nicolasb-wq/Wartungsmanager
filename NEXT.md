@@ -3,6 +3,19 @@
 > Vollständige Session-Historie: `docs/NEXT-archiv-2026-07-09.md`
 
 ## Verifizierter Ist-Stand (in DIESER Session selbst getestet, nicht übernommen)
+- ✅ **Material auf Rechnung/Angebot (D3b, schließt D3 + die Belegkette ab)** (2026-07-25,
+   ADR-0067): auf einer Entwurfs-Rechnung „+ Material aus Lager" → Artikel als Position
+   (Beschreibung + **Verkaufspreis**, Menge editierbar); beim **Stellen** der Rechnung bucht jede
+   Material-Position automatisch einen **Lager-Abgang** (Bewegung „consumption", Notiz „Rechnung
+   Nr. N") — Entwürfe/Bearbeiten fassen den Bestand nicht an, verworfene Entwürfe bewegen nichts.
+   Abgang **ohne Negativ-Sperre** (Material real verbraucht; Zählfehler per Korrektur). Angebot:
+   Material übernimmt nur Beschreibung+Preis (kein Abgang). Datenmodell: `invoice_line` +=
+   `source_material_id` (Migration 038, **vorab angekündigt**). Geteilter `MaterialPicker`.
+   **Ehrliche Grenze:** Storno bucht (noch) nicht zurück (manuell per Korrektur); kein Reservieren
+   im Entwurf. **Bewiesen:** +1 Integration (Bestand 20 → Rechnung Material Menge 3 → Entwurf 20 →
+   Stellen bucht −3 → Bestand 17, consumption „Rechnung Nr.") → 232 Integration; tsc+Build grün,
+   183 Vitest; **Browser-E2E** `material-rechnung-e2e.mjs` (Artikel 10 → freie Rechnung → Material
+   übernehmen → stellen → Bestand 9, Abgang −1) grün, in `run-all-e2e.sh`.
 - ✅ **Lager / Materialverwaltung (D3a)** (2026-07-25, ADR-0066): neue Büro-Seiten Lager + Detail.
    **Artikel** mit Bestand, **Mindestbestand** (Nachbestell-Warnung „nachbestellen"), **Einkaufs-
    + Verkaufspreis**. **Bestandsbewegungen** (Zugang/Abgang/Korrektur, append-only Historie);

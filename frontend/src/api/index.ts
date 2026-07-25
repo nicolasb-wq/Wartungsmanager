@@ -108,8 +108,11 @@ if (useReal) {
       taxRatePercent: s.quoteTaxRatePercent, smallBusiness: s.smallBusiness,
     })),
   })
+  // D3: Lager-Mock; „consume" bucht den Abgang beim Stellen einer Rechnung (D3b).
+  const mats = createMockMaterials()
+  materialsApi = mats.api
   // D2: Rechnungen-Mock nutzt den Angebots-Mock (Positionen/MwSt übernehmen), den
-  // Kunden-Mock (Name für freie Rechnungen) und die Org-Vorgaben (MwSt + Zahlungsziel).
+  // Kunden-Mock (Name für freie Rechnungen), die Org-Vorgaben und das Lager (D3b).
   invoicesApi = createMockInvoices({
     getQuote: (id) => quotesApi.get(id),
     customerName: (id) => customersApi.get(id).then((c) => c?.displayName ?? 'Kunde'),
@@ -117,6 +120,7 @@ if (useReal) {
       const [s, c] = await Promise.all([orgSettingsApi.get(), companyProfileApi.get()])
       return { taxRatePercent: s.quoteTaxRatePercent, smallBusiness: s.smallBusiness, paymentTermDays: c.defaultPaymentTermDays }
     },
+    consumeMaterial: (materialId, qty) => mats.consume(materialId, qty),
   })
   // D4: Auswertungs-Mock aggregiert aus den Mock-Listen (Rechnungen/Angebote/Mängel).
   reportsApi = createMockReports({
@@ -124,7 +128,6 @@ if (useReal) {
     listQuotes: () => quotesApi.list(1, 500).then((p) => p.items),
     listDefects: () => protocolsApi.listDefects(),
   })
-  materialsApi = createMockMaterials()
 }
 
 export {

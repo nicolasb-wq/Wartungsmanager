@@ -210,6 +210,9 @@ internal static class WmModelConfig
         Org<Wm.Domain.Inventory.Material>(b); Org<Wm.Domain.Inventory.MaterialMovement>(b);
         b.Entity<Wm.Domain.Inventory.MaterialMovement>().HasOne<Wm.Domain.Inventory.Material>().WithMany()
             .HasForeignKey(mv => mv.MaterialId).OnDelete(DeleteBehavior.Restrict);
+        // D3b (ADR-0067): invoice_line → material (optional, Restrict).
+        b.Entity<InvoiceLine>().HasOne<Wm.Domain.Inventory.Material>().WithMany()
+            .HasForeignKey(l => l.SourceMaterialId).OnDelete(DeleteBehavior.Restrict);
 
         // Navigations-basierte Beziehungen: FK per Konvention korrekt, aber das
         // Löschverhalten muss die DB spiegeln (EF-Default für required wäre Cascade).
