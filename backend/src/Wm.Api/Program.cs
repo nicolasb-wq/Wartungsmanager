@@ -42,11 +42,16 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
         | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
     o.KnownIPNetworks.Clear();
     o.KnownProxies.Clear();
-    // WARNUNG: „trust all X-Forwarded-*" ist NUR sicher, weil die API im Compose
-    // KEINEN Host-Port hat (nur Caddy erreicht sie im internen Netz). Wird der
-    // API-Port je direkt veröffentlicht, MUSS hier stattdessen die Proxy-IP als
-    // KnownProxies eingetragen werden — sonst kann jeder Client X-Forwarded-For
-    // fälschen (Rate-Limit-Umgehung am /api/auth-Limiter, Feed-URL-Host-Spoofing).
+    // Review-Fix F14: Ist Security:KnownProxies konfiguriert (kommagetrennte IPs), werden NUR diese
+    // Proxys vertraut — nötig, sobald der API-Port direkt veröffentlicht wird. Ohne Konfiguration bleibt
+    // es beim „trust all", das NUR sicher ist, weil die API im Compose keinen Host-Port hat (nur Caddy
+    // erreicht sie intern) — sonst könnte jeder Client X-Forwarded-For fälschen (Rate-Limit-Umgehung am
+    // /api/auth-Limiter, Feed-URL-Host-Spoofing).
+    var knownProxies = builder.Configuration["Security:KnownProxies"];
+    if (!string.IsNullOrWhiteSpace(knownProxies))
+        foreach (var ip in knownProxies.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (System.Net.IPAddress.TryParse(ip, out var addr))
+                o.KnownProxies.Add(addr);
 });
 
 // Enums als snake_case-Strings über den gesamten JSON-Verkehr (Vertrag: 'in_progress',

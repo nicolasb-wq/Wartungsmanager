@@ -161,6 +161,9 @@ public sealed class AssetsRepository(WmDbContext ctx)
             if (e is null) return AssetDeleteOutcome.NotFound;
             if (baseUpdatedAt is { } b && e.UpdatedAt > b) return AssetDeleteOutcome.Conflict;
             e.DeletedAt = DateTimeOffset.UtcNow;
+            // Review-Fix F12: Verknüpfungen zu Wartungsverträgen entfernen — sonst blieben verwaiste
+            // Zeilen (Anlage aus der Abdeckung verschwunden, aber Link bleibt) für immer liegen.
+            await ctx.ServiceContractAssets.Where(l => l.AssetId == id).ExecuteDeleteAsync(ct);
             await ctx.SaveChangesAsync(ct);
             return AssetDeleteOutcome.Deleted;
         }, ct);

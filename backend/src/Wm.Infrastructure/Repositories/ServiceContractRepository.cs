@@ -169,6 +169,27 @@ public sealed class ServiceContractRepository(WmDbContext ctx, ITenantContext te
                 .ToList();
         }, ct);
 
+    /// <summary>Erzeugt in EINER Transaktion (Review-Fix F10) für die übergebenen Anlagen einen aktiven
+    /// Wartungsplan (falls fehlend) und generiert die fälligen Aufgaben. Idempotent. Da alle Repos denselben
+    /// (scoped) DbContext teilen, laufen die inneren Operationen in dieser Transaktion mit — schlägt eine
+    /// fehl, wird der ganze Vorgang zurückgerollt (kein Teilzustand). Gibt die Zahl neu erzeugter Pläne
+    /// zurück.</summary>
+    public Task<int> GeneratePlansAsync(
+        IReadOnlyList<(Guid AssetId, int IntervalMonths)> assets, PlanRepository plans,
+        Wm.Domain.Maintenance.Application.MaintenancePlanService planService, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            int created = 0;
+            foreach (var (assetId, interval) in assets)
+            {
+                var plan = await plans.UpsertAsync(assetId, interval, null, null, ct);
+                if (plan is null) continue;
+                await planService.GenerateForPlanAsync(plan.Id, ct);
+                created++;
+            }
+            return created;
+        }, ct);
+
     /// <summary>Setzt die abgedeckten Anlagen eines Vertrags (Ersetzen). Fremd-Anlagen (nicht vom
     /// Vertragskunden) werden abgelehnt. NotFound ⇒ Vertrag unbekannt.</summary>
     public Task<SetAssetsResult> SetAssetsAsync(Guid contractId, IReadOnlyList<Guid> assetIds, CancellationToken ct = default)

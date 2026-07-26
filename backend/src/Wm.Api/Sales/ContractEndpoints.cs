@@ -104,14 +104,9 @@ public static class ContractEndpoints
         {
             var rows = await repo.AssetCoverageAsync(id, ct);
             if (rows is null) return NotFound();
-            int created = 0;
-            foreach (var a in rows.Where(r => r.InContract && !r.HasActivePlan))
-            {
-                var plan = await plans.UpsertAsync(a.AssetId, a.DefaultIntervalMonths, null, null, ct);
-                if (plan is null) continue;
-                await planService.GenerateForPlanAsync(plan.Id, ct);
-                created++;
-            }
+            var toPlan = rows.Where(r => r.InContract && !r.HasActivePlan)
+                .Select(r => (r.AssetId, r.DefaultIntervalMonths)).ToList();
+            var created = await repo.GeneratePlansAsync(toPlan, plans, planService, ct);   // atomar (F10)
             if (created > 0)
                 await audit.AppendAsync(http.ActorUserId(), "contract.plans_generated", "service_contract", id.ToString(),
                     $"{created} Wartungsplan/-pläne aus dem Vertrag erzeugt.", ct);

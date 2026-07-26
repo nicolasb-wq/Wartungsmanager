@@ -78,4 +78,27 @@ public sealed class ContractAssetsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal(HttpStatusCode.NotFound,
             (await client.GetAsync($"/api/v1/contracts/{Guid.NewGuid()}/assets")).StatusCode);
     }
+
+    // Review-Fix F12: Wird eine Anlage gelöscht (Soft-Delete), müssen ihre Vertrags-Verknüpfungen mit
+    // verschwinden — sonst bliebe eine verwaiste service_contract_asset-Zeile für immer liegen.
+    [Fact]
+    public async Task Anlage_loeschen_entfernt_Vertragsverknuepfung()
+    {
+        var (client, orgId) = await RegisterAsync();
+        var (customerId, assetId) = await SeedCustomerWithAsset(orgId);
+        var id = await CreateContract(client, customerId);
+
+        // Anlage dem Vertrag zuordnen ⇒ genau eine Verknüpfung existiert.
+        await client.PutAsJsonAsync($"/api/v1/contracts/{id}/assets", new { assetIds = new[] { assetId } });
+        Assert.Equal(1L, (long)(await Fx.RawScalar(
+            "SELECT count(*) FROM service_contract_asset WHERE asset_id = @a", ("a", assetId)))!);
+
+        // Anlage löschen (ohne If-Match ⇒ kein Löschkonflikt) ⇒ 204.
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.DeleteAsync($"/api/v1/assets/{assetId}")).StatusCode);
+
+        // Die Verknüpfung ist weg (kein Waise).
+        Assert.Equal(0L, (long)(await Fx.RawScalar(
+            "SELECT count(*) FROM service_contract_asset WHERE asset_id = @a", ("a", assetId)))!);
+    }
 }
