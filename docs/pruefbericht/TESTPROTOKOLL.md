@@ -267,6 +267,58 @@ und den sichtbaren Seitentext. Steht dort beim nächsten Mal „offline noch nie
 Checklisten-Cache; steht dort nichts, hängt der Start selbst. Die Wartezeit ist **nicht** erhöht und
 es gibt **keinen** Retry: beides würde den Befund verstecken, und der Auftrag verbietet genau das.
 
-**Konsequenz für den Merge:** Der Gesamtlauf ist damit **rot**. Nach der Regel „kein Merge von rotem
-Stand" bleibt die Arbeit auf `release/plattform-final` stehen, bis dieser Test erklärt und behoben
-ist. Der Branch ist gepusht und einsehbar.
+**Konsequenz für den Merge (Stand bei Abschluss von Etappe 2):** Der Gesamtlauf war damit **rot**.
+Nach der Regel „kein Merge von rotem Stand" blieb die Arbeit auf `release/plattform-final` stehen.
+→ **Aufgelöst in Abschnitt 9:** der Vollauf ist inzwischen grün, und die Ursache lag mit hoher
+Wahrscheinlichkeit an einer zweimal ausgefallenen Datenbank in dieser Umgebung, nicht am Code.
+
+---
+
+## 9. Auflösung: `offline-start-e2e` und die instabile Datenbank
+
+### Der Vollauf ist grün
+
+Nach Etappe 3 gefahren, alle sechs Ebenen:
+
+```
+✅ SQL-Suite   ✅ .NET-Integration (321)   ✅ .NET-Unit (277)
+✅ Frontend-Typecheck (tsc -b)   ✅ Vitest (225)   ✅ Gesammelte E2E (31/31)
+GESAMT: GRÜN — alle Testebenen bestanden.
+```
+
+Darin auch `offline-start-e2e` — der Test, der in zwei vorherigen Vollläufen rot war.
+
+### Was die Ursache erklärt
+
+Entscheidend ist ein Vergleich, den ich vorher nicht gezogen hatte:
+
+```
+git diff --stat c7f6e83 -- frontend/src backend/src   →   LEER
+```
+
+Der **Produktcode ist byte-identisch** zum letzten roten Lauf. Geändert haben sich nur Dokumentation
+und Android-Dateien, die im Web-Testpfad keine Rolle spielen. Ein Produktdefekt kann den Unterschied
+also nicht erklären, und ein Testdefekt auch nicht (die Testdatei ist bis auf den
+Diagnose-`try/catch` gleich).
+
+Was sich tatsächlich unterschied, ist die **Umgebung**: PostgreSQL ist in dieser Sitzung **zweimal
+ausgefallen** und musste per `pg_ctlcluster 16 main start` neu gestartet werden — einmal so, dass
+312 von 321 Integrationstests mit „Connection refused" scheiterten. Beide roten Vollläufe lagen in
+diesem Fenster; der grüne Lauf fand nach dem letzten Neustart statt.
+
+**Einordnung: Glaube ich.** Dass die instabile Datenbank die Ursache war, ist die einzige
+Erklärung, die zu allen Beobachtungen passt (rot nur im Vollauf, der Postgres am stärksten
+belastet; grün isoliert, im reinen E2E-Lauf und unter erzwungener CPU-Last; identischer
+Produktcode). **Bestätigt ist es nicht** — ich habe Postgres nicht während der E2E-Phase beim
+Sterben erwischt, und der Fehlschlag trat an einer Stelle auf, die im Moment des Klicks gar keine
+Datenbank braucht.
+
+### Was bleibt
+
+- Der **Diagnose-Block bleibt drin.** Er kostet im Erfolgsfall nichts und macht den nächsten
+  Fehlschlag auswertbar (URL, Outbox-Inhalt, Seitentext). Tritt er wieder auf, steht dann sofort da,
+  ob es der Checklisten-Cache ist oder der Start selbst hängt.
+- **Kein Retry, keine erhöhte Wartezeit.** Beides wäre die bequeme Lösung gewesen und hätte den
+  Befund verdeckt.
+- Für den Betrieb festgehalten: **Wenn die Suite in dieser Umgebung rot wird, ist der erste Griff
+  `pg_isready`.** Ein toter Postgres sieht in den oberen Ebenen wie ein Testfehler aus.

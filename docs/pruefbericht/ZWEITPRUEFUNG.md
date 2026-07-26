@@ -520,3 +520,56 @@ WM_VERSION_CODE=1 ./gradlew bundleRelease
 ```
 Erst wenn diese drei Befehle durchlaufen, ist „Android baubar" belegt. Bis dahin steht es in der
 RESTLISTE, nicht unter FERTIG.
+
+---
+
+## Etappe 4 — iOS, so weit ohne Mac möglich
+
+Ergebnis in `docs/pruefbericht/IOS-UEBERGABE.md`. Der Auftrag war ausdrücklich, die
+Store-Anforderungen zu **prüfen** statt anzunehmen — das hat einen Blocker aufgedeckt, der nicht nur
+iOS betrifft.
+
+### A — Kritisch
+
+#### Z-25 · Keine Kontolöschung in der App — Ablehnungsgrund bei BEIDEN Stores
+- **Stelle:** fehlende Funktion (kein Endpunkt, keine Oberfläche)
+- **Befund (Bestätigt: Regeln nachgelesen, Code geprüft):** Die App erlaubt offene
+  Selbstregistrierung (`POST /auth/register` erzeugt Betrieb + Admin), bietet aber keinerlei
+  Möglichkeit, das eigene Konto oder den Betrieb zu löschen. Alle `MapDelete`-Routen betreffen
+  Fotos, Kunden, Anlagen, Pläne, Zahlungen — nie das eigene Konto.
+  Beide Stores verlangen genau das:
+  - **Apple**, Review Guideline **5.1.1(v)**, seit 30. Juni 2022: Wer Kontoerstellung anbietet, muss
+    die Löschung **in der App** ermöglichen; Deaktivieren oder Sperren genügt ausdrücklich nicht.
+  - **Google Play**, User Data policy, Durchsetzung seit 15. April 2024: Löschung in der App **und**
+    über eine Webseite, deren Link ins Data-Safety-Formular gehört.
+- **Auswirkung:** Die App würde in der Prüfung abgelehnt — bei Apple wie bei Google. Das ist damit
+  ein **Einreichungshindernis für beide Plattformen**, nicht bloß eine iOS-Sache. Für Etappe 3
+  heißt das: Android ist auch mit grünem Build nicht store-fähig, solange das fehlt.
+- **Warum ich es NICHT umgesetzt habe:** Es ist eine unumkehrbare Löschfunktion, sie erweitert das
+  Datenmodell (Löschstatus und Frist am Betrieb), und sie enthält eine Abwägung, die dem Betreiber
+  gehört: Rechnungen unterliegen der Aufbewahrungspflicht (GoBD, §147 AO — üblicherweise 10 Jahre),
+  und die Freeze-Trigger der Datenbank verhindern das Ändern gestellter Rechnungen bewusst. Google
+  erlaubt Aufbewahrung aus regulatorischen Gründen ausdrücklich, **wenn sie offengelegt wird**.
+  Die Regeln des Auftrags verlangen für genau solche Fälle Rückfrage: Datenmodell-Änderung vorher
+  ankündigen, destruktive Funktionen nicht eigenmächtig bauen. *Ich bin kein Anwalt.*
+- **Empfehlung (Variante A, deckungsgleich mit dem, was das Projekt für Kundendaten schon tut):**
+  Löschung anstoßen → alle Sitzungen widerrufen, Betrieb gesperrt, 30 Tage Widerrufsfrist → danach
+  personenbezogene Daten anonymisieren, Rechnungsbelege ohne Personenbezug für die
+  Aufbewahrungsfrist behalten; dazu eine Seite unter der öffentlichen Domain für denselben Weg ohne
+  App (Play verlangt den Link) und ein klarer Text im Löschdialog und in der Datenschutzerklärung.
+- **Status:** **offen — wartet auf Entscheidung.** Nicht in FERTIG, sondern in der RESTLISTE.
+
+### Was geprüft und verifiziert wurde (statt angenommen)
+
+| Anforderung | Stand | Konsequenz |
+|---|---|---|
+| **Xcode 26 / iOS-26-SDK** ist Pflicht für Einreichungen | Frist war der **28. April 2026** — sie ist **verstrichen** | Der Mac braucht Xcode 26+; älter kann heute nicht mehr einreichen |
+| **`PrivacyInfo.xcprivacy`** für App und Dritt-SDKs, die Required-Reason-APIs nutzen | Pflicht seit 1. Mai 2024; jedes SDK liefert sein eigenes Manifest | Nach `cap add ios` den Privacy Report in Xcode prüfen; betroffen ist genau ein Plugin (`capacitor-secure-storage`). Ob es sein Manifest mitbringt: **Weiß ich nicht** — ohne gebautes Projekt nicht feststellbar |
+| **Export-Compliance** | Standard-HTTPS ist der Regelfall | `ITSAppUsesNonExemptEncryption = NO` in die Info.plist, sonst fragt Xcode bei jedem Upload (**Glaube ich**) |
+| **App-Privacy-Angaben** | Kein Tracking, keine Werbe-IDs, keine Analytics im Code | „Data Used to Track You" = nein; Kontaktdaten und Nutzungsinhalte sind verknüpft |
+
+### Ehrliche Grenze
+
+`npx cap add ios` ist nie gelaufen — Apple bindet iOS-Builds an macOS. Ob das Projekt baut, ob die
+CocoaPods-Versionen passen und ob die Safe-Area am echten Notch sitzt, ist damit **ungeprüft** und
+steht in der MAC-LISTE.
