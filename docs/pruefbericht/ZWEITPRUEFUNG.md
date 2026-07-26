@@ -406,3 +406,117 @@ gemeldet. Das war **wertlos**: die Wurzel-`tsconfig.json` ist eine reine Referen
 in `Plan.tsx` durchging. Das Prüftor der Suite ist in Ordnung — es benutzt `tsc -b` (Projektreferenzen,
 prüft `src`) und findet den Fehler sofort. Ich habe danach alle Frontend-Änderungen dieser Sitzung mit
 `tsc -b --force` erneut geprüft: sauber. Aber „geprüft" hieß bei mir eine Zeit lang „nicht geprüft".
+
+---
+
+## Etappe 3 — Android
+
+### Was hier NICHT ging, und warum
+
+**Der Build ist in dieser Umgebung gesperrt.** Das Android-SDK selbst ließ sich holen
+(`dl.google.com/android/repository/…`), aber das Android-Gradle-Plugin liegt in einem anderen Pfad
+desselben Hosts, und der ist von der Egress-Richtlinie dieser Sitzung **untersagt**:
+
+```
+Could not GET 'https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/8.13.0/gradle-8.13.0.pom'
+Received status code 403 from server: Forbidden
+```
+
+Die Anweisung der Umgebung dazu ist ausdrücklich: „Do not retry or route around it — report the
+blocked host." Also gemeldet: **gesperrt ist `dl.google.com/dl/android/maven2`** (das Maven-Repo von
+Google). Ohne dieses Plugin baut kein Android-Projekt, auch nicht `assembleDebug`.
+
+Damit gilt für Etappe 3 ehrlich: **„baubar" ist hier NICHT bewiesen.** Was ich stattdessen tun
+konnte, ist alles, was ohne den Compiler prüfbar ist — und dabei kamen vier Befunde heraus, von
+denen zwei einen Release verhindert bzw. Kundendaten betroffen hätten.
+
+### A — Kritisch
+
+#### Z-23 · Android hätte Kundendaten ins private Google-Konto des Monteurs gesichert
+- **Stelle:** `frontend/android/app/src/main/AndroidManifest.xml`
+- **Befund (Bestätigt, per Code-Lesung belegt):** `android:allowBackup="true"` — der
+  Capacitor-Standard, nie hinterfragt. Androids Auto-Backup lädt damit die App-Daten in das
+  Google-Drive-Konto **des Gerätenutzers**. Zwei Folgen:
+  1. **Datenschutz:** In der App liegen Kundendaten des Betriebs — Namen, Adressen, Anlagen,
+     Protokolle, Mängelfotos im lokalen Cache. Die landeten im privaten Google-Konto des Monteurs.
+     Das ist eine Weitergabe an einen Dritten ohne Rechtsgrundlage und steht in keinem Verzeichnis
+     der Verarbeitungen. *Ich bin kein Anwalt* — die rechtliche Einordnung gehört fachlich geprüft;
+     die technische Tatsache steht davon unabhängig.
+  2. **Sitzungsübernahme:** Der Refresh-Token liegt im nativen Secure-Storage
+     (`frontend/src/api/refreshStore.ts`). Eine Sicherung kann ihn auf ein anderes Gerät tragen;
+     wer sie wiederherstellt, ist angemeldet.
+- **Korrektur:** `allowBackup="false"`, `fullBackupContent="false"` und
+  `res/xml/data_extraction_rules.xml`, das zusätzlich die Gerät-zu-Gerät-Übertragung ausschließt
+  (Android 12+ wertet `allowBackup` nur noch für die Cloud-Sicherung aus). Sicherungen dieser App
+  haben ohnehin keinen Nutzen: die Daten leben auf dem Server.
+- **Status:** behoben (XML-Wohlgeformtheit geprüft; Wirkung im laufenden System **nicht** prüfbar,
+  siehe oben — **Glaube ich**)
+
+#### Z-21 · Der Release-Build hätte ein unsigniertes Bundle erzeugt
+- **Stelle:** `frontend/android/app/build.gradle`
+- **Befund (Bestätigt, per Code-Lesung belegt):** Der `release`-Buildtype hatte **keine**
+  `signingConfig`. `gradlew bundleRelease` hätte ein unsigniertes Bundle erzeugt, das die Play
+  Console ablehnt — bemerkt hätte man es erst beim Upload, nach dem Bauen.
+- **Korrektur:** Signatur verdrahtet, Zugangsdaten **nie im Repo**: entweder
+  `app/keystore.properties` (von `.gitignore` erfasst) oder die Umgebungsvariablen
+  `WM_KEYSTORE_FILE`/`WM_KEYSTORE_PASSWORD`/`WM_KEY_ALIAS`/`WM_KEY_PASSWORD`. Fehlt beides, bricht
+  **nur** der Release-Build mit einer erklärenden Meldung ab; `assembleDebug` läuft weiter.
+- **Zum Schlüssel selbst:** bewusst **nicht erzeugt**. Er gehört zu deiner Herausgeber-Identität,
+  die Passwörter müssen von dir kommen, und eine Datei aus einer Prüfumgebung darf deine App nie
+  signieren. Der Befehl steht in `docs/ANDROID-RELEASE.md`.
+- **Status:** behoben (Groovy-Syntax geprüft; die einzige unauflösbare Klasse beim Parsen ist
+  `GradleException`, die es nur innerhalb von Gradle gibt — erwartbar)
+
+### B — Hoch
+
+#### Z-22 · Ein Signatur-Schlüssel hätte im Repo landen können
+- **Stelle:** `frontend/android/.gitignore`
+- **Befund (Bestätigt, per `git check-ignore` belegt):** Die Zeilen `*.jks` und `*.keystore`
+  standen **auskommentiert** in der Vorlage. Ein versehentlich dort abgelegter Upload-Key oder eine
+  `keystore.properties` mit Passwörtern wäre mitgecommittet worden.
+- **Auswirkung:** Wer den Upload-Key hat, kann Updates unter der echten App-Identität
+  veröffentlichen. Das ist nicht rückholbar: ohne Play App Signing lässt sich der Schlüssel gar
+  nicht tauschen, mit Play App Signing nur der Upload-Key und auch das nur über einen
+  Google-Support-Vorgang.
+- **Korrektur:** Regeln aktiviert und um `*.p12` und `keystore.properties` erweitert. Gegenprobe:
+  `git check-ignore -v` weist beide Dateien als ignoriert aus.
+- **Status:** behoben
+
+### C — Mittel
+
+#### Z-24 · versionCode war fest verdrahtet
+- **Stelle:** `frontend/android/app/build.gradle`
+- **Befund:** `versionCode 1` fest im Repo. Play lehnt jeden Upload ab, dessen `versionCode` nicht
+  streng größer ist als der letzte — vor jedem Release hätte man also eine getrackte Datei ändern
+  und committen müssen. Genau der Schritt, den man beim dritten Mal vergisst, und dann scheitert
+  der Upload nach dem Bauen.
+- **Korrektur:** `WM_VERSION_CODE`/`WM_VERSION_NAME` überschreiben die Repo-Werte, die als Default
+  bleiben.
+- **Status:** behoben
+
+### Geprüft und in Ordnung
+
+- **Berechtigungen:** nur `INTERNET`. Kein `CAMERA` — richtig so, die Fotoaufnahme läuft über den
+  System-Dialog (`<input type="file" capture>`), der die Berechtigung selbst hält. Kein Zugriff auf
+  Kontakte, Standort oder Speicher.
+- **Klartext-HTTP:** ausgeschlossen (`allowMixedContent: false`, Assets über `https://localhost`).
+- **App-Icons:** eigene Grafiken in allen fünf Dichten plus adaptives Icon — nicht das
+  Capacitor-Standardsymbol.
+- **Generierte Artefakte** (`app/src/main/assets/public`, `local.properties`, `dist`) sind alle von
+  `.gitignore` erfasst; der Sync in dieser Etappe hat nichts Ungewolltes ins Repo geschrieben
+  (per `git status` geprüft).
+- **`appId`** `de.wartungsmanager.app` ist gesetzt und im Runbook als nach dem ersten Upload
+  unveränderlich markiert.
+
+### Was für „baubar" noch fehlt — auf einer Maschine mit Netzzugang zu Google Maven
+
+```bash
+cd frontend
+VITE_API_BASE=https://DEIN-SERVER/api/v1 npm run build
+npx cap sync android
+cd android && ./gradlew assembleDebug     # muss ohne Schlüssel durchlaufen
+# und mit hinterlegten Zugangsdaten:
+WM_VERSION_CODE=1 ./gradlew bundleRelease
+```
+Erst wenn diese drei Befehle durchlaufen, ist „Android baubar" belegt. Bis dahin steht es in der
+RESTLISTE, nicht unter FERTIG.

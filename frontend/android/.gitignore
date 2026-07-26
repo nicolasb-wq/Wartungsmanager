@@ -53,9 +53,16 @@ captures/
 .idea/navEditor.xml
 
 # Keystore files
-# Uncomment the following lines if you do not want to check your keystore files in.
-#*.jks
-#*.keystore
+# Zweitprüfung Etappe 3 (Z-22): Diese Regeln standen AUSKOMMENTIERT in der Vorlage — ein
+# Signatur-Schlüssel oder die Datei mit seinen Passwörtern hätte damit versehentlich im Repo
+# landen können. Wer den Upload-Key von Wartungsmanager hat, kann Updates unter der echten
+# App-Identität veröffentlichen; das ist nicht rückholbar, weil ein veröffentlichter Key nicht
+# ausgetauscht werden kann (ohne Play App Signing gar nicht, mit Play App Signing nur der
+# Upload-Key, und auch das nur über einen Google-Support-Vorgang).
+*.jks
+*.keystore
+*.p12
+keystore.properties
 
 # External native build folder generated in Android Studio 2.2 and later
 .externalNativeBuild

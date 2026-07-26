@@ -1,5 +1,26 @@
 apply plugin: 'com.android.application'
 
+// Zweitprüfung Etappe 3 (Z-21) — Signing-Verdrahtung.
+//
+// Vorher hatte der release-Buildtype KEINE signingConfig: `gradlew bundleRelease` erzeugte ein
+// UNSIGNIERTES Bundle, das die Play Console ablehnt. Der Fehler wäre erst beim Upload aufgefallen.
+//
+// Die Zugangsdaten stehen NIE im Repo. Gelesen werden sie aus `keystore.properties` NEBEN dieser
+// Datei (von .gitignore ausgeschlossen) oder, falls die Datei fehlt, aus Umgebungsvariablen
+// (WM_KEYSTORE_FILE, WM_KEYSTORE_PASSWORD, WM_KEY_ALIAS, WM_KEY_PASSWORD). Fehlt beides, bleibt
+// `signingConfigs.release` UNGESETZT: Debug-Builds laufen normal weiter, und ein Release-Build
+// bricht mit einer verständlichen Meldung ab, statt still etwas Unsignierbares zu erzeugen.
+def keystorePropsFile = rootProject.file('app/keystore.properties')
+def ks = new Properties()
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { ks.load(it) }
+}
+def ksFile     = ks['storeFile']     ?: System.getenv('WM_KEYSTORE_FILE')
+def ksPassword = ks['storePassword'] ?: System.getenv('WM_KEYSTORE_PASSWORD')
+def ksAlias    = ks['keyAlias']      ?: System.getenv('WM_KEY_ALIAS')
+def ksKeyPass  = ks['keyPassword']   ?: System.getenv('WM_KEY_PASSWORD')
+def signingReady = ksFile && ksPassword && ksAlias && ksKeyPass
+
 android {
     namespace = "de.wartungsmanager.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +28,13 @@ android {
         applicationId "de.wartungsmanager.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // Zweitprüfung Etappe 3 (Z-24): Play lehnt jeden Upload ab, dessen versionCode nicht
+        // STRENG GRÖSSER ist als der letzte hochgeladene. Fest verdrahtete Werte hießen: vor jedem
+        // Release eine getrackte Datei ändern und committen — genau der Schritt, den man beim
+        // dritten Mal vergisst, und dann scheitert der Upload nach dem Bauen. Über die Umgebung
+        // gesetzt (WM_VERSION_CODE/WM_VERSION_NAME) bleibt der Wert aus dem Repo der Standard.
+        versionCode (System.getenv('WM_VERSION_CODE') ?: '1') as Integer
+        versionName System.getenv('WM_VERSION_NAME') ?: "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,10 +42,41 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (signingReady) {
+            release {
+                storeFile file(ksFile)
+                storePassword ksPassword
+                keyAlias ksAlias
+                keyPassword ksKeyPass
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // Z-21: nur setzen, wenn die Zugangsdaten wirklich vorliegen (siehe Kopf der Datei).
+            if (signingReady) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+}
+
+// Z-21: Laut scheitern statt still ein unsigniertes Bundle abzuliefern. Der Guard hängt an den
+// Release-Tasks, damit `assembleDebug` (und damit die Entwicklung sowie ein Buildbarkeits-Nachweis
+// ohne Schlüssel) unberührt bleibt.
+tasks.configureEach { task ->
+    if ((task.name == 'assembleRelease' || task.name == 'bundleRelease') && !signingReady) {
+        task.doFirst {
+            throw new GradleException(
+                "Release-Build ohne Signatur-Zugangsdaten abgebrochen.\n" +
+                "Erwartet wird frontend/android/app/keystore.properties mit storeFile, storePassword,\n" +
+                "keyAlias, keyPassword — oder die Umgebungsvariablen WM_KEYSTORE_FILE,\n" +
+                "WM_KEYSTORE_PASSWORD, WM_KEY_ALIAS, WM_KEY_PASSWORD.\n" +
+                "Anleitung: docs/ANDROID-RELEASE.md, Abschnitt „Signatur-Schlüssel\".\n" +
+                "Die Datei gehört NICHT ins Repo (.gitignore deckt sie ab).")
         }
     }
 }

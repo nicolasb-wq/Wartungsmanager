@@ -109,17 +109,50 @@ Web-Core nativ. Smoke-Test:
 
 ## 4. Signiertes Release-Bundle (AAB) bauen
 
+> **Stand Zweitprüfung Etappe 3:** Die Signatur ist jetzt in Gradle **verdrahtet** (vorher hatte
+> der `release`-Buildtype gar keine `signingConfig` — `bundleRelease` hätte ein UNSIGNIERTES Bundle
+> erzeugt, das die Play Console ablehnt, und das wäre erst beim Upload aufgefallen).
+
 1. **Upload-Keystore erzeugen** (einmalig, außerhalb von `android/` ablegen):
    ```bash
    keytool -genkey -v -keystore ~/wm-upload.jks -keyalg RSA -keysize 2048 \
      -validity 10000 -alias wm-upload
    ```
-   (Passwörter sicher notieren — siehe Warnung oben.)
-2. In Android Studio: **Build → Generate Signed App Bundle / APK → Android App
-   Bundle (.aab)** → den Keystore auswählen → **release**. (Alternativ Gradle mit
-   `signingConfig` in `build.gradle` + `gradlew bundleRelease`.)
-3. **Play App Signing aktivieren**, wenn du das Bundle das erste Mal in der Play
-   Console hochlädst (Rettungsanker — siehe Warnung).
+   Passwörter sicher notieren — siehe Warnung oben. **Der Schlüssel wird hier bewusst NICHT
+   mitgeliefert und war auch nicht erzeugbar:** er gehört zu deiner Identität als Herausgeber, die
+   Passwörter müssen von dir kommen, und eine Datei, die in einer Prüfumgebung entstanden ist, darf
+   nie deine App signieren.
+
+2. **Zugangsdaten hinterlegen** — eine der beiden Wege, beide ohne Datei im Repo:
+
+   *Weg A (lokal, bequem):* `frontend/android/app/keystore.properties` anlegen:
+   ```properties
+   storeFile=/absoluter/pfad/zu/wm-upload.jks
+   storePassword=…
+   keyAlias=wm-upload
+   keyPassword=…
+   ```
+   Die Datei ist von `.gitignore` erfasst (`keystore.properties`, `*.jks`, `*.keystore`, `*.p12`) —
+   nachgewiesen mit `git check-ignore`.
+
+   *Weg B (CI/Automatisierung):* die Umgebungsvariablen `WM_KEYSTORE_FILE`,
+   `WM_KEYSTORE_PASSWORD`, `WM_KEY_ALIAS`, `WM_KEY_PASSWORD` setzen.
+
+3. **Bundle bauen:**
+   ```bash
+   cd frontend
+   VITE_API_BASE=https://DEIN-SERVER/api/v1 npm run build
+   npx cap sync android
+   cd android && ./gradlew bundleRelease
+   # Ergebnis: app/build/outputs/bundle/release/app-release.aab
+   ```
+   Fehlen die Zugangsdaten, **bricht der Build mit einer Erklärung ab** statt still etwas
+   Unbrauchbares zu erzeugen. Debug-Builds (`./gradlew assembleDebug`) laufen ohne Schlüssel weiter.
+
+4. **Play App Signing aktivieren**, wenn du das Bundle das erste Mal in der Play Console
+   hochlädst (Rettungsanker — siehe Warnung oben). Empfehlung: **aktivieren**. Ohne Play App Signing
+   ist ein verlorener Schlüssel das Ende dieser App-Eintragung; mit ihm ist nur der Upload-Key
+   ersetzbar, und das rettet dich.
 
 ---
 
