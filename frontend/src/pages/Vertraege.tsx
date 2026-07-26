@@ -38,7 +38,12 @@ export default function Vertraege() {
       {q.data && q.data.items.length === 0 && (
         <EmptyState title="Noch keine Wartungsverträge."
           hint="Lege den ersten Vertrag an (Laufzeit, Preis, Abrechnungsintervall)."
-          action={{ label: 'Vertrag anlegen', onClick: () => setNeu(true) }} />
+          // Zweitprüfung Etappe 6 (Z-30): EIGENE Beschriftung, nicht dieselbe wie oben in der
+          // Kopfzeile. Zwei Knöpfe mit identischem zugänglichem Namen auf einer Seite sind
+          // (a) für Screenreader nicht unterscheidbar und (b) für jeden Test mehrdeutig — der
+          // Lauf kippt dann je nachdem, ob der Leerzustand gerade gerendert ist oder nicht.
+          // Genau dieser Fehler ist in der Erstprüfung schon einmal aufgetreten (P-06).
+          action={{ label: 'Ersten Vertrag anlegen', onClick: () => setNeu(true) }} />
       )}
 
       {q.data && q.data.items.length > 0 && (
@@ -259,7 +264,9 @@ export function VertragForm({ initial, onClose, onSaved }: {
         <div className="mt-4 flex items-center gap-3">
           <button disabled={!gueltig || save.isPending} onClick={() => save.mutate()} data-testid="vertrag-speichern"
             className="rounded bg-(--color-accent) px-3 py-2 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
-            {save.isPending ? 'Speichert …' : editing ? 'Speichern' : 'Vertrag anlegen'}
+            {/* Z-30: „Anlegen" statt „Vertrag anlegen" — sonst trägt dieser Knopf denselben
+                Namen wie der in der Kopfzeile, der bei offenem Formular sichtbar bleibt. */}
+            {save.isPending ? 'Speichert …' : editing ? 'Speichern' : 'Anlegen'}
           </button>
           <button onClick={onClose} className="rounded border border-(--color-line) px-3 py-2 text-sm">Abbrechen</button>
           {save.isError && (

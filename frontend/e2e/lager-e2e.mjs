@@ -34,7 +34,10 @@ try {
 
   // Lager öffnen, Artikel anlegen (Mindestbestand 5).
   await page.getByRole('link', { name: 'Lager' }).first().click()
-  await page.getByRole('button', { name: 'Artikel anlegen' }).click()
+  // Z-30: über die testid statt über die Beschriftung. `getByRole(name)` sucht per
+  // TEILSTRING — „Artikel anlegen" hätte auch den Leerzustands-Knopf „Ersten Artikel
+  // anlegen" getroffen, und ob der gerade da ist, hängt am Ladezeitpunkt.
+  await page.getByTestId('lager-artikel-anlegen').click()
   await page.getByLabel('Name *').fill('Dichtung')
   await page.getByLabel('Mindestbestand').fill('5')
   await page.getByLabel('Verkaufspreis (netto)').fill('2,50')

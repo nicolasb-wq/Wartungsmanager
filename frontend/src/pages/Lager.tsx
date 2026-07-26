@@ -21,7 +21,7 @@ export default function Lager() {
     <section className="mx-auto max-w-4xl">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">Lager</h1>
-        <button onClick={() => setNeu(true)}
+        <button onClick={() => setNeu(true)} data-testid="lager-artikel-anlegen"
           className="rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink)">
           Artikel anlegen
         </button>
@@ -42,7 +42,12 @@ export default function Lager() {
         <EmptyState
           title="Noch keine Artikel."
           hint="Lege den ersten Lagerartikel an, um Bestand und Mindestbestand zu führen."
-          action={{ label: 'Artikel anlegen', onClick: () => setNeu(true) }} />
+          // Zweitprüfung Etappe 6 (Z-30): EIGENE Beschriftung, nicht dieselbe wie oben in der
+          // Kopfzeile. Zwei Knöpfe mit identischem zugänglichem Namen auf einer Seite sind
+          // (a) für Screenreader nicht unterscheidbar und (b) für jeden Test mehrdeutig — der
+          // Lauf kippt dann je nachdem, ob der Leerzustand gerade gerendert ist oder nicht.
+          // Genau dieser Fehler ist in der Erstprüfung schon einmal aufgetreten (P-06).
+          action={{ label: 'Ersten Artikel anlegen', onClick: () => setNeu(true) }} />
       )}
 
       {q.isSuccess && q.data.length > 0 && (
