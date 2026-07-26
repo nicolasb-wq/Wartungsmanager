@@ -101,6 +101,9 @@ foreach (var (name, test) in RescheduleTests.All) Run(name, test);
 Console.WriteLine("\n=== Techniker-Auslastung (ADR-0051 ④a) ===");
 foreach (var (name, test) in TechnicianWorkloadTests.All) Run(name, test);
 
+Console.WriteLine("\n=== Zeitzonen-Tagesgrenze (Tiefenprüfung) ===");
+foreach (var (name, test) in ZeitzonenGrenzeTests.All) Run(name, test);
+
 Console.WriteLine("\n=== Angebote (ADR-0060 D1) ===");
 foreach (var (name, test) in QuoteTests.All) Run(name, test);
 foreach (var (name, test) in QuoteHtmlTests.All) Run(name, test);
