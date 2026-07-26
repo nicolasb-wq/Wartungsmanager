@@ -37,6 +37,23 @@ describe('createCachedRead', () => {
     const read = createCachedRead('tasks', () => Promise.reject(new ApiError(500, 'Serverfehler')), store)
     await expect(read()).rejects.toMatchObject({ status: 500 })
   })
+
+  // Zweitprüfung Etappe 6: Ein kaputter Cache darf höchstens „kein gespeicherter Stand"
+  // bedeuten. Vorher überdeckte SEIN Fehler den Netzfehler — der Aufrufer konnte „offline"
+  // dann nicht mehr erkennen (in der „Heute"-Ansicht der Unterschied zwischen der Meldung
+  // „offline noch nie geöffnet" und einem beliebigen „Start fehlgeschlagen").
+  it('scheiternder Cache-Zugriff überdeckt den Netzfehler NICHT', async () => {
+    const kaputt = {
+      ...new MemoryStore(),
+      get: () => Promise.reject(new Error('InvalidStateError: Verbindung ist geschlossen')),
+      set: () => Promise.resolve(),
+      delete: () => Promise.resolve(),
+      all: () => Promise.resolve([]),
+    }
+    const read = createCachedRead('tasks', () => Promise.reject(netErr()), kaputt)
+    await expect(read()).rejects.toBeInstanceOf(ApiError)
+    await expect(read()).rejects.toMatchObject({ status: 0 })
+  })
 })
 
 describe('cachedRead (generisch, je Schlüssel memoisiert)', () => {

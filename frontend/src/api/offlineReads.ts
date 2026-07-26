@@ -29,7 +29,13 @@ export function createCachedRead<T>(
       return data
     } catch (e) {
       if (!isNetworkError(e)) throw e
-      const cached = await store.get<T>('reads', key)
+      // Zweitprüfung Etappe 6: Der Cache ist der RETTUNGSWEG, nicht der Hauptweg. Scheitert er
+      // selbst (IndexedDB gesperrt, Verbindung vom Browser geschlossen, kein Speicherplatz),
+      // wurde bisher SEIN Fehler geworfen statt des Netzfehlers — der Aufrufer konnte „offline"
+      // dann nicht mehr erkennen und behandelte es als beliebigen Fehler. Ein kaputter Cache
+      // darf höchstens bedeuten „kein gespeicherter Stand", nie „anderer Fehler".
+      let cached: T | undefined
+      try { cached = await store.get<T>('reads', key) } catch { cached = undefined }
       if (cached == null) throw e
       return cached
     }

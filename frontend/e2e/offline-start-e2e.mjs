@@ -86,6 +86,21 @@ try {
       }
       q.onerror = () => res('open-Fehler')
     })).catch(() => 'nicht lesbar')
+    // Entscheidende Zusatzmessung: liegt die Checkliste im Moment des Fehlschlags NOCH im Cache?
+    // Ja  ⇒ der Lesepfad hat sie nicht verwertet (Produktfehler im Read-Through-Cache).
+    // Nein ⇒ der Eintrag ist zwischen Vorwärmen und Klick verschwunden.
+    const cacheStand = await page.evaluate((tid) => new Promise((res) => {
+      const q = indexedDB.open('wm-offline')
+      q.onsuccess = () => {
+        const db = q.result
+        if (!db.objectStoreNames.contains('reads')) return res('kein reads-Store')
+        const t = db.transaction('reads', 'readonly').objectStore('reads').get('checklist:' + tid)
+        t.onsuccess = () => res(Array.isArray(t.result) ? `${t.result.length} Positionen` : String(t.result))
+        t.onerror = () => res('Lesefehler')
+      }
+      q.onerror = () => res('open-Fehler')
+    }), task.id).catch(() => 'nicht lesbar')
+    console.log(`  [DIAGNOSE] Checkliste im Cache: ${cacheStand}`)
     console.log(`  [DIAGNOSE] URL=${url}`)
     console.log(`  [DIAGNOSE] Outbox=${outbox}`)
     console.log(`  [DIAGNOSE] Seitentext="${text}"`)

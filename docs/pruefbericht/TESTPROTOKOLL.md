@@ -276,6 +276,10 @@ Wahrscheinlichkeit an einer zweimal ausgefallenen Datenbank in dieser Umgebung, 
 
 ## 9. Auflösung: `offline-start-e2e` und die instabile Datenbank
 
+> ⚠️ **Überholt — siehe Abschnitt 10.** Die hier vermutete Ursache (instabiler PostgreSQL) hat
+> sich als falsch erwiesen, nachdem die Beweisaufnahme im Test gegriffen hat. Der Abschnitt bleibt
+> stehen, weil er zeigt, worauf ich mich verlassen hatte und woran es scheiterte.
+
 ### Der Vollauf ist grün
 
 Nach Etappe 3 gefahren, alle sechs Ebenen:
@@ -322,3 +326,63 @@ Datenbank braucht.
   Befund verdeckt.
 - Für den Betrieb festgehalten: **Wenn die Suite in dieser Umgebung rot wird, ist der erste Griff
   `pg_isready`.** Ein toter Postgres sieht in den oberen Ebenen wie ein Testfehler aus.
+
+---
+
+## 10. Der Offline-Start-Flake — Auflösung (Etappe 6)
+
+**Dieser Abschnitt korrigiert Abschnitt 9.** Dort stand als Vermutung („Glaube ich"), der
+instabile PostgreSQL sei die Ursache. Das war eine Umgebungs-Erklärung ohne Beweis. Die
+Beweisaufnahme, die ich danach in den Fehlerzweig des Tests eingebaut habe, hat etwas anderes
+geliefert — und damit war die Vermutung vom Tisch:
+
+```
+[DIAGNOSE] Outbox=(leer)
+[DIAGNOSE] Seitentext="… Diese Aufgabe wurde offline noch nie geöffnet — ei…"
+```
+
+Der Klick hat also `OfflineChecklistMissingError` ausgelöst, **obwohl der Test die Checkliste
+unmittelbar vorher im Cache nachgewiesen hatte**. Der Cache wurde nicht verwertet. Das ist ein
+Weg im Produkt, nicht in der Umgebung — und mit einer sterbenden Datenbank hat er nichts zu tun,
+weil im Moment des Klicks gar keine Datenbank gebraucht wird. Das hätte mir schon beim Schreiben
+von Abschnitt 9 auffallen müssen; es steht dort sogar als Einschränkung, ohne dass ich die
+Konsequenz gezogen habe.
+
+**Gefunden wurden daraufhin zwei echte Fehler im Speicher-Lesepfad** (Befund Z-26, ausführlich in
+`ZWEITPRUEFUNG.md`):
+
+1. `IdbStore` merkte sich eine **gescheiterte** IndexedDB-Öffnung dauerhaft — eine Store-Instanz
+   war danach für die ganze Sitzung tot. Da `createCachedRead` je Leser (also je Aufgabe) eine
+   eigene Instanz anlegt, heißt das: diese Aufgabe lässt sich offline nie mehr starten.
+2. Ein Fehler des Caches überdeckte den Netzfehler, statt nur „kein gespeicherter Stand" zu
+   bedeuten.
+
+Zusätzlich hing `openDb()` bei `onblocked` **ewig** — weder erfolgreich noch gescheitert.
+
+### Belege
+
+| Prüfung | Ergebnis |
+|---|---|
+| 5 neue Vitest-Tests gegen den **alten** Code (`git show HEAD:…` zurückgespielt) | **4 rot** |
+| Dieselben Tests gegen den **neuen** Code | **5 grün** |
+| Vitest gesamt | grün |
+| `tsc -b --force` | grün |
+| Voller `run-all-tests.sh` direkt nach der Korrektur | **grün, alle sechs Ebenen, 31/31 E2E** |
+| Drei weitere Vollläufe hintereinander zur Flake-Beobachtung | siehe unten |
+
+Die Tests fahren gegen eine im Test selbst definierte IndexedDB-Attrappe (jsdom hat kein
+IndexedDB, und `fake-indexeddb` ist bewusst keine Abhängigkeit dieses Projekts). Nachgestellt sind
+genau die drei realen Wege: Öffnen scheitert, Öffnen ist blockiert, Verbindung wird nachträglich
+geschlossen.
+
+### Was damit NICHT bewiesen ist
+
+Dass diese zwei Fehler die Ursache **genau dieses** Fehlschlags waren. Die entscheidende
+Zusatzmessung — liegt die Checkliste im Moment des Fehlschlags noch im Cache? — habe ich erst nach
+dem letzten roten Lauf eingebaut, und sie hat seither nicht mehr ausgelöst. **Unsicher**, ehrlich
+so benannt. Der Diagnose-Block bleibt deshalb im Test; die nächste rote Ausgabe entscheidet die
+Frage in einer Zeile.
+
+**Weiterhin gilt:** kein Retry, keine erhöhte Wartezeit, kein Skip. Und: wird die Suite in dieser
+Umgebung rot, ist der erste Griff trotzdem `pg_isready` — der Hinweis aus Abschnitt 9 bleibt
+richtig, er war nur nicht die Erklärung für diesen Fall.

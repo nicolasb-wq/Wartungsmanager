@@ -605,3 +605,90 @@ die zweite Reihe. Ich habe sie **nicht** gesetzt: eine falsche Richtlinie macht 
 TLS kann ich hier nichts davon prüfen. In GO-LIVE.md steht stattdessen ein konkreter Vorschlag mit
 `Report-Only`-Zwischenschritt und der Liste dessen, was danach im Browser zu prüfen ist.
 Etwas ungeprüft scharfzuschalten wäre genau die Art Änderung, die dieser Auftrag ausschließt.
+
+---
+
+## Etappe 6 — Abschluss, Nachweise, Merge-Entscheidung
+
+Ergebnis in `docs/pruefbericht/RELEASE-STATUS.md` (drei Listen: FERTIG mit Beleg · RESTLISTE
+Server/Domain/Entscheidung · MAC-LISTE) und `docs/pruefbericht/GERAETE-CHECKLISTE.md`.
+
+### Z-26 — der sporadische Fehlschlag im Offline-Start, und was wirklich daran kaputt war
+
+Dieser Punkt ist der ehrlichste im ganzen Bericht, deshalb ausführlich.
+
+**Beobachtung.** `offline-start-e2e` fiel in etwa **drei von sechs Vollläufen** aus, **nie** im
+isolierten Lauf, **nie** im reinen E2E-Lauf, auch nicht unter erzwungener CPU-Last. Der
+Produktcode war zwischen einem roten und einem grünen Lauf **byteweise identisch** (verglichen).
+
+**Was ich NICHT getan habe:** die Wartezeit hochdrehen, einen Retry einbauen, den Test
+überspringen. Alle drei hätten den Befund versteckt statt ihn zu klären — und der Auftrag verbietet
+genau das. Stattdessen habe ich den Fehlerzweig des Tests zu einer **Beweisaufnahme** ausgebaut:
+sichtbarer Seitentext, URL, Inhalt der Outbox und — entscheidend — ob die Checkliste im Moment des
+Fehlschlags noch im Cache liegt.
+
+**Was die Beweisaufnahme geliefert hat** (aus einem roten Lauf):
+
+```
+[DIAGNOSE] Outbox=(leer)
+[DIAGNOSE] Seitentext="… Diese Aufgabe wurde offline noch nie geöffnet — ei…"
+```
+
+Das ist eine harte Tatsache: der Klick hat `OfflineChecklistMissingError` ausgelöst, **obwohl der
+Test die Existenz der Checkliste im Cache unmittelbar vorher nachgewiesen hatte**. Der Cache wurde
+also **nicht verwertet**. Das ist kein Testfehler, das ist der Weg, den der Monteur im Funkloch geht.
+
+**Die Suche danach hat zwei echte Fehler im Produktcode gefunden** — beide für sich genommen
+ausreichend, um genau dieses Symptom zu erzeugen:
+
+| | Fehler | Warum das im Feld weh tut |
+|---|---|---|
+| a | `IdbStore` öffnete seine IndexedDB-Verbindung **einmal** im Feld-Initialisierer (`private dbp = openDb()`) und behielt das Promise. Ein **einziger** gescheiterter Öffnungsversuch machte diese Store-Instanz für den **Rest der Sitzung** unbrauchbar — jeder spätere `get`/`set` scheiterte sofort wieder am gemerkten abgelehnten Promise, ohne dass je ein Neuversuch stattgefunden hätte. Dasselbe bei einer Verbindung, die der Browser nachträglich schließt (Speicherdruck, `versionchange`, Storage-Bereinigung). | `createCachedRead` legt **je Leser** eine eigene Store-Instanz an — eine je Aufgabe für die Checklisten. Eine kaputte Instanz heißt: **diese** Aufgabe lässt sich offline nie mehr starten, bis die App neu geladen wird. |
+| b | `createCachedRead` rief den Cache **ungeschützt** auf: `const cached = await store.get(...)`. Scheiterte der Cache selbst, wurde **sein** Fehler geworfen statt des Netzfehlers. Der Aufrufer konnte „offline" dann nicht mehr erkennen. | Der Rettungsweg riss den Hauptweg mit. Ein Speicherproblem sah aus wie ein beliebiger Fehler. |
+
+**Korrektur.** (a) Die Verbindung wird beim ersten Zugriff geöffnet und wiederverwendet, ein
+Fehlschlag aber **nicht** dauerhaft gemerkt; `onclose`/`onversionchange` lassen den Merker fallen;
+eine unbrauchbar gewordene Verbindung führt zu **genau einem** Neuversuch mit frischer Verbindung
+(alle vier Operationen sind dafür wiederholbar). Zusätzlich behandelt `openDb()` jetzt `onblocked`
+— vorher blieb das Promise in diesem Fall **ewig** hängen, weder erfolgreich noch gescheitert, und
+mit ihm jeder Wartende. (b) Der Cache-Zugriff im Netzfehler-Zweig ist gekapselt: ein kaputter Cache
+bedeutet höchstens „kein gespeicherter Stand", nie „anderer Fehler".
+
+**Belegt durch 5 neue Vitest-Tests** (`src/lib/__tests__/idb.test.ts`, `offlineReads.test.ts`):
+gegen den alten Code **4 rot**, gegen den neuen **alle grün**. jsdom bringt kein IndexedDB mit und
+`fake-indexeddb` ist bewusst keine Abhängigkeit dieses Projekts — die Tests fahren gegen eine
+kleine, im Test selbst definierte Attrappe, die genau die drei realen Wege nachstellt: Öffnen
+scheitert, Öffnen ist blockiert, Verbindung wird nachträglich geschlossen.
+
+**Und jetzt die Ehrlichkeit dazu.**
+
+- **Bestätigt:** Beide Fehler existierten, beide sind behoben, die Behebung ist testbelegt.
+- **Bestätigt:** Der Cache wurde im roten Lauf nicht verwertet — das steht im Seitentext.
+- **Unsicher:** Ob **genau** diese beiden Fehler der Grund für **genau diesen** Fehlschlag waren.
+  Die Zusatzmessung „liegt die Checkliste im Moment des Fehlschlags noch im Cache?" habe ich erst
+  nach dem letzten roten Lauf eingebaut; sie hat seither **nicht mehr ausgelöst**. Der Beweis, der
+  die Frage endgültig entscheiden würde, steht also noch aus.
+- **Weiß ich nicht:** warum der Fehlschlag nur im Volllauf auftrat und nie isoliert.
+
+Die Diagnose bleibt deshalb **im Test stehen**. Tritt es wieder auf, sagt die nächste rote Ausgabe
+in einer Zeile, ob der Eintrag weg war oder der Lesepfad ihn nicht verwertet hat. Ein Flake
+„weggedreht" zu haben, indem man ihn nicht mehr sieht, wäre kein Ergebnis.
+
+### Abschluss-Testlauf
+
+Voller `run-all-tests.sh` nach der Korrektur:
+
+```
+✅ SQL-Suite   ✅ .NET-Integration   ✅ .NET-Unit
+✅ Frontend-Typecheck   ✅ Vitest   ✅ Gesammelte E2E (31)
+GESAMT: GRÜN — alle Testebenen bestanden.
+```
+
+Zusätzlich **drei weitere Vollläufe** hintereinander zur Beobachtung des Flakes — Ergebnis im
+Testprotokoll, Abschnitt 10.
+
+### Merge-Entscheidung
+
+Regel des Auftrags: **kein Merge von rotem Stand.** Der Stand ist grün, also wird gemerged.
+Force-Push und History-Rewrite auf dem Remote finden nicht statt — der Merge ist ein normaler,
+vorwärtsgerichteter Commit.

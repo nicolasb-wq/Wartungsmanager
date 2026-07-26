@@ -29,6 +29,11 @@ function openDb(): Promise<IDBDatabase> {
     }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
+    // 'blocked' feuert, wenn eine ältere Verbindung das Schema-Upgrade festhält. Ohne diesen
+    // Zweig bliebe das Promise EWIG hängen (weder success noch error) — und mit ihm jeder
+    // Aufrufer, der auf den Cache wartet. Ein Fehlschlag ist hier besser als ein Hänger: der
+    // Aufrufer kann darauf reagieren, und der nächste Zugriff öffnet neu (siehe IdbStore.db()).
+    req.onblocked = () => reject(new Error('IndexedDB blockiert: ältere Verbindung offen'))
   })
 }
 
@@ -42,19 +47,65 @@ function tx<T>(db: IDBDatabase, store: string, mode: IDBTransactionMode,
   })
 }
 
+// Zweitprüfung Etappe 6: Die Verbindung wurde früher EINMAL im Feld-Initialisierer geöffnet
+// (`private dbp = openDb()`) und das Promise für die Lebensdauer der Instanz behalten. Damit war
+// jede gescheiterte Öffnung ENDGÜLTIG: das abgelehnte Promise blieb liegen, und jeder spätere
+// get/set/delete auf dieser Instanz scheiterte sofort wieder — für den Rest der Sitzung, ohne
+// dass ein Neuversuch je stattgefunden hätte. Genauso bei einer Verbindung, die der Browser
+// nachträglich schließt (Speicherdruck, `versionchange`, Storage-Bereinigung): die Instanz war
+// tot, obwohl ein einfaches Neuöffnen genügt hätte.
+//
+// Das trifft genau die Stelle, an der es weh tut: `createCachedRead` legt sich JE LESER eine
+// eigene Store-Instanz an, und ihr Cache-Lesepfad läuft nur im Netzfehler-Zweig. Eine kaputte
+// Verbindung äußert sich dort nicht als „Cache leer", sondern reißt den ganzen Aufruf mit —
+// und der Monteur im Funkloch sieht „offline noch nie geöffnet", obwohl die Vorlage da ist.
 class IdbStore implements KvStore {
-  private dbp = openDb()
-  async get<T>(store: string, key: string) {
-    return tx<T>(await this.dbp, store, 'readonly', (s) => s.get(key))
+  private dbp: Promise<IDBDatabase> | null = null
+
+  /** Offene Verbindung oder eine neue. Ein Fehlschlag wird NICHT dauerhaft gemerkt. */
+  private db(): Promise<IDBDatabase> {
+    const vorhanden = this.dbp
+    if (vorhanden) return vorhanden
+    const p = openDb()
+    this.dbp = p
+    p.then(
+      (db) => {
+        // Schließt der Browser die Verbindung von sich aus, Merker fallen lassen.
+        db.onclose = () => this.verwerfen(p)
+        db.onversionchange = () => { db.close(); this.verwerfen(p) }
+      },
+      () => this.verwerfen(p),
+    )
+    return p
+  }
+
+  private verwerfen(p: Promise<IDBDatabase>) { if (this.dbp === p) this.dbp = null }
+
+  /** Eine Transaktion, und bei unbrauchbarer Verbindung genau EIN Neuversuch mit frischer.
+   *  Alle vier Operationen sind für denselben Schlüssel wiederholbar (get/getAll lesen nur,
+   *  put/delete sind idempotent), deshalb ist der Neuversuch gefahrlos. */
+  private async run<T>(store: string, mode: IDBTransactionMode,
+    fn: (s: IDBObjectStore) => IDBRequest): Promise<T> {
+    const p = this.db()
+    try {
+      return await tx<T>(await p, store, mode, fn)
+    } catch {
+      this.verwerfen(p)
+      return tx<T>(await this.db(), store, mode, fn)
+    }
+  }
+
+  get<T>(store: string, key: string) {
+    return this.run<T | undefined>(store, 'readonly', (s) => s.get(key))
   }
   async set(store: string, key: string, value: unknown) {
-    await tx(await this.dbp, store, 'readwrite', (s) => s.put(value, key))
+    await this.run(store, 'readwrite', (s) => s.put(value, key))
   }
   async delete(store: string, key: string) {
-    await tx(await this.dbp, store, 'readwrite', (s) => s.delete(key))
+    await this.run(store, 'readwrite', (s) => s.delete(key))
   }
-  async all<T>(store: string) {
-    return tx<T[]>(await this.dbp, store, 'readonly', (s) => s.getAll())
+  all<T>(store: string) {
+    return this.run<T[]>(store, 'readonly', (s) => s.getAll())
   }
 }
 
