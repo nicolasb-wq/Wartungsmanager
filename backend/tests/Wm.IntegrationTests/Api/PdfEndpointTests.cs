@@ -15,10 +15,6 @@ namespace Wm.IntegrationTests.Api;
 /// </summary>
 public sealed class PdfEndpointTests(PostgresFixture fx) : ApiTestBase(fx)
 {
-    /// <summary>Der echte Render-Test braucht Chromium; ohne wird er übersprungen
-    /// (die 409/404-Fälle laufen ohne Renderer). WM_CHROMIUM überschreibt den Pfad.</summary>
-    private static bool ChromiumAvailable =>
-        File.Exists(Environment.GetEnvironmentVariable("WM_CHROMIUM") ?? "/opt/pw-browsers/chromium");
 
     private async Task<Guid> SeedProtocol(Guid orgId, ProtocolStatus status)
     {

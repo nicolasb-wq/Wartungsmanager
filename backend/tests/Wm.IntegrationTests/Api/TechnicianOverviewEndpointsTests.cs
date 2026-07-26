@@ -41,7 +41,7 @@ public sealed class TechnicianOverviewEndpointsTests(PostgresFixture fx) : ApiTe
     public async Task Overview_zeigt_Auslastung_Kunden_und_Termine_je_Techniker()
     {
         var (client, orgId) = await RegisterAsync();   // Admin ⇒ „office"-Policy erfüllt
-        var tech = await MaintenanceAdapterTests.SeedTechnician(fx, orgId, $"t-{Guid.NewGuid():N}@x.de");
+        var tech = await MaintenanceAdapterTests.SeedTechnician(Fx, orgId, $"t-{Guid.NewGuid():N}@x.de");
         var now = DateTimeOffset.UtcNow;
 
         await SeedAssignedTask(orgId, tech, "Meier", "Hamburg", TaskStatus.Scheduled, now.AddDays(2));  // kommend
@@ -73,7 +73,7 @@ public sealed class TechnicianOverviewEndpointsTests(PostgresFixture fx) : ApiTe
         put.EnsureSuccessStatusCode();
 
         // Techniker A ohne eigenen Wert (⇒ Standard 20); Techniker B mit eigener Kapazität 8.
-        var techA = await MaintenanceAdapterTests.SeedTechnician(fx, orgId, $"a-{Guid.NewGuid():N}@x.de");
+        var techA = await MaintenanceAdapterTests.SeedTechnician(Fx, orgId, $"a-{Guid.NewGuid():N}@x.de");
         var createB = await client.PostAsJsonAsync("/api/v1/users", new
         {
             email = $"b-{Guid.NewGuid():N}@x.de", displayName = "Berta B", role = "technician",
@@ -106,7 +106,7 @@ public sealed class TechnicianOverviewEndpointsTests(PostgresFixture fx) : ApiTe
     {
         var (clientA, orgA) = await RegisterAsync();
         var (_, orgB) = await RegisterAsync();
-        var techB = await MaintenanceAdapterTests.SeedTechnician(fx, orgB, $"b-{Guid.NewGuid():N}@x.de");
+        var techB = await MaintenanceAdapterTests.SeedTechnician(Fx, orgB, $"b-{Guid.NewGuid():N}@x.de");
         await SeedAssignedTask(orgB, techB, "FremdKunde", "München", TaskStatus.Due, null);
 
         // Org A hat KEINE Techniker/Aufgaben ⇒ leere Liste (kein Leak aus Org B).

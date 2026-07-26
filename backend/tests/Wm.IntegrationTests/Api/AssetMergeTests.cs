@@ -35,8 +35,8 @@ public sealed class AssetMergeTests(PostgresFixture fx) : ApiTestBase(fx)
     public async Task Disjunkte_Feld_Edits_mergen_konfliktfrei()
     {
         var (client, propId) = await Seed();
-        var (assetId, _) = ReadAsset(await client.PostAsJsonAsync($"/api/v1/properties/{propId}/assets",
-            new { label = "Therme", serialNumber = "S0", manufacturer = "Vaillant" })).Result;
+        var (assetId, _) = await ReadAsset(await client.PostAsJsonAsync($"/api/v1/properties/{propId}/assets",
+            new { label = "Therme", serialNumber = "S0", manufacturer = "Vaillant" }));
 
         // Jemand ändert serverseitig die Seriennummer (S0 → S1).
         var srv = await client.PatchAsJsonAsync($"/api/v1/assets/{assetId}", new

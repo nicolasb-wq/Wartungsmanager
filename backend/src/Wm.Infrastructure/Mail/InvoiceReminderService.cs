@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Wm.Infrastructure.Common;
 using Microsoft.EntityFrameworkCore;
 using Wm.Domain.Sales;
@@ -29,7 +30,8 @@ public sealed record ReminderRunSummary(
 /// Versand — schlägt der Versand mangels Empfänger fehl, bleibt die Stufe unverändert (erneut
 /// versuchbar). Alles im Tenant-Scope des Requests (RLS).
 /// </summary>
-public sealed class InvoiceReminderService(WmDbContext ctx, DocumentMailService mail)
+public sealed class InvoiceReminderService(
+    WmDbContext ctx, DocumentMailService mail, ILogger<InvoiceReminderService> logger)
 {
     private static DateOnly Today => WmTime.Today();
 
@@ -52,13 +54,26 @@ public sealed class InvoiceReminderService(WmDbContext ctx, DocumentMailService 
         int sent = 0, testmode = 0, noRecipient = 0, failed = 0;
         foreach (var id in ids)
         {
-            var r = await SendDefaultAsync(id, ct);
-            switch (r.Status)
+            // Zweitprüfung Etappe 0: JEDE Rechnung einzeln absichern. Vorher riss eine einzige
+            // Ausnahme (typisch: PDF-Erzeugung nicht verfügbar) den KOMPLETTEN Sammellauf ab —
+            // die restlichen überfälligen Rechnungen wurden dann stillschweigend nicht gemahnt,
+            // und der Aufrufer bekam einen 500 statt einer Zusammenfassung. Dasselbe Muster wie
+            // bei der Vertragsabrechnung (ein Vertrag scheitert ⇒ nur dieser wird übersprungen).
+            try
             {
-                case ReminderStatus.Sent: sent++; break;
-                case ReminderStatus.RedirectedTestMode: testmode++; break;
-                case ReminderStatus.NoRecipient: noRecipient++; break;
-                default: failed++; break;   // sollte nach der Vorfilterung nicht auftreten
+                var r = await SendDefaultAsync(id, ct);
+                switch (r.Status)
+                {
+                    case ReminderStatus.Sent: sent++; break;
+                    case ReminderStatus.RedirectedTestMode: testmode++; break;
+                    case ReminderStatus.NoRecipient: noRecipient++; break;
+                    default: failed++; break;   // sollte nach der Vorfilterung nicht auftreten
+                }
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                logger.LogError(ex, "Mahnung für Rechnung {InvoiceId} fehlgeschlagen — übersprungen.", id);
             }
         }
         return new ReminderRunSummary(ids.Count, sent, testmode, noRecipient, failed);

@@ -14,6 +14,12 @@ namespace Wm.IntegrationTests.Api;
 /// die Betriebsadresse um, das Rechnungs-PDF hängt an. Nicht gestellt / nicht überfällig ⇒ 409.</summary>
 public sealed class DunningEndpointTests(PostgresFixture fx) : ApiTestBase(fx)
 {
+
+    // Zweitprüfung Etappe 0: Gegenstand dieser Klasse ist die FACHLOGIK (Mahnstufe, Gebühr,
+    // offener Betrag, Empfängerwahl) — nicht das Rendern. Ohne Ersatz-Renderer hingen diese
+    // Tests an einem echten Chromium und fielen auf dem GitHub-Runner aus (das waren die
+    // roten CI-Tests). Das echte Rendern beweisen die PDF-Endpoint-Tests separat.
+    protected override bool UseFakePdfRenderer => true;
     private async Task<Guid> SeedCustomer(Guid orgId, string? email)
     {
         await using var ctx = Fx.CreateContext(new TenantContext { OrganizationId = orgId });

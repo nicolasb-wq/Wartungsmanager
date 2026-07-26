@@ -23,7 +23,7 @@ public sealed class JobEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         var tenant = new TenantContext { OrganizationId = orgId };
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var due = today.AddDays(7);   // im Vorlauffenster (Lead-Default 14)
-        await using var ctx = fx.CreateContext(tenant);
+        await using var ctx = Fx.CreateContext(tenant);
         var customer = new Customer
         {
             Id = Guid.NewGuid(), DisplayName = "Kunde mit Consent",
@@ -61,7 +61,7 @@ public sealed class JobEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal(0, dto.GetProperty("blocked").GetInt32());
 
         // Journal: genau eine externe, versandte Notification an die Betriebsadresse.
-        var status = await fx.RawScalar(
+        var status = await Fx.RawScalar(
             "SELECT status FROM notification WHERE organization_id = @o AND is_external", ("o", orgId));
         Assert.Equal("sent", status);
 

@@ -124,8 +124,6 @@ public sealed class GdprExportTests(PostgresFixture fx) : ApiTestBase(fx)
 
     // ---- PDF-Variante (ADR-0042): dieselbe Datenbasis, gerendert über Chromium ----
 
-    private static bool ChromiumAvailable =>
-        File.Exists(Environment.GetEnvironmentVariable("WM_CHROMIUM") ?? "/opt/pw-browsers/chromium");
 
     [Fact]
     public async Task Export_Pdf_liefert_echtes_PDF()

@@ -16,6 +16,21 @@ public sealed class PdfRenderOptions
     public int MaxConcurrentRenders { get; set; } = 3;
 }
 
+/// <summary>
+/// Zweitprüfung Etappe 0 — Die PDF-Erzeugung ist NICHT verfügbar (Chromium fehlt oder ist nicht
+/// startbar, Node-Prozess scheitert, Render-Timeout, Skript nicht gefunden).
+///
+/// Vorher flog an dieser Stelle eine nackte <see cref="InvalidOperationException"/>, die ungefiltert
+/// als HTTP 500 „Interner Fehler" beim Büro ankam — ohne jeden Hinweis, was zu tun ist. Da an der
+/// PDF-Erzeugung der komplette Beleg-Mailweg hängt (Angebot, Rechnung, JEDE Mahnung), traf das nicht
+/// nur den Download, sondern auch den Versand und den Sammel-Mahnlauf.
+///
+/// Als eigener Typ ist das jetzt sauber auf 503 abbildbar: der Dienst ist vorübergehend nicht
+/// verfügbar, die Anfrage war korrekt, ein späterer Versuch kann klappen.
+/// </summary>
+public sealed class PdfRendererUnavailableException(string grund)
+    : Exception("Die PDF-Erzeugung ist derzeit nicht verfügbar: " + grund);
+
 public interface IProtocolPdfRenderer
 {
     Task<byte[]> RenderAsync(string html, CancellationToken ct = default);
@@ -60,8 +75,18 @@ public sealed class NodePlaywrightPdfRenderer(PdfRenderOptions options, ILogger<
             psi.Environment["WM_NODE_MODULES"] = options.NodeModulesPath;
             psi.Environment["WM_CHROMIUM"] = options.ChromiumPath;
 
-            using var proc = Process.Start(psi)
-                ?? throw new InvalidOperationException("Node-Prozess konnte nicht gestartet werden.");
+            Process proc;
+            try
+            {
+                proc = Process.Start(psi)
+                    ?? throw new PdfRendererUnavailableException("Der Render-Prozess konnte nicht gestartet werden.");
+            }
+            catch (Exception ex) when (ex is not PdfRendererUnavailableException)
+            {
+                // Node fehlt/ist nicht ausführbar ⇒ Win32Exception. Auch das ist „nicht verfügbar".
+                throw new PdfRendererUnavailableException($"Der Render-Prozess ließ sich nicht starten ({ex.Message}).");
+            }
+            using var _proc = proc;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
 
@@ -70,8 +95,8 @@ public sealed class NodePlaywrightPdfRenderer(PdfRenderOptions options, ILogger<
                 var stderr = await proc.StandardError.ReadToEndAsync(timeout.Token);
                 await proc.WaitForExitAsync(timeout.Token);
                 if (proc.ExitCode != 0)
-                    throw new InvalidOperationException(
-                        $"PDF-Rendering fehlgeschlagen (Exit {proc.ExitCode}): {stderr}");
+                    throw new PdfRendererUnavailableException(
+                        $"Der Renderer endete mit Code {proc.ExitCode}. {stderr}".TrimEnd());
 
                 return await File.ReadAllBytesAsync(pdfPath, ct);
             }
@@ -114,7 +139,7 @@ public sealed class NodePlaywrightPdfRenderer(PdfRenderOptions options, ILogger<
             if (File.Exists(direct)) return direct;
             dir = dir.Parent;
         }
-        throw new InvalidOperationException(
-            "render-pdf.mjs nicht gefunden — Pdf:ScriptPath in der Konfiguration setzen.");
+        throw new PdfRendererUnavailableException(
+            "render-pdf.mjs wurde nicht gefunden — bitte Pdf:ScriptPath in der Konfiguration setzen.");
     }
 }

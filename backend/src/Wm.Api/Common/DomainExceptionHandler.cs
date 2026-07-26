@@ -53,6 +53,13 @@ public sealed class DomainExceptionHandler(
                 => (StatusCodes.Status422UnprocessableEntity, ex.Message, "Protokoll unvollständig"),
             Wm.Infrastructure.Pdf.ProtocolNotCompletedException
                 => (StatusCodes.Status409Conflict, ex.Message, "Kein PDF verfügbar"),
+            // Zweitprüfung Etappe 0: PDF-Erzeugung nicht verfügbar (Chromium fehlt/stürzt ab,
+            // Render-Timeout). Vorher schlug das als nacktes 500 „Interner Fehler" durch — und weil
+            // der komplette Beleg-Mailweg (Angebot, Rechnung, JEDE Mahnung) daran hängt, traf es
+            // nicht nur den Download. 503 sagt korrekt: Anfrage war in Ordnung, der Dienst kann
+            // gerade nicht, ein späterer Versuch kann klappen.
+            Wm.Infrastructure.Pdf.PdfRendererUnavailableException
+                => (StatusCodes.Status503ServiceUnavailable, ex.Message, "PDF-Erzeugung nicht verfügbar"),
             DuplicateEmailException
                 => (StatusCodes.Status409Conflict, ex.Message, "E-Mail bereits vergeben"),
             _ when ex.GetType().Name.EndsWith("NotFoundException", StringComparison.Ordinal)

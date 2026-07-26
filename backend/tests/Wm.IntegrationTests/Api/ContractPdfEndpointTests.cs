@@ -13,8 +13,6 @@ namespace Wm.IntegrationTests.Api;
 /// </summary>
 public sealed class ContractPdfEndpointTests(PostgresFixture fx) : ApiTestBase(fx)
 {
-    private static bool ChromiumAvailable =>
-        File.Exists(Environment.GetEnvironmentVariable("WM_CHROMIUM") ?? "/opt/pw-browsers/chromium");
 
     private async Task<Guid> SeedCustomer(Guid orgId)
     {

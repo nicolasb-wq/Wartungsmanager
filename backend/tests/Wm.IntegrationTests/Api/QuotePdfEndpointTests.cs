@@ -16,10 +16,6 @@ namespace Wm.IntegrationTests.Api;
 /// </summary>
 public sealed class QuotePdfEndpointTests(PostgresFixture fx) : ApiTestBase(fx)
 {
-    /// <summary>Ohne Chromium wird der echte Render-Fall übersprungen (die 404/401-Fälle
-    /// laufen ohne Renderer). WM_CHROMIUM überschreibt den Pfad.</summary>
-    private static bool ChromiumAvailable =>
-        File.Exists(Environment.GetEnvironmentVariable("WM_CHROMIUM") ?? "/opt/pw-browsers/chromium");
 
     private async Task<Guid> SeedDefect(Guid orgId)
     {
