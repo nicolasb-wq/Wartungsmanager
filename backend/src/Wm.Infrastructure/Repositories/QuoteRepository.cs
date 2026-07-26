@@ -73,15 +73,16 @@ public sealed class QuoteRepository(WmDbContext ctx, ITenantContext tenant)
                 custId = customerId.Value;
             }
 
-            // Nummer + MwSt-Schnappschuss aus dem (getrackten) Org-Datensatz.
-            var org = await ctx.Organizations.SingleAsync(o => o.Id == tenant.RequiredOrganizationId, ct);
+            // MwSt-Schnappschuss aus der Org (nur lesend ⇒ AsNoTracking); die fortlaufende Angebotsnummer
+            // wird atomar vergeben (Review-Fix F3) — kein Read-modify-write-Race auf next_quote_number.
+            var org = await ctx.Organizations.AsNoTracking().SingleAsync(o => o.Id == tenant.RequiredOrganizationId, ct);
             var quote = new Quote
             {
-                Id = Guid.NewGuid(), CustomerId = custId, Number = org.NextQuoteNumber,
+                Id = Guid.NewGuid(), CustomerId = custId,
+                Number = await OrgCounters.NextQuoteNumberAsync(ctx, tenant.RequiredOrganizationId, ct),
                 Status = QuoteStatus.Draft, TaxRatePercent = org.QuoteTaxRatePercent,
                 SmallBusiness = org.SmallBusiness, Title = string.IsNullOrWhiteSpace(title) ? null : title.Trim(),
             };
-            org.NextQuoteNumber++;
 
             var pos = 1;
             foreach (var d in defectRows)

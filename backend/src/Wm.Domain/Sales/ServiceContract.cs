@@ -110,6 +110,20 @@ public static class ContractMath
     public static DateOnly NextBillingDate(DateOnly current, BillingInterval interval)
         => current.AddMonths(IntervalMonths(interval));
 
+    /// <summary>Wie viele volle Abrechnungsperioden zwischen Vertragsbeginn und einem Periodentermin
+    /// liegen. Rechnet über Jahr/Monat (nicht über den Tag) — robust gegen die Tageskappung von
+    /// <c>AddMonths</c> (z. B. 31. → 28.).</summary>
+    public static int PeriodsElapsed(DateOnly start, DateOnly periodStart, BillingInterval interval)
+        => ((periodStart.Year - start.Year) * 12 + (periodStart.Month - start.Month)) / IntervalMonths(interval);
+
+    /// <summary>Nächster Abrechnungstermin NACH einem Periodenstart — <b>driftfrei</b> vom Vertragsbeginn
+    /// abgeleitet: <c>Start + (k+1)×Intervall</c>. Anders als wiederholtes <see cref="NextBillingDate"/>
+    /// summiert sich die Tageskappung von <c>AddMonths</c> nicht auf; der Termin rastet auf dem
+    /// ursprünglichen Tag ein, wo der Monat es zulässt. Verhindert eine überzählige Schlussperiode bei
+    /// Verträgen mit Beginn am 29.–31. (ADR-0076 P3, Review-Fix F1).</summary>
+    public static DateOnly NextInvoiceAfter(DateOnly start, DateOnly periodStart, BillingInterval interval)
+        => start.AddMonths((PeriodsElapsed(start, periodStart, interval) + 1) * IntervalMonths(interval));
+
     /// <summary>Verlängertes Ende bei Auto-Verlängerung (um die Verlängerungslaufzeit, sonst um die
     /// ursprüngliche Laufzeit).</summary>
     public static DateOnly RenewedEnd(DateOnly end, int termMonths, int? renewTermMonths)

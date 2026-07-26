@@ -149,6 +149,42 @@ public sealed class ContractBillingTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Monatsende_Abrechnung_rastet_driftfrei_ein()
+    {
+        // Review-Fix F1: Start am 31. — der nächste Termin darf nicht bei 28. „hängenbleiben",
+        // sondern rastet wieder auf den 31. ein, wo der Monat es zulässt (kein 13. Monat).
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var id = await ActivateContract(client, customerId, 12, "monthly", 5000, false, null, new DateOnly(2025, 1, 31));
+
+        await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { });
+        Assert.Equal("2025-02-28", (await Get(client, id)).GetProperty("nextInvoiceOn").GetString());
+        await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { });
+        Assert.Equal("2025-03-31", (await Get(client, id)).GetProperty("nextInvoiceOn").GetString());   // NICHT 03-28
+    }
+
+    [Fact]
+    public async Task Geloeschter_Kunde_wird_nicht_mehr_abgerechnet()
+    {
+        // Review-Fix F2: Kunde löschen ⇒ aktive Verträge werden beendet, „jetzt abrechnen" scheitert,
+        // und der Job erzeugt keine Rechnung.
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var id = await ActivateContract(client, customerId, 24, "yearly", 30000, false, null, new DateOnly(2026, 3, 1));
+
+        var del = await client.DeleteAsync($"/api/v1/customers/{customerId}");
+        Assert.Equal(HttpStatusCode.NoContent, del.StatusCode);
+
+        // Vertrag ist jetzt gekündigt, keine weitere Abrechnung.
+        var c = await Get(client, id);
+        Assert.Equal("cancelled", c.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, c.GetProperty("nextInvoiceOn").ValueKind);
+
+        var resp = await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+    }
+
+    [Fact]
     public async Task Entwurf_kann_nicht_abgerechnet_werden()
     {
         var (client, orgId) = await RegisterAsync();

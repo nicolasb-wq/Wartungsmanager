@@ -247,9 +247,8 @@ public sealed class ServiceContractRepository(WmDbContext ctx, ITenantContext te
                 return ActivateContractResult.Forbidden;
 
             var start = startOn ?? Today;
-            var org = await ctx.Organizations.SingleAsync(o => o.Id == tenant.RequiredOrganizationId, ct);
-            c.Number = org.NextContractNumber;
-            org.NextContractNumber++;
+            // Fortlaufende Vertragsnummer atomar vergeben (Review-Fix F3) — kein Read-modify-write-Race.
+            c.Number = await OrgCounters.NextContractNumberAsync(ctx, tenant.RequiredOrganizationId, ct);
             c.StartOn = start;
             c.EndOn = ContractMath.EndOn(start, c.TermMonths);
             c.NextInvoiceOn = start;   // erste Abrechnung sofort fällig (Abrechnungs-Job erstellt sie)

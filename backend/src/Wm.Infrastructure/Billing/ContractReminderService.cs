@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Wm.Domain.Messaging.Application;
 using Wm.Domain.Sales;
 using Wm.Infrastructure.Persistence;
@@ -19,7 +20,8 @@ public sealed record ContractReminderRunSummary(int Due, bool Mailed);
 /// hinterlegte Org-Adresse werden die Verträge trotzdem als „erinnert" markiert (kein Dauerstau), aber
 /// keine Mail versendet. Alles im Tenant-Scope (RLS).
 /// </summary>
-public sealed class ContractReminderService(WmDbContext ctx, ITenantContext tenant, IInternalMailSender mail)
+public sealed class ContractReminderService(
+    WmDbContext ctx, ITenantContext tenant, IInternalMailSender mail, ILogger<ContractReminderService> logger)
 {
     public Task<ContractReminderRunSummary> RunDueAsync(DateOnly today, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
@@ -41,18 +43,24 @@ public sealed class ContractReminderService(WmDbContext ctx, ITenantContext tena
             var names = await ctx.Customers.AsNoTracking()
                 .Where(c => custIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.DisplayName, ct);
 
-            var body = BuildBody(due, names, org.Name);
-            var mailed = false;
-            if (!string.IsNullOrWhiteSpace(org.Email))
+            // Ohne hinterlegte Org-Adresse kann NICHT versendet werden. Dann die Verträge NICHT als
+            // erinnert markieren (Review-Fix F4) — sonst ginge die Erinnerung still verloren und bliebe
+            // auch nach späterem Eintragen einer Adresse für immer unterdrückt. Stattdessen warnen und
+            // beim nächsten Lauf erneut versuchen.
+            if (string.IsNullOrWhiteSpace(org.Email))
             {
-                await mail.SendAsync(org.Email!,
-                    $"Wartungsverträge: {due.Count} in der Kündigungsfrist", body, ct);
-                mailed = true;
+                logger.LogWarning(
+                    "Vertrags-Ablauferinnerung: {Count} Vertrag/Verträge in der Kündigungsfrist, aber keine "
+                    + "Org-Adresse hinterlegt — nichts versendet, wird beim nächsten Lauf erneut versucht.",
+                    due.Count);
+                return new ContractReminderRunSummary(due.Count, false);
             }
 
-            foreach (var c in due) c.RenewalRemindedOn = today;
+            var body = BuildBody(due, names, org.Name);
+            await mail.SendAsync(org.Email!, $"Wartungsverträge: {due.Count} in der Kündigungsfrist", body, ct);
+            foreach (var c in due) c.RenewalRemindedOn = today;   // nur markieren, wenn wirklich versendet
             await ctx.SaveChangesAsync(ct);
-            return new ContractReminderRunSummary(due.Count, mailed);
+            return new ContractReminderRunSummary(due.Count, true);
         }, ct);
 
     private static string BuildBody(

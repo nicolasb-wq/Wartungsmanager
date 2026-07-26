@@ -208,9 +208,9 @@ public sealed class MaintenanceJobsTests(PostgresFixture fx)
         var mail = provider.GetRequiredService<CountingMailTransport>();
         await provider.GetRequiredService<MaintenanceJobs>().RunContractExpiryRemindersAsync();
 
-        // Genau eine Mail an die Org-Adresse.
-        Assert.Single(mail.Sent);
-        Assert.Equal("buero@betrieb.de", mail.Sent[0].ToEmail);
+        // Eine Mail ging an die Org-Adresse (org-übergreifender Job ⇒ nicht auf „genau eine" prüfen,
+        // andere Test-Orgs könnten parallel ebenfalls versenden).
+        Assert.Contains(mail.Sent, m => m.ToEmail == "buero@betrieb.de");
         // Nur der ablaufende Vertrag ist markiert.
         var reminded = await fx.RawScalar(
             "SELECT count(*) FROM service_contract WHERE organization_id = @o AND renewal_reminded_on IS NOT NULL",
@@ -220,5 +220,39 @@ public sealed class MaintenanceJobsTests(PostgresFixture fx)
         // Zweiter Lauf am selben Tag ⇒ keine weitere Mail (idempotent).
         await provider.GetRequiredService<MaintenanceJobs>().RunContractExpiryRemindersAsync();
         Assert.Single(mail.Sent);
+    }
+
+    [Fact]
+    public async Task RunContractExpiryReminders_ohne_Org_Adresse_markiert_NICHT_und_versendet_nicht()
+    {
+        // Review-Fix F4: Ohne hinterlegte Org-Adresse darf der Vertrag NICHT als erinnert markiert
+        // werden — sonst ginge die Erinnerung still verloren und bliebe dauerhaft unterdrückt.
+        var g = await TestData.SeedOrgGraph(fx);   // SeedOrgGraph setzt KEINE org.Email
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        await using (var ctx = fx.CreateContext(new TenantContext { OrganizationId = g.OrgId }))
+        {
+            await TestData.InTx(ctx, async () =>
+            {
+                ctx.Add(new ServiceContract
+                {
+                    Id = Guid.NewGuid(), CustomerId = g.CustomerId, Status = ContractStatus.Active,
+                    Number = 1, Title = "Ablaufend", TermMonths = 12, StartOn = today.AddMonths(-11),
+                    EndOn = today.AddDays(30), PriceCents = 12000, BillingInterval = BillingInterval.Yearly,
+                    TaxRatePercent = 19, NoticePeriodDays = 90,
+                });
+                await ctx.SaveChangesAsync();
+            });
+        }
+
+        await using var provider = BuildContainer();
+        await provider.GetRequiredService<MaintenanceJobs>().RunContractExpiryRemindersAsync();
+
+        // Org-scoped geprüft (der Job läuft org-übergreifend; ein globaler Mail-Zähler wäre durch andere
+        // Test-Orgs verunreinigt): DIESER Vertrag wurde NICHT markiert ⇒ nächster Lauf (mit Adresse)
+        // erinnert erneut. Ohne Adresse geht für diese Org keine Mail raus.
+        var reminded = await fx.RawScalar(
+            "SELECT count(*) FROM service_contract WHERE organization_id = @o AND renewal_reminded_on IS NOT NULL",
+            ("o", g.OrgId));
+        Assert.Equal(0L, reminded);
     }
 }

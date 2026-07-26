@@ -95,6 +95,19 @@ public sealed class CustomerRepository(WmDbContext ctx)
             var affected = await ctx.Customers
                 .Where(c => c.Id == id && c.DeletedAt == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(c => c.DeletedAt, DateTimeOffset.UtcNow), ct);
+            if (affected > 0)
+            {
+                // Aktive Wartungsverträge dieses Kunden beenden — sonst würde der Abrechnungs-Job weiter
+                // Rechnungen gegen die gelöschte Partei erzeugen (Review-Fix F2).
+                var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
+                await ctx.ServiceContracts
+                    .Where(sc => sc.CustomerId == id && sc.Status == Wm.Domain.Sales.ContractStatus.Active)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(sc => sc.Status, Wm.Domain.Sales.ContractStatus.Cancelled)
+                        .SetProperty(sc => sc.NextInvoiceOn, (DateOnly?)null)
+                        .SetProperty(sc => sc.CancelledOn, today)
+                        .SetProperty(sc => sc.CancelNote, "Kunde gelöscht"), ct);
+            }
             return affected > 0;
         }, ct);
 

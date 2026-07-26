@@ -27,16 +27,21 @@ public sealed class ContractBillingService(WmDbContext ctx, ITenantContext tenan
     public Task<ContractBillingRunSummary> RunDueAsync(DateOnly today, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
+            // Fällige aktive Verträge — aber NUR wenn der Kunde nicht (soft-)gelöscht/anonymisiert ist
+            // (Review-Fix F2: keine Rechnungen gegen eine gelöschte Partei). Customer hat KEINEN
+            // globalen Soft-Delete-Filter, daher hier explizit prüfen.
             var dueIds = await ctx.ServiceContracts.AsNoTracking()
-                .Where(c => c.Status == ContractStatus.Active && c.NextInvoiceOn != null && c.NextInvoiceOn <= today)
+                .Where(c => c.Status == ContractStatus.Active && c.NextInvoiceOn != null && c.NextInvoiceOn <= today
+                    && ctx.Customers.Any(cu => cu.Id == c.CustomerId && cu.DeletedAt == null))
                 .OrderBy(c => c.NextInvoiceOn).Select(c => c.Id).ToListAsync(ct);
 
-            var org = await ctx.Organizations.SingleAsync(o => o.Id == tenant.RequiredOrganizationId, ct);
+            var paymentTermDays = await ctx.Organizations.AsNoTracking()
+                .Where(o => o.Id == tenant.RequiredOrganizationId).Select(o => o.DefaultPaymentTermDays).SingleAsync(ct);
             int invoiced = 0;
             foreach (var id in dueIds)
             {
                 var c = await ctx.ServiceContracts.SingleAsync(x => x.Id == id, ct);
-                if (BillOne(c, org)) invoiced++;
+                if (await BillOne(c, paymentTermDays, ct)) invoiced++;
             }
             await ctx.SaveChangesAsync(ct);
             return new ContractBillingRunSummary(dueIds.Count, invoiced);
@@ -51,31 +56,40 @@ public sealed class ContractBillingService(WmDbContext ctx, ITenantContext tenan
             if (c is null) return ContractBillingResult.NotFound;
             if (c.Status != ContractStatus.Active) return ContractBillingResult.NotActive;
             if (c.NextInvoiceOn is null) return ContractBillingResult.Nothing;
+            // Kein Abrechnen gegen (soft-)gelöschte Kunden (Review-Fix F2).
+            if (!await ctx.Customers.AnyAsync(cu => cu.Id == c.CustomerId && cu.DeletedAt == null, ct))
+                return ContractBillingResult.NotActive;
 
-            var org = await ctx.Organizations.SingleAsync(o => o.Id == tenant.RequiredOrganizationId, ct);
-            BillOne(c, org);
+            var paymentTermDays = await ctx.Organizations.AsNoTracking()
+                .Where(o => o.Id == tenant.RequiredOrganizationId).Select(o => o.DefaultPaymentTermDays).SingleAsync(ct);
+            await BillOne(c, paymentTermDays, ct);
             await ctx.SaveChangesAsync(ct);
             return ContractBillingResult.Billed;
         }, ct);
 
     /// <summary>Erzeugt eine gestellte Rechnung für die anstehende Periode und rückt den Vertrag weiter.
     /// Fügt die Rechnung dem Change-Tracker hinzu; der Aufrufer speichert. false ⇒ nichts fällig.</summary>
-    private bool BillOne(ServiceContract c, Organization org)
+    private async Task<bool> BillOne(ServiceContract c, int paymentTermDays, CancellationToken ct)
     {
         if (c.NextInvoiceOn is not { } periodStart) return false;
 
-        var periodEnd = ContractMath.NextBillingDate(periodStart, c.BillingInterval).AddDays(-1);
+        // Periodengrenze DRIFTFREI vom Vertragsbeginn ableiten (Review-Fix F1) — verhindert eine
+        // überzählige Schlussperiode bei Verträgen mit Beginn am 29.–31.
+        var anchor = c.StartOn ?? periodStart;
+        var next = ContractMath.NextInvoiceAfter(anchor, periodStart, c.BillingInterval);
+        var periodEnd = next.AddDays(-1);
         var zeitraum = $"{periodStart:dd.MM.yyyy}–{periodEnd:dd.MM.yyyy}";
 
+        // Fortlaufende Rechnungsnummer atomar vergeben (Review-Fix F3).
+        var number = await OrgCounters.NextInvoiceNumberAsync(ctx, tenant.RequiredOrganizationId, ct);
         var invoice = new Invoice
         {
             Id = Guid.NewGuid(), CustomerId = c.CustomerId,
             Status = InvoiceStatus.Issued, TaxRatePercent = c.TaxRatePercent, SmallBusiness = c.SmallBusiness,
-            PaymentTermDays = org.DefaultPaymentTermDays,
+            PaymentTermDays = paymentTermDays,
             Title = $"Wartungsvertrag Nr. {c.Number} — {zeitraum}",
-            Number = org.NextInvoiceNumber, IssuedOn = periodStart, DueOn = periodStart.AddDays(org.DefaultPaymentTermDays),
+            Number = number, IssuedOn = periodStart, DueOn = periodStart.AddDays(paymentTermDays),
         };
-        org.NextInvoiceNumber++;
         // Effektiver Preis nach Vertragsrabatt (P8); Rabatt transparent in der Positionsbeschreibung.
         var effective = (int)ContractMath.EffectivePriceCents(c.PriceCents, c.DiscountPercent);
         var rabattText = c.DiscountPercent > 0 ? $", abzgl. {c.DiscountPercent} % Rabatt" : "";
@@ -89,7 +103,6 @@ public sealed class ContractBillingService(WmDbContext ctx, ITenantContext tenan
 
         // Vertrag weiterrücken.
         c.LastInvoicedOn = periodStart;
-        var next = ContractMath.NextBillingDate(periodStart, c.BillingInterval);
         if (c.EndOn is { } end && next >= end)
         {
             // Laufzeitende erreicht: verlängern (weiter abrechnen) oder Abrechnung beenden.

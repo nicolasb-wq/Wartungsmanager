@@ -345,9 +345,8 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
                 var hasLines = await ctx.InvoiceLines.AnyAsync(l => l.InvoiceId == id, ct);
                 if (!hasLines) return SetInvoiceStatusResult.Empty;
 
-                var org = await ctx.Organizations.SingleAsync(o => o.Id == tenant.RequiredOrganizationId, ct);
-                inv.Number = org.NextInvoiceNumber;
-                org.NextInvoiceNumber++;
+                // Fortlaufende Rechnungsnummer atomar vergeben (Review-Fix F3).
+                inv.Number = await OrgCounters.NextInvoiceNumberAsync(ctx, tenant.RequiredOrganizationId, ct);
                 inv.IssuedOn = Today;
                 inv.DueOn = Today.AddDays(inv.PaymentTermDays);
 

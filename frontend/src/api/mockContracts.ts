@@ -22,6 +22,15 @@ const addMonths = (iso: string, months: number) => {
   return isoDate(d)
 }
 const intervalMonths = (i: BillingInterval) => (i === 'monthly' ? 1 : i === 'quarterly' ? 3 : 12)
+// Driftfreier nächster Termin, am Vertragsbeginn verankert (Parität zu ContractMath.NextInvoiceAfter, F1).
+const periodsElapsed = (start: string, periodStart: string, im: number) => {
+  const s = new Date(start + 'T00:00:00Z'), p = new Date(periodStart + 'T00:00:00Z')
+  return Math.floor(((p.getUTCFullYear() - s.getUTCFullYear()) * 12 + (p.getUTCMonth() - s.getUTCMonth())) / im)
+}
+const nextInvoiceAfter = (start: string, periodStart: string, i: BillingInterval) => {
+  const im = intervalMonths(i)
+  return addMonths(start, (periodsElapsed(start, periodStart, im) + 1) * im)
+}
 // Preis gilt je Intervall ⇒ auf ein Jahr normiert: monatlich ×12, quartalsweise ×4, jährlich ×1.
 const annualizedCents = (priceCents: number, i: BillingInterval) =>
   priceCents * (i === 'monthly' ? 12 : i === 'quarterly' ? 4 : 1)
@@ -128,7 +137,8 @@ export function createMockContracts(deps: {
       if (!c.nextInvoiceOn) throw new ApiError(422, 'Für diesen Vertrag ist keine Abrechnung offen.')
       const periodStart = c.nextInvoiceOn
       c.lastInvoicedOn = periodStart
-      const next = addMonths(periodStart, intervalMonths(c.billingInterval))
+      // Driftfrei vom Vertragsbeginn ableiten (Review-Fix F1) — keine überzählige Schlussperiode.
+      const next = nextInvoiceAfter(c.startOn ?? periodStart, periodStart, c.billingInterval)
       if (c.endOn && next >= c.endOn) {
         if (c.autoRenew) { c.endOn = addMonths(c.endOn, c.renewTermMonths ?? c.termMonths); c.nextInvoiceOn = next }
         else c.nextInvoiceOn = null

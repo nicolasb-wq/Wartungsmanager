@@ -20,6 +20,45 @@ public static class ServiceContractTests
             Assert.Equal(new DateOnly(2027, 1, 1), ContractMath.EndOn(new DateOnly(2026, 1, 1), 12));
         }),
 
+        ("ContractMath.NextInvoiceAfter: driftfrei — Monatsende rastet wieder auf den Tag ein (F1)", () =>
+        {
+            // Start 31.01.: naives AddMonths(1) bliebe bei 28. hängen; NextInvoiceAfter rechnet vom Start.
+            var start = new DateOnly(2025, 1, 31);
+            var m = BillingInterval.Monthly;
+            Assert.Equal(new DateOnly(2025, 2, 28), ContractMath.NextInvoiceAfter(start, start, m));                    // k=0 → +1
+            Assert.Equal(new DateOnly(2025, 3, 31), ContractMath.NextInvoiceAfter(start, new DateOnly(2025, 2, 28), m)); // k=1 → +2 (rastet auf 31)
+            Assert.Equal(new DateOnly(2025, 4, 30), ContractMath.NextInvoiceAfter(start, new DateOnly(2025, 3, 31), m)); // k=2 → +3
+        }),
+
+        ("ContractMath: Monatsende-Vertrag ergibt GENAU Laufzeit-viele Perioden (kein 13. Monat, F1)", () =>
+        {
+            // 12 Monate, Start 31.01.2025 → Ende 31.01.2026. Perioden anhand des Stopp-Tests zählen.
+            var start = new DateOnly(2025, 1, 31);
+            var end = ContractMath.EndOn(start, 12);
+            var interval = BillingInterval.Monthly;
+            int perioden = 0;
+            var periodStart = start;
+            while (perioden < 24)   // Sicherheitslimit
+            {
+                perioden++;
+                var next = ContractMath.NextInvoiceAfter(start, periodStart, interval);
+                if (next >= end) break;
+                periodStart = next;
+            }
+            Assert.Equal(12, perioden);   // vor dem Fix wären es 13
+
+            // Quartalsweise, 12 Monate, Start 31.01. → 4 Perioden (vor dem Fix 5).
+            perioden = 0; periodStart = start; var q = BillingInterval.Quarterly; var endQ = ContractMath.EndOn(start, 12);
+            while (perioden < 24)
+            {
+                perioden++;
+                var next = ContractMath.NextInvoiceAfter(start, periodStart, q);
+                if (next >= endQ) break;
+                periodStart = next;
+            }
+            Assert.Equal(4, perioden);
+        }),
+
         ("ContractMath.NextBillingDate: rückt um ein Intervall weiter", () =>
         {
             Assert.Equal(new DateOnly(2027, 1, 1), ContractMath.NextBillingDate(new DateOnly(2026, 1, 1), BillingInterval.Yearly));
