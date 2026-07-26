@@ -11,6 +11,9 @@ public sealed class PdfRenderOptions
     public string NodeModulesPath { get; set; } = "/opt/node22/lib/node_modules/";
     public string ChromiumPath { get; set; } = "/opt/pw-browsers/chromium";
     public int TimeoutSeconds { get; set; } = 60;
+    /// <summary>Höchstzahl gleichzeitiger Render-Prozesse (Review-Fix F6) — begrenzt Speicher/CPU und
+    /// die Auswirkung hängender Renderungen. Mindestens 1.</summary>
+    public int MaxConcurrentRenders { get; set; } = 3;
 }
 
 public interface IProtocolPdfRenderer
@@ -27,8 +30,17 @@ public sealed class NodePlaywrightPdfRenderer(PdfRenderOptions options, ILogger<
     : IProtocolPdfRenderer
 {
     private readonly string _scriptPath = options.ScriptPath ?? FindScript();
+    // F6: gleichzeitige Renderungen begrenzen (jede startet einen Chromium/Node-Prozess).
+    private readonly SemaphoreSlim _gate = new(Math.Max(1, options.MaxConcurrentRenders));
 
     public async Task<byte[]> RenderAsync(string html, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try { return await RenderCoreAsync(html, ct); }
+        finally { _gate.Release(); }
+    }
+
+    private async Task<byte[]> RenderCoreAsync(string html, CancellationToken ct)
     {
         var htmlPath = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".html");
         var pdfPath = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".pdf");
@@ -53,19 +65,35 @@ public sealed class NodePlaywrightPdfRenderer(PdfRenderOptions options, ILogger<
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
 
-            var stderr = await proc.StandardError.ReadToEndAsync(timeout.Token);
-            await proc.WaitForExitAsync(timeout.Token);
-            if (proc.ExitCode != 0)
-                throw new InvalidOperationException(
-                    $"PDF-Rendering fehlgeschlagen (Exit {proc.ExitCode}): {stderr}");
+            try
+            {
+                var stderr = await proc.StandardError.ReadToEndAsync(timeout.Token);
+                await proc.WaitForExitAsync(timeout.Token);
+                if (proc.ExitCode != 0)
+                    throw new InvalidOperationException(
+                        $"PDF-Rendering fehlgeschlagen (Exit {proc.ExitCode}): {stderr}");
 
-            return await File.ReadAllBytesAsync(pdfPath, ct);
+                return await File.ReadAllBytesAsync(pdfPath, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                // Timeout oder Abbruch: der Node/Chromium-Prozess läuft sonst als Waise weiter
+                // (Process.Dispose beendet ihn NICHT). Prozessbaum beenden (Review-Fix F6).
+                TryKill(proc);
+                throw;
+            }
         }
         finally
         {
             TryDelete(htmlPath);
             TryDelete(pdfPath);
         }
+    }
+
+    private void TryKill(Process proc)
+    {
+        try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); }
+        catch (Exception ex) { logger.LogWarning(ex, "PDF-Renderer-Prozess konnte nicht beendet werden."); }
     }
 
     private void TryDelete(string path)

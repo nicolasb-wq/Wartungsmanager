@@ -27,11 +27,15 @@ public sealed class ContractReminderService(
         => ctx.InTxAsync(async () =>
         {
             // Aktive Verträge mit Ende, noch nicht erinnert, deren Kündigungsfrist begonnen hat.
-            var due = await ctx.ServiceContracts
-                .Where(c => c.Status == ContractStatus.Active
-                    && c.EndOn != null && c.RenewalRemindedOn == null)
+            // Grobfilter in SQL (indexnutzbar über ix_service_contract_expiry): die Kündigungsfrist ist
+            // auf 0..365 Tage begrenzt, also gilt „Ende − Frist ≤ heute" nur, wenn „Ende ≤ heute + 365".
+            // Die exakte, zeilenabhängige Prüfung folgt clientseitig auf der kleinen Kandidatenmenge.
+            var maxWindow = today.AddDays(365);
+            var candidates = await ctx.ServiceContracts
+                .Where(c => c.Status == ContractStatus.Active && c.RenewalRemindedOn == null
+                    && c.EndOn != null && c.EndOn <= maxWindow)
                 .ToListAsync(ct);
-            due = due.Where(c => c.EndOn!.Value.AddDays(-c.NoticePeriodDays) <= today).ToList();
+            var due = candidates.Where(c => c.EndOn!.Value.AddDays(-c.NoticePeriodDays) <= today).ToList();
             if (due.Count == 0) return new ContractReminderRunSummary(0, false);
 
             var org = await ctx.Organizations.AsNoTracking()

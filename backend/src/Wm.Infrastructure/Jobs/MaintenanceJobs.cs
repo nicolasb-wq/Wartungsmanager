@@ -42,7 +42,9 @@ public sealed class MaintenanceJobs(
         => ForEachOrg("ContractBilling", async sp =>
         {
             var today = Wm.Infrastructure.Common.WmTime.Today();
-            await sp.GetRequiredService<Wm.Infrastructure.Billing.ContractBillingService>().RunDueAsync(today, ct);
+            var s = await sp.GetRequiredService<Wm.Infrastructure.Billing.ContractBillingService>().RunDueAsync(today, ct);
+            if (s.Due > 0)
+                logger.LogInformation("ContractBilling: {Due} fällig, {Invoiced} Rechnung(en) erzeugt.", s.Due, s.Invoiced);
         }, ct);
 
     /// <summary>ADR-0076 P9: Ablauf-/Kündigungs-Erinnerung je Org (täglich).</summary>
@@ -50,7 +52,9 @@ public sealed class MaintenanceJobs(
         => ForEachOrg("ContractExpiryReminders", async sp =>
         {
             var today = Wm.Infrastructure.Common.WmTime.Today();
-            await sp.GetRequiredService<Wm.Infrastructure.Billing.ContractReminderService>().RunDueAsync(today, ct);
+            var s = await sp.GetRequiredService<Wm.Infrastructure.Billing.ContractReminderService>().RunDueAsync(today, ct);
+            if (s.Due > 0)
+                logger.LogInformation("ContractExpiryReminders: {Due} in Kündigungsfrist, versendet={Mailed}.", s.Due, s.Mailed);
         }, ct);
 
     public Task RunWeeklyDigestAsync(CancellationToken ct = default)
