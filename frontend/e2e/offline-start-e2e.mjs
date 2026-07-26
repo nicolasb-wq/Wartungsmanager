@@ -40,6 +40,22 @@ try {
 
   // 2) Online anmelden, /heute, Monteur wählen → Karte sichtbar, Vorlage wird vorgeladen
   const page = await ctx.newPage()
+  // Beweisaufnahme (Etappe 6, zweite Runde): Der Fehlschlag ist reproduziert worden, und die
+  // Checkliste lag im Moment des Fehlschlags NACHWEISLICH im Cache (12 Positionen). Damit ist
+  // „Eintrag weg" ausgeschlossen — der Lesepfad hat ihn nicht verwertet. Offen ist nur noch,
+  // WORAN er scheiterte. `createCachedRead` zieht den Cache ausschließlich bei ApiError(0);
+  // JEDER andere Fehler wird durchgereicht und in Heute.starten() verschluckt. Deshalb wird ab
+  // hier der API-Verkehr und alles mitgeschrieben, was die Seite in die Konsole schreibt.
+  const verkehr = []
+  const konsole = []
+  page.on('response', (r) => {
+    if (r.url().includes('/api/v1/')) verkehr.push(`${r.status()} ${r.request().method()} ${r.url().replace(APP, '')}`)
+  })
+  page.on('requestfailed', (r) => {
+    if (r.url().includes('/api/v1/')) verkehr.push(`FAIL(${r.failure()?.errorText}) ${r.method()} ${r.url().replace(APP, '')}`)
+  })
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') konsole.push(`${m.type()}: ${m.text().slice(0, 200)}`) })
+  page.on('pageerror', (e) => konsole.push(`pageerror: ${e.message.slice(0, 200)}`))
   await page.goto(APP, { waitUntil: 'domcontentloaded' })
   await page.getByRole('button', { name: 'Anmelden' }).first().click()
   await page.locator('input[type=email]').fill(email)
@@ -63,6 +79,8 @@ try {
   // 3) OFFLINE ein NEUES Protokoll starten
   await ctx.setOffline(true)
   await page.waitForFunction(() => navigator.onLine === false, null, { timeout: 5000 })
+  const knoepfe = await page.getByRole('button', { name: 'Offline starten' }).count()
+  verkehr.push(`--- ab hier offline, ${knoepfe} Start-Knopf/Knöpfe sichtbar, erwartete Task ${task.id} ---`)
   await page.getByRole('button', { name: 'Offline starten' }).click()
   // Zweitprüfung Etappe 2: Dieser Schritt ist im GESAMTLAUF zweimal in einen Timeout gelaufen,
   // isoliert und im reinen E2E-Lauf aber jedes Mal grün — auch unter erzwungener CPU-Last.
@@ -101,6 +119,10 @@ try {
       q.onerror = () => res('open-Fehler')
     }), task.id).catch(() => 'nicht lesbar')
     console.log(`  [DIAGNOSE] Checkliste im Cache: ${cacheStand}`)
+    console.log(`  [DIAGNOSE] API-Verkehr (letzte 14):`)
+    for (const z of verkehr.slice(-14)) console.log(`      ${z}`)
+    console.log(`  [DIAGNOSE] Konsole (letzte 10):`)
+    for (const z of konsole.slice(-10)) console.log(`      ${z}`)
     console.log(`  [DIAGNOSE] URL=${url}`)
     console.log(`  [DIAGNOSE] Outbox=${outbox}`)
     console.log(`  [DIAGNOSE] Seitentext="${text}"`)
