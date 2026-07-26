@@ -33,10 +33,12 @@ const readsTasks = (page) => page.evaluate(() => new Promise((res) => {
   const r = indexedDB.open('wm-offline')
   r.onsuccess = () => {
     const db = r.result
-    if (!db.objectStoreNames.contains('reads')) { res(-1); return }
+    // Z-28: Verbindung IMMER schliessen (siehe offline-start-e2e).
+    const fertig = (v) => { try { db.close() } catch { /* egal */ } res(v) }
+    if (!db.objectStoreNames.contains('reads')) { fertig(-1); return }
     const t = db.transaction('reads', 'readonly').objectStore('reads').get('tasks')
-    t.onsuccess = () => res(Array.isArray(t.result) ? t.result.length : -1)
-    t.onerror = () => res(-1)
+    t.onsuccess = () => fertig(Array.isArray(t.result) ? t.result.length : -1)
+    t.onerror = () => fertig(-1)
   }
   r.onerror = () => res(-1)
 }))

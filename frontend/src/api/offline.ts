@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import { assetsApi, protocolsApi, tasksApi } from './index'
 import { createCachedRead, useOnline } from './offlineReads'
+import { createKvStore } from '../lib/idb'
 import { createOfflineProtocols, type SyncStatus } from '../lib/offlineProtocol'
 import { createOfflineAssets } from '../lib/offlineAssets'
 import { createOfflineTasks } from '../lib/offlineTasks'
@@ -31,6 +32,23 @@ export function getCachedChecklist(taskId: string): Promise<ChecklistItemTemplat
     checklistReaders.set(taskId, read)
   }
   return read()
+}
+
+// Zweitprüfung Etappe 6 (Z-29): NUR den Cache lesen, ohne jeden Netzversuch.
+//
+// Warum das nötig ist: `getCachedChecklist` zieht den Cache ausschließlich dann, wenn der
+// Abruf mit ApiError(0) — also einem echten Netzfehler — gescheitert ist. Jede andere
+// Ursache (Speicherfehler, unerwartete Antwort, was auch immer) reicht sie durch, und der
+// Aufrufer stand ohne Vorlage da, OBWOHL eine im Cache lag. Für die Frage „kann der Monteur
+// hier offline starten?" ist aber nur eines wichtig: liegt eine Vorlage vor. Warum der
+// Abruf scheiterte, ändert daran nichts.
+const checklistCache = createKvStore()
+export async function gecachteCheckliste(taskId: string): Promise<ChecklistItemTemplate[]> {
+  try {
+    return (await checklistCache.get<ChecklistItemTemplate[]>('reads', `checklist:${taskId}`)) ?? []
+  } catch {
+    return []   // kein Cache lesbar ⇒ keine Vorlage; der Aufrufer meldet das sauber
+  }
 }
 
 let started = false

@@ -68,7 +68,9 @@ try {
     // OHNE feste Version öffnen: die Offline-DB wuchs über die Ausbaustufen (idb v5);
     // ein hartkodiertes 'open(name, 1)' löst sonst einen VersionError aus (⇒ -1).
     const r = indexedDB.open('wm-offline')
-    r.onsuccess = () => { const t = r.result.transaction('outbox', 'readonly').objectStore('outbox').getAll(); t.onsuccess = () => res(t.result.length); t.onerror = () => res(-1) }
+    r.onsuccess = () => { const db = r.result   // Z-28: Verbindung schliessen, sonst haeuft die Suite sie an
+      const fertig = (v) => { try { db.close() } catch { /* egal */ } res(v) }
+      const t = db.transaction('outbox', 'readonly').objectStore('outbox').getAll(); t.onsuccess = () => fertig(t.result.length); t.onerror = () => fertig(-1) }
     r.onerror = () => res(-1)
   }))
   check(outbox >= 2, `Outbox in IndexedDB hält ${outbox} Änderung(en) (überlebt App-Schließen)`)

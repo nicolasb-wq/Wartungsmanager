@@ -67,13 +67,22 @@ try {
   await page.waitForSelector('text=Wartung starten', { timeout: 15000 })
 
   // Vorlage im Cache? (Offline-Start braucht sie) — 'reads' → checklist:<taskId>
+  // Z-28: Diese Sonde war der Verursacher. `waitForFunction` pollt standardmässig auf
+  // requestAnimationFrame — rund 60 Mal je Sekunde — und JEDER Durchlauf oeffnete eine
+  // weitere IndexedDB-Verbindung, die NIE geschlossen wurde. Bis der Vorwaermlauf fertig
+  // war, hingen so hunderte offene Verbindungen an derselben Datenbank. Unter Last kippte
+  // dann die Verbindung der App selbst — und der Klick auf „Offline starten" bekam den
+  // gecachten Eintrag nicht mehr zu fassen, obwohl er nachweislich dalag.
+  // Also: Verbindung schliessen UND langsamer pollen.
   await page.waitForFunction((tid) => new Promise((res) => {
     const q = indexedDB.open('wm-offline')
-    q.onsuccess = () => { const db = q.result; if (!db.objectStoreNames.contains('reads')) return res(false)
+    q.onsuccess = () => { const db = q.result
+      const fertig = (v) => { try { db.close() } catch { /* egal */ } res(v) }
+      if (!db.objectStoreNames.contains('reads')) return fertig(false)
       const t = db.transaction('reads', 'readonly').objectStore('reads').get('checklist:' + tid)
-      t.onsuccess = () => res(Array.isArray(t.result) && t.result.length > 0); t.onerror = () => res(false) }
+      t.onsuccess = () => fertig(Array.isArray(t.result) && t.result.length > 0); t.onerror = () => fertig(false) }
     q.onerror = () => res(false)
-  }), task.id, { timeout: 8000 })
+  }), task.id, { timeout: 8000, polling: 250 })
   check(true, 'Checkliste online vorgeladen (im Cache)')
 
   // 3) OFFLINE ein NEUES Protokoll starten
@@ -97,10 +106,11 @@ try {
       const q = indexedDB.open('wm-offline')
       q.onsuccess = () => {
         const db = q.result
-        if (!db.objectStoreNames.contains('outbox')) return res('kein outbox-Store')
+        const fertig = (v) => { try { db.close() } catch { /* egal */ } res(v) }
+        if (!db.objectStoreNames.contains('outbox')) return fertig('kein outbox-Store')
         const t = db.transaction('outbox', 'readonly').objectStore('outbox').getAll()
-        t.onsuccess = () => res(t.result.map((x) => x.kind).join('+') || '(leer)')
-        t.onerror = () => res('Lesefehler')
+        t.onsuccess = () => fertig(t.result.map((x) => x.kind).join('+') || '(leer)')
+        t.onerror = () => fertig('Lesefehler')
       }
       q.onerror = () => res('open-Fehler')
     })).catch(() => 'nicht lesbar')
@@ -111,10 +121,11 @@ try {
       const q = indexedDB.open('wm-offline')
       q.onsuccess = () => {
         const db = q.result
-        if (!db.objectStoreNames.contains('reads')) return res('kein reads-Store')
+        const fertig = (v) => { try { db.close() } catch { /* egal */ } res(v) }
+        if (!db.objectStoreNames.contains('reads')) return fertig('kein reads-Store')
         const t = db.transaction('reads', 'readonly').objectStore('reads').get('checklist:' + tid)
-        t.onsuccess = () => res(Array.isArray(t.result) ? `${t.result.length} Positionen` : String(t.result))
-        t.onerror = () => res('Lesefehler')
+        t.onsuccess = () => fertig(Array.isArray(t.result) ? `${t.result.length} Positionen` : String(t.result))
+        t.onerror = () => fertig('Lesefehler')
       }
       q.onerror = () => res('open-Fehler')
     }), task.id).catch(() => 'nicht lesbar')
@@ -136,8 +147,10 @@ try {
   await page.waitForTimeout(600)
   const outbox = await page.evaluate(() => new Promise((res) => {
     const q = indexedDB.open('wm-offline')
-    q.onsuccess = () => { const t = q.result.transaction('outbox', 'readonly').objectStore('outbox').getAll()
-      t.onsuccess = () => res(t.result.map((x) => x.kind)); t.onerror = () => res([]) }
+    q.onsuccess = () => { const db = q.result   // Z-28: Verbindung schliessen
+      const fertig = (v) => { try { db.close() } catch { /* egal */ } res(v) }
+      const t = db.transaction('outbox', 'readonly').objectStore('outbox').getAll()
+      t.onsuccess = () => fertig(t.result.map((x) => x.kind)); t.onerror = () => fertig([]) }
     q.onerror = () => res([])
   }))
   check(outbox.includes('start') && outbox.includes('patch'), `Outbox hält Start + Erfassung durabel (${outbox.join('+')})`)

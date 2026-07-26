@@ -26,9 +26,12 @@ const storeCount = (page, store) => page.evaluate((s) => new Promise((res) => {
   const q = indexedDB.open('wm-offline')
   q.onsuccess = () => {
     const db = q.result
-    if (!db.objectStoreNames.contains(s)) return res(0)
+    // Z-28: Verbindung IMMER schliessen — ungeschlossene Pruef-Verbindungen haben in der
+    // gesammelten Suite die IndexedDB der App lahmgelegt.
+    const fertig = (v) => { try { db.close() } catch { /* egal */ } res(v) }
+    if (!db.objectStoreNames.contains(s)) return fertig(0)
     const t = db.transaction(s, 'readonly').objectStore(s).getAllKeys()
-    t.onsuccess = () => res(t.result.length); t.onerror = () => res(-1)
+    t.onsuccess = () => fertig(t.result.length); t.onerror = () => fertig(-1)
   }
   q.onerror = () => res(-1)
 }), store)

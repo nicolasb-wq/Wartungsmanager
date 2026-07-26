@@ -24,9 +24,11 @@ const auth = () => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'applica
 
 const readsHas = (page, key) => page.evaluate((k) => new Promise((res) => {
   const q = indexedDB.open('wm-offline')
-  q.onsuccess = () => { const db = q.result; if (!db.objectStoreNames.contains('reads')) return res(false)
+  q.onsuccess = () => { const db = q.result   // Z-28: Verbindung schliessen
+    const fertig = (v) => { try { db.close() } catch { /* egal */ } res(v) }
+    if (!db.objectStoreNames.contains('reads')) return fertig(false)
     const t = db.transaction('reads', 'readonly').objectStore('reads').get(k)
-    t.onsuccess = () => res(t.result != null); t.onerror = () => res(false) }
+    t.onsuccess = () => fertig(t.result != null); t.onerror = () => fertig(false) }
   q.onerror = () => res(false)
 }), key)
 
@@ -51,7 +53,7 @@ try {
   await page.waitForSelector('text=Familie Muster', { timeout: 15000 })
   await page.waitForSelector('text=Haus Nord', { timeout: 15000 })
   await page.waitForFunction(async () => {
-    const q = await new Promise((res) => { const r = indexedDB.open('wm-offline'); r.onsuccess = () => { const db = r.result; if (!db.objectStoreNames.contains('reads')) return res(false); const t = db.transaction('reads', 'readonly').objectStore('reads').getAllKeys(); t.onsuccess = () => res(t.result.some((k) => String(k).startsWith('customer:'))); t.onerror = () => res(false) }; r.onerror = () => res(false) })
+    const q = await new Promise((res) => { const r = indexedDB.open('wm-offline'); r.onsuccess = () => { const db = r.result; const fertig = (v) => { try { db.close() } catch { /* egal */ } res(v) }; if (!db.objectStoreNames.contains('reads')) return fertig(false); const t = db.transaction('reads', 'readonly').objectStore('reads').getAllKeys(); t.onsuccess = () => fertig(t.result.some((k) => String(k).startsWith('customer:'))); t.onerror = () => fertig(false) }; r.onerror = () => res(false) })
     return q
   }, null, { timeout: 8000 })
   check(await readsHas(page, `customer:${cust.id}`), 'Kundenakte online im Cache (customer:*)')

@@ -4,7 +4,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { getCachedChecklist, offlineProtocols } from '../api/offline'
+import { gecachteCheckliste, getCachedChecklist, offlineProtocols } from '../api/offline'
 import { cachedTaskList, cachedTechnicians, useOnline } from '../api/offlineReads'
 import { useAuth } from '../auth/AuthContext'
 import { ListSkeleton, LoadError } from '../components/ListStates'
@@ -71,11 +71,20 @@ export default function Heute() {
   async function starten(task: MaintenanceTask) {
     setStarting(task.id); setStartFehler(null)
     try {
-      // Vorlage (online frisch, offline aus dem Cache) für den Fall eines
-      // Offline-Starts; scheitert der Abruf offline mangels Cache, bleibt sie leer
-      // und startOrResume meldet das sauber.
+      // Vorlage (online frisch, offline aus dem Cache) für den Fall eines Offline-Starts.
       let checklist: ChecklistItemTemplate[] = []
-      try { checklist = await getCachedChecklist(task.id) } catch { /* offline + kein Cache */ }
+      try {
+        checklist = await getCachedChecklist(task.id)
+      } catch (e) {
+        // Zweitprüfung Etappe 6 (Z-29): Hier stand ein leeres `catch {}`. Der Grund wurde
+        // wortlos verschluckt und die Vorlage blieb leer — der Monteur bekam dann
+        // „diese Aufgabe wurde offline noch nie geöffnet" zu lesen, AUCH wenn die Vorlage
+        // im Cache lag und nur der Lesepfad danebengegriffen hatte. Für die Frage, ob hier
+        // offline gestartet werden kann, zählt einzig: liegt eine Vorlage vor. Warum der
+        // Abruf scheiterte, ändert daran nichts — also direkt im Cache nachsehen.
+        console.warn('Checklisten-Abruf gescheitert, weiche auf den Cache aus:', e)
+        checklist = await gecachteCheckliste(task.id)
+      }
       // startOrResume: online echter Start/Resume, offline lokales Gerüst + Queue.
       const p = await offlineProtocols.startOrResume(task.id, checklist)
       navigate(`/protokoll/${p.id}`)

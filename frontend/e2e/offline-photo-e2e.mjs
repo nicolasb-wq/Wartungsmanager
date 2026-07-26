@@ -24,15 +24,19 @@ const auth = () => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'applica
 
 const outboxKinds = (page) => page.evaluate(() => new Promise((res) => {
   const r = indexedDB.open('wm-offline')
-  r.onsuccess = () => { const t = r.result.transaction('outbox', 'readonly').objectStore('outbox').getAll()
-    t.onsuccess = () => res(t.result.map((x) => x.kind)); t.onerror = () => res([]) }
+  r.onsuccess = () => { const db = r.result   // Z-28: Verbindung schliessen
+    const fertig = (v) => { try { db.close() } catch { /* egal */ } res(v) }
+    const t = db.transaction('outbox', 'readonly').objectStore('outbox').getAll()
+    t.onsuccess = () => fertig(t.result.map((x) => x.kind)); t.onerror = () => fertig([]) }
   r.onerror = () => res([])
 }))
 const photoBlobCount = (page) => page.evaluate(() => new Promise((res) => {
   const r = indexedDB.open('wm-offline')
-  r.onsuccess = () => { const db = r.result; if (!db.objectStoreNames.contains('photos')) return res(0)
+  r.onsuccess = () => { const db = r.result   // Z-28: Verbindung schliessen
+    const fertig = (v) => { try { db.close() } catch { /* egal */ } res(v) }
+    if (!db.objectStoreNames.contains('photos')) return fertig(0)
     const t = db.transaction('photos', 'readonly').objectStore('photos').getAllKeys()
-    t.onsuccess = () => res(t.result.length); t.onerror = () => res(-1) }
+    t.onsuccess = () => fertig(t.result.length); t.onerror = () => fertig(-1) }
   r.onerror = () => res(-1)
 }))
 

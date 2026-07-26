@@ -43,9 +43,11 @@ try {
   // Access-Token liegt persistiert in IndexedDB?
   const persisted = await page.evaluate(() => new Promise((res) => {
     const q = indexedDB.open('wm-offline')
-    q.onsuccess = () => { const db = q.result; if (!db.objectStoreNames.contains('session')) return res(false)
+    q.onsuccess = () => { const db = q.result   // Z-28: Verbindung schliessen
+      const fertig = (v) => { try { db.close() } catch { /* egal */ } res(v) }
+      if (!db.objectStoreNames.contains('session')) return fertig(false)
       const t = db.transaction('session', 'readonly').objectStore('session').get('wm.session.web')
-      t.onsuccess = () => res(!!(t.result && t.result.access)); t.onerror = () => res(false) }
+      t.onsuccess = () => fertig(!!(t.result && t.result.access)); t.onerror = () => fertig(false) }
     q.onerror = () => res(false)
   }))
   check(persisted, 'Access-Token persistiert (IndexedDB session)')
