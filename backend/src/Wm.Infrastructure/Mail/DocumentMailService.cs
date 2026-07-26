@@ -6,7 +6,7 @@ namespace Wm.Infrastructure.Mail;
 
 public enum DocumentKind { Quote, Invoice }
 
-public enum DocumentMailStatus { Sent, RedirectedTestMode, NoRecipient, NotFound }
+public enum DocumentMailStatus { Sent, RedirectedTestMode, NoRecipient, NotFound, RecipientNotAllowed }
 
 /// <summary>Ergebnis eines Beleg-Mailversands. <see cref="SentTo"/> = tatsächliche Empfängeradresse
 /// (im Testmodus die Betriebsadresse).</summary>
@@ -43,8 +43,24 @@ public sealed class DocumentMailService(
 
         if (head is null) return new DocumentMailResult(DocumentMailStatus.NotFound, null);
 
-        // Vom Büro angegebene Adresse hat Vorrang, sonst die hinterlegte Kunden-E-Mail.
-        var customerEmail = Trim(requestedTo) ?? Trim(head.CustomerEmail);
+        // Prüfbefund P-17: Die vom Büro angegebene Adresse hatte Vorrang und wurde NIRGENDS geprüft.
+        // Damit war die Installation als authentifizierter Mail-Relay nutzbar: Betreff (200 Zeichen)
+        // und Text (5000 Zeichen) sind frei wählbar, ein PDF hängt dran, und der Versand läuft über
+        // den SMTP-Server und die Absender-Reputation des Betreibers. Ein Angreifer braucht dafür
+        // nur ein eigenes Konto — die Selbstregistrierung ist offen und macht ihn sofort zum Admin
+        // seiner Org, wo er auch den Testmodus abschalten kann.
+        //
+        // Erlaubt ist ab jetzt NUR die beim Kunden hinterlegte Adresse oder die Betriebsadresse.
+        // Das deckt den echten Bedarf ab (an den Kunden schicken; sich selbst eine Kopie schicken),
+        // schließt aber beliebige Fremdadressen aus. Eine abweichende Wunschadresse pflegt das Büro
+        // künftig am Kunden ein — dort gehört sie ohnehin hin.
+        var gewuenscht = Trim(requestedTo);
+        if (gewuenscht is not null
+            && !string.Equals(gewuenscht, Trim(head.CustomerEmail), StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(gewuenscht, Trim(head.OrgEmail), StringComparison.OrdinalIgnoreCase))
+            return new DocumentMailResult(DocumentMailStatus.RecipientNotAllowed, null);
+
+        var customerEmail = gewuenscht ?? Trim(head.CustomerEmail);
         var testMode = head.TestMode;
         var recipient = testMode ? Trim(head.OrgEmail) : customerEmail;
         if (string.IsNullOrEmpty(recipient))

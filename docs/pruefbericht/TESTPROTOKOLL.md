@@ -118,7 +118,7 @@ Kommando: `bash run-all-tests.sh` — **echtes Ergebnis, nicht vorweggenommen**:
 | Ebene | Ergebnis |
 |---|---|
 | SQL-Suite | ✅ grün |
-| .NET-Integration | ✅ grün — **288 bestanden, 0 fehlgeschlagen** |
+| .NET-Integration | ✅ grün — **292 bestanden, 0 fehlgeschlagen** |
 | .NET-Unit | ✅ grün — **275 bestanden, 0 fehlgeschlagen** |
 | Frontend-Typecheck | ✅ grün |
 | Vitest | ✅ grün — **224 bestanden**, 12 übersprungen |

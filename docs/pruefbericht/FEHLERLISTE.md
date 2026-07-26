@@ -64,7 +64,7 @@ Branch: `pruefung/tiefenpruefung-2026-07-26` · Ausgangsstand: Tag `pruefung-aus
 
 ### P-10 · „Jetzt abrechnen" doppelt ausgelöst ⇒ dieselbe Vertragsperiode zweimal fakturiert
 - **Stelle:** `backend/src/Wm.Infrastructure/Billing/ContractBillingService.cs:67-83` und `:87-141`
-- **Befund (Glaube ich — aus dem Code eindeutig ableitbar, aber NICHT per Test reproduziert):**
+- **Befund (BESTÄTIGT — inzwischen per Test nachgestellt, siehe Beleg unten):**
   `BillNowAsync` liest den Vertrag ohne Sperre; `BillOne` erzeugt die Rechnung und setzt erst danach
   `NextInvoiceOn`. Es gibt keinen Nebenläufigkeits-Token (Suche nach `IsRowVersion|IsConcurrencyToken|xmin`
   über `backend/src`: 0 Treffer), kein `FOR UPDATE`, und die Rechnung trägt **keinen Bezug zum Vertrag**
@@ -74,12 +74,18 @@ Branch: `pruefung/tiefenpruefung-2026-07-26` · Ausgangsstand: Tag `pruefung-aus
   Rechnung über 100,00 €, beide rücken auf 2026-09-01. Ergebnis: **2 Rechnungen, 200,00 €** für einen Monat.
 - **Auswirkung:** Doppelte, echte Belastung der Kundschaft; beide Belege sind gestellt, nummeriert und
   laufen in Offene Posten, CSV-Export und Mahnlauf ein. Nur per Storno reparierbar.
-- **Warum NICHT in dieser Prüfung behoben:** Der saubere Fix ist strukturell, nicht punktuell —
-  `invoice.source_contract_id` + `billed_period_start` mit `UNIQUE (organization_id, source_contract_id,
-  billed_period_start)`. Das ist eine **Datenmodell-Änderung** und damit laut Auftrag eine
-  Richtungsentscheidung, die ich nicht ohne Rückfrage treffe. Eine reine `FOR UPDATE`-Sperre würde nur
-  das Zeitfenster verkleinern, nicht die Idempotenz herstellen.
-- **Status:** **offen — Entscheidung nötig** (siehe Abschlussnotiz)
+- **Korrektur (umgesetzt):** Migration 051 gibt der Rechnung `source_contract_id` +
+  `billed_period_start` und darüber einen **eindeutigen Teilindex**
+  `UNIQUE (organization_id, source_contract_id, billed_period_start)`. Damit ist die zweite
+  Rechnung derselben Periode auf Datenbankebene nicht speicherbar — unabhängig davon, wie viele
+  Prozesse es gleichzeitig versuchen. `BillNowAsync` fängt die Verletzung ab und meldet
+  „bereits abgerechnet" statt eines Fehlers. Rein additiv: beide Spalten sind NULL-bar,
+  Bestandsbelege bleiben unverändert.
+- **Beleg:** `ContractDoppelabrechnungTests` (2 Fälle) — stellt den Ausgang des Rennens nach
+  (Vertrag zeigt wieder auf die bereits abgerechnete Periode) und prüft, dass genau **eine**
+  Rechnung bestehen bleibt; Gegenprobe, dass die reguläre Folgeperiode weiterhin abgerechnet wird.
+  Gegengeprüft: mit temporär entferntem Vertragsbezug meldet der Lauf `Failed: 1`.
+- **Status:** **behoben**
 
 ### P-11 · `startOn` beim Aktivieren völlig ungeprüft ⇒ rückwirkende Massen-Abrechnung
 - **Stelle:** `backend/src/Wm.Api/Sales/ContractEndpoints.cs:116-128`;
@@ -123,12 +129,15 @@ Branch: `pruefung/tiefenpruefung-2026-07-26` · Ausgangsstand: Tag `pruefung-aus
   wird überschrieben und existiert nie. Zusätzlich bucht der Materialabgang doppelt.
 - **Auswirkung:** Verletzt die im Migrations-Kommentar (`db/migrations/036_invoice.sql:6-8`) zugesicherte
   lückenlose Nummernfolge (GoBD-relevant) und verfälscht den Lagerbestand.
-- **Warum NICHT behoben:** gehört mit P-10 in dieselbe Familie (fehlende pessimistische Sperre beim
-  Statuswechsel). Sauber wäre ein bedingtes `ExecuteUpdate … WHERE id = @id AND status = 'draft'`
-  **vor** dem Ziehen der Nummer. Ich habe das bewusst nicht im Vorbeigehen geändert, weil ein
-  Nebenläufigkeitsfix ohne reproduzierenden Test wertlos ist — und einen echten Rennen-Test
-  aufzusetzen sprengt den Rahmen dieser Prüfung.
-- **Status:** **offen** (mit konkretem Korrekturvorschlag)
+- **Korrektur (umgesetzt):** Der Übergang Entwurf→Gestellt wird jetzt **bedingt beansprucht**,
+  BEVOR eine Nummer gezogen wird:
+  `UPDATE invoice SET status='issued' WHERE id = @id AND status = 'draft'`. Das trifft genau dann
+  eine Zeile, wenn die Rechnung in diesem Moment noch Entwurf ist, und sperrt sie zugleich für den
+  Rest der Transaktion. Wer 0 Zeilen trifft, hat das Rennen verloren und bricht ab — **ohne** eine
+  Nummer zu verbrauchen und ohne den Materialabgang ein zweites Mal zu buchen.
+  Das ist **korrekt durch Konstruktion**: die Bedingung ist Teil des UPDATE, es gibt kein Fenster
+  zwischen Prüfen und Schreiben. Ein Rennen-Test ist dafür nicht nötig (und wäre auch kein Beweis).
+- **Status:** **behoben**
 
 ---
 

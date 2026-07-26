@@ -25,6 +25,12 @@ public class Invoice : ITenantEntity
     public string? Title { get; set; }
     public string? Notes { get; set; }
     public Guid? SourceQuoteId { get; set; }
+    /// <summary>Prüfbefund P-10: Herkunft aus einem Wartungsvertrag + die abgedeckte Periode.
+    /// Zusammen bilden sie (mit der Org) den eindeutigen Schlüssel, der eine Doppelabrechnung
+    /// derselben Periode auf DATENBANKEBENE ausschließt — nicht nur im Anwendungscode.
+    /// NULL bei freien Rechnungen und bei Bestandsbelegen vor Migration 051.</summary>
+    public Guid? SourceContractId { get; set; }
+    public DateOnly? BilledPeriodStart { get; set; }
     public DateOnly? IssuedOn { get; set; }
     public DateOnly? DueOn { get; set; }
     public DateOnly? PaidOn { get; set; }

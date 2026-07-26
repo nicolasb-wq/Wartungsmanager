@@ -141,7 +141,24 @@ var publicBaseUrl = builder.Configuration["App:PublicBaseUrl"]
 builder.Services.AddWmMail(mailOptions, feedSecret, publicBaseUrl);
 
 // --- B7: Job-Orchestratoren (immer registriert/testbar) + Hangfire (gated) ---
-var migratorConnection = builder.Configuration.GetConnectionString("Migrator") ?? connectionString;
+// Prüfbefund P-15: Fehlt ConnectionStrings:Migrator, fiel die Org-Aufzählung bisher still auf die
+// App-Verbindung zurück. Die Policy org_job_read gilt aber nur TO wm_migrator — die Aufzählung fand
+// dann NULL Organisationen, und ALLE fünf Nachtjobs (Aufgaben erzeugen, Erinnerungen, Vertrags-
+// abrechnung, Ablauf-Erinnerungen, Wochen-Digest) liefen leer durch. Ohne Fehler, mit der harmlos
+// aussehenden Zeile „starte für 0 Organisation(en)" im Log. Ein stiller Totalausfall der Automatik
+// ist schlimmer als ein lauter Startfehler — also hier hart abbrechen, statt scheinbar zu laufen.
+// Fail-closed war es schon vorher (kein Datenleck), nur eben unsichtbar.
+var migratorConnection = builder.Configuration.GetConnectionString("Migrator");
+if (string.IsNullOrWhiteSpace(migratorConnection))
+{
+    if (builder.Configuration.GetValue<bool>("Jobs:Enabled"))
+        throw new InvalidOperationException(
+            "ConnectionStrings:Migrator fehlt, aber Jobs:Enabled ist gesetzt. Ohne die Migrator-"
+            + "Verbindung findet die Org-Aufzählung keine Organisationen und alle Hintergrundjobs "
+            + "laufen wirkungslos leer. Bitte die Verbindung setzen (siehe deploy/compose.prod.yml) "
+            + "oder Jobs:Enabled=false, wenn die Automatik bewusst aus bleiben soll.");
+    migratorConnection = connectionString;   // Jobs aus ⇒ Rückfall unkritisch (nur Testläufe/Dev)
+}
 builder.Services.AddWmJobs(migratorConnection);
 // --- C2: PDF-Rendering (Playwright/Chromium via Node) ---
 var pdfOptions = builder.Configuration.GetSection("Pdf").Get<Wm.Infrastructure.Pdf.PdfRenderOptions>()

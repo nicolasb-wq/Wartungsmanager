@@ -110,4 +110,40 @@ public sealed class DocumentEmailTests(PostgresFixture fx) : ApiTestBase(fx)
             new { to = "kunde@test.de", subject = "   ", body = "Text" });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
     }
+    [Fact]
+    public async Task Fremde_Wunschadresse_wird_abgelehnt()
+    {
+        // Prüfbefund P-17: Die Wunschadresse hatte Vorrang und wurde nirgends geprüft — damit war
+        // die Installation als authentifizierter Mail-Relay nutzbar (freier Betreff, freier Text,
+        // PDF im Anhang, Versand über SMTP und Absender-Reputation des Betreibers).
+        var (client, orgId) = await RegisterAsync();
+        await SetOrg(orgId, "betrieb@test.de", testMode: false);
+        var customerId = await SeedCustomer(orgId, "kunde@test.de");
+        var quoteId = await CreateQuote(client, customerId);
+
+        var resp = await client.PostAsJsonAsync($"/api/v1/quotes/{quoteId}/email",
+            new { to = "opfer@fremde-domain.de", subject = "Ihr Angebot", body = "Guten Tag" });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Kunden_und_Betriebsadresse_bleiben_erlaubt()
+    {
+        // Gegenprobe: Die Prüfung darf den echten Bedarf nicht blockieren — an die Kundschaft
+        // senden und sich selbst eine Kopie schicken muss weiter gehen.
+        var (client, orgId) = await RegisterAsync();
+        await SetOrg(orgId, "betrieb@test.de", testMode: false);
+        var customerId = await SeedCustomer(orgId, "kunde@test.de");
+        var quoteId = await CreateQuote(client, customerId);
+
+        var anKunde = await client.PostAsJsonAsync($"/api/v1/quotes/{quoteId}/email",
+            new { to = "kunde@test.de", subject = "Ihr Angebot", body = "Guten Tag" });
+        Assert.True(anKunde.IsSuccessStatusCode, $"An die Kundenadresse muss gehen (war: {anKunde.StatusCode}).");
+
+        var anBetrieb = await client.PostAsJsonAsync($"/api/v1/quotes/{quoteId}/email",
+            new { to = "betrieb@test.de", subject = "Kopie", body = "Zur Ablage" });
+        Assert.True(anBetrieb.IsSuccessStatusCode, $"An die Betriebsadresse muss gehen (war: {anBetrieb.StatusCode}).");
+    }
+
 }

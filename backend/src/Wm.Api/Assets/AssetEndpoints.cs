@@ -88,9 +88,19 @@ public static class AssetEndpoints
         // Tombstone-Löschung (ADR-0023): baseUpdatedAt = Stand, den der Client sah.
         // Serverseitig zwischenzeitlich geändert ⇒ 409 Löschkonflikt.
         api.MapDelete("/assets/{id:guid}", async (
-            Guid id, DateTimeOffset? baseUpdatedAt, AssetsRepository repo, CancellationToken ct) =>
+            Guid id, DateTimeOffset? baseUpdatedAt, AssetsRepository repo,
+            Wm.Infrastructure.Audit.AuditLogger audit, HttpContext http, CancellationToken ct) =>
         {
             var r = await repo.DeleteAssetAsync(id, baseUpdatedAt, ct);
+            // Prüfbefund P-16: Das Löschen einer Anlage entfernt zugleich HART ihre Zuordnung zu
+            // Wartungsverträgen (Review-Fix F12) — also die Abrechnungsgrundlage. Diese Möglichkeit
+            // bleibt bewusst bei ALLEN Rollen: Techniker bauen Anlagen im Feld aus und tun das auch
+            // offline (eigene Outbox); ein Büro-Gate würde diesen Arbeitsablauf zerreißen.
+            // Was fehlte, war die Nachvollziehbarkeit — ohne Eintrag verschwand die Abdeckung
+            // spurlos. Ab jetzt steht im Protokoll, wer wann welche Anlage entfernt hat.
+            if (r == AssetDeleteOutcome.Deleted)
+                await audit.AppendAsync(http.ActorUserId(), "asset.deleted", "asset", id.ToString(),
+                    "Anlage gelöscht; etwaige Wartungsvertrags-Zuordnungen wurden mit entfernt.", ct);
             return r switch
             {
                 AssetDeleteOutcome.Deleted => Results.NoContent(),

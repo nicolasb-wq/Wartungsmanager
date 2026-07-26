@@ -346,6 +346,20 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
                 var hasLines = await ctx.InvoiceLines.AnyAsync(l => l.InvoiceId == id, ct);
                 if (!hasLines) return SetInvoiceStatusResult.Empty;
 
+                // Prüfbefund P-13: Den Übergang Entwurf→Gestellt BEDINGT beanspruchen, BEVOR eine
+                // Nummer gezogen wird. Vorher las die Methode den Status ungesperrt und schrieb
+                // unbedingt: Bei zwei gleichzeitigen „Rechnung stellen" zog der zweite Aufruf nach
+                // dem Commit des ersten eine NEUE Nummer und überschrieb die erste — die erste
+                // Nummer existierte danach nie (Lücke im Nummernkreis, GoBD-relevant), und der
+                // Material-Abgang wurde doppelt gebucht.
+                // Dieses UPDATE trifft genau dann eine Zeile, wenn die Rechnung JETZT noch Entwurf
+                // ist; es sperrt sie zugleich für den Rest der Transaktion. Wer 0 Zeilen trifft,
+                // hat das Rennen verloren und bricht ab, ohne eine Nummer zu verbrauchen.
+                var beansprucht = await ctx.Invoices
+                    .Where(x => x.Id == id && x.Status == InvoiceStatus.Draft)
+                    .ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, InvoiceStatus.Issued), ct);
+                if (beansprucht == 0) return SetInvoiceStatusResult.Forbidden;
+
                 // Fortlaufende Rechnungsnummer atomar vergeben (Review-Fix F3).
                 inv.Number = await OrgCounters.NextInvoiceNumberAsync(ctx, tenant.RequiredOrganizationId, ct);
                 inv.IssuedOn = Today;

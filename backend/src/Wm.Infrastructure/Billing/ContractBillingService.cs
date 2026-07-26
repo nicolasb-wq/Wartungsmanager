@@ -7,7 +7,7 @@ using Wm.Infrastructure.Tenancy;
 namespace Wm.Infrastructure.Billing;
 
 /// <summary>Ergebnis einer einzelnen Vertrags-Abrechnung.</summary>
-public enum ContractBillingResult { Billed, Nothing, NotActive, NotFound }
+public enum ContractBillingResult { Billed, Nothing, NotActive, NotFound, AlreadyBilled }
 
 /// <summary>Zusammenfassung eines Abrechnungslaufs (wie viele Verträge fällig waren + Rechnungen erzeugt).</summary>
 public sealed record ContractBillingRunSummary(int Due, int Invoiced);
@@ -93,7 +93,19 @@ public sealed class ContractBillingService(
             var paymentTermDays = await ctx.Organizations.AsNoTracking()
                 .Where(o => o.Id == tenant.RequiredOrganizationId).Select(o => o.DefaultPaymentTermDays).SingleAsync(ct);
             await BillOne(c, paymentTermDays, ct);
-            await ctx.SaveChangesAsync(ct);
+            try
+            {
+                await ctx.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (
+                ex.InnerException is Npgsql.PostgresException { SqlState: "23505" } pg
+                && pg.ConstraintName == "ux_invoice_contract_period")
+            {
+                // P-10: Ein anderer Aufruf (zweiter Tab oder der Nachtjob) war schneller und hat
+                // GENAU diese Periode bereits abgerechnet. Das ist kein Fehler, sondern der
+                // gewünschte Ausgang — melden und nichts doppelt erzeugen.
+                return ContractBillingResult.AlreadyBilled;
+            }
             return ContractBillingResult.Billed;
         }, ct);
 
@@ -119,6 +131,11 @@ public sealed class ContractBillingService(
             PaymentTermDays = paymentTermDays,
             Title = $"Wartungsvertrag Nr. {c.Number} — {zeitraum}",
             Number = number, IssuedOn = periodStart, DueOn = periodStart.AddDays(paymentTermDays),
+            // Prüfbefund P-10: Herkunft + abgedeckte Periode. Der eindeutige Teilindex aus
+            // Migration 051 macht daraus die Idempotenz-Garantie — eine zweite Rechnung für
+            // dieselbe Periode ist auf DB-Ebene nicht speicherbar, egal wie viele Prozesse
+            // es gleichzeitig versuchen.
+            SourceContractId = c.Id, BilledPeriodStart = periodStart,
         };
         // Effektiver Preis nach Vertragsrabatt (P8); Rabatt transparent in der Positionsbeschreibung.
         var effective = (int)ContractMath.EffectivePriceCents(c.PriceCents, c.DiscountPercent);

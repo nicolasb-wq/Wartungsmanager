@@ -140,6 +140,11 @@ public static class ContractEndpoints
                     return Validator.Single("status", "Nur ein aktiver Vertrag kann abgerechnet werden.");
                 case Wm.Infrastructure.Billing.ContractBillingResult.Nothing:
                     return Validator.Single("status", "Für diesen Vertrag ist keine Abrechnung offen.");
+                // P-10: Ein paralleler Aufruf (zweiter Tab, oder der Nachtjob) hat genau diese
+                // Periode bereits abgerechnet. Kein Fehler — nur nichts mehr zu tun. Der Vertrag
+                // wird trotzdem im aktuellen Stand zurückgegeben, damit die Oberfläche stimmt.
+                case Wm.Infrastructure.Billing.ContractBillingResult.AlreadyBilled:
+                    return Results.Ok(await repo.GetAsync(id, ct));
             }
             var c = await repo.GetAsync(id, ct);
             await audit.AppendAsync(http.ActorUserId(), "contract.invoiced", "service_contract", id.ToString(),

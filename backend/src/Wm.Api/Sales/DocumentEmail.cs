@@ -43,6 +43,12 @@ public static class DocumentEmail
                 return Results.Problem(statusCode: 422, title: "Keine Empfängeradresse",
                     detail: "Keine E-Mail-Adresse: bitte eine Adresse angeben oder beim Kunden hinterlegen. "
                           + "(Im Testmodus wird die Betriebsadresse verwendet — bitte in den Einstellungen hinterlegen.)");
+            // P-17: Freie Wunschadressen sind nicht mehr erlaubt (Missbrauch als Mail-Relay).
+            case DocumentMailStatus.RecipientNotAllowed:
+                return Results.Problem(statusCode: 422, title: "Empfänger nicht zulässig",
+                    detail: "Es kann nur an die beim Kunden hinterlegte E-Mail-Adresse oder an die "
+                          + "Betriebsadresse gesendet werden. Bitte die gewünschte Adresse beim Kunden "
+                          + "eintragen und erneut senden.");
             default:
                 var testMode = r.Status == DocumentMailStatus.RedirectedTestMode;
                 await audit.AppendAsync(http.ActorUserId(), $"{entity}.emailed", entity, id.ToString(),

@@ -207,6 +207,10 @@ internal static class WmModelConfig
             .HasForeignKey(l => l.InvoiceId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Invoice>().HasOne<Quote>().WithMany()
             .HasForeignKey(i => i.SourceQuoteId).OnDelete(DeleteBehavior.Restrict);
+        // P-10: Vertragsbezug + abgedeckte Periode (Migration 051). Restrict, damit ein Vertrag
+        // nicht gelöscht werden kann, solange Belege daran hängen.
+        b.Entity<Invoice>().HasOne<Wm.Domain.Sales.ServiceContract>().WithMany()
+            .HasForeignKey(i => i.SourceContractId).OnDelete(DeleteBehavior.Restrict);
 
         // D3 (ADR-0066): Lager. material_movement → material (Restrict; Historie bleibt).
         Org<Wm.Domain.Inventory.Material>(b); Org<Wm.Domain.Inventory.MaterialMovement>(b);
