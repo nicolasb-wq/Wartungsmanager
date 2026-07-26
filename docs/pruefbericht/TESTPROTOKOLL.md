@@ -167,3 +167,60 @@ Prüfbericht, der nur fremde Fehler nennt, unvollständig wäre.
 
 **Lehre für beide:** Eine Korrektur ist erst fertig, wenn der volle Lauf sie bestätigt. Beide Fehler
 hätten in einer nur teilweise ausgeführten Suite überlebt.
+
+---
+
+## 7. Zweitprüfung Etappe 1 — Testläufe und ein ungeklärter Fehlschlag
+
+### Was tatsächlich gelaufen ist
+
+| Ebene | Vorher | Nachher | Bemerkung |
+|---|---|---|---|
+| .NET-Integration | 295 | **321** grün | +26: `MandantenAngriffTests` (21), `MailAusfallTests` (5) |
+| .NET-Unit | 275 | **277** grün | +2: Isolation im Erinnerungs-Sendelauf |
+| Vitest | 224 | **225** grün | +1: Fehler beim Entfernen einer Zahlung (Z-16) |
+| SQL-Suiten | grün | grün | unverändert |
+| Browser-E2E | 29/30 | **30/30** grün | siehe unten |
+| Restore-Drill | — | **grün, echt gefahren** | Daten + Mandantentrennung überleben |
+| Verschlüsselungs-Drill | — | **grün, echt gefahren** | inkl. neuem Fehlerfall-Schritt 4b |
+| PITR-Drill | — | **nicht gefahren** | steht für Etappe 5 aus |
+
+### Der Fehlschlag, den ich NICHT erklären kann
+
+Im Basislauf dieser Etappe war **ein** E2E rot: `offline-start-e2e`, an der Stelle
+`page.waitForSelector: Timeout 15000ms exceeded — waiting for locator('text=Wartungsprotokoll')`.
+Die beiden Prüfungen davor („Aufgabe terminiert", „Checkliste online vorgeladen") waren grün, der
+Klick auf „Offline starten" führte also nicht zur Protokollseite.
+
+Was ich zur Aufklärung getan habe:
+
+1. **Isoliert nachgefahren** — grün.
+2. **Komplette Suite erneut gefahren** — 30 von 30 grün, inklusive dieses Tests.
+3. **Zwei Hypothesen geprüft und verworfen:**
+   - *Blockierter IndexedDB-Upgrade durch die vom Test geöffneten Verbindungen.* Verworfen: die App
+     öffnet mit fester Version 6 und tut das beim Modulstart, also vor den Testverbindungen; ohne
+     `versionchange` kann nichts blockieren.
+   - *Zustand aus einem vorherigen Test.* Verworfen: jedes E2E-Skript startet einen eigenen Browser
+     mit eigenem Kontext.
+4. **Beim Suchen einen echten Defekt in der Nähe gefunden und behoben** (Z-12): der Vorwärm-Effekt
+   in `Heute.tsx` feuerte nach jedem Render erneut und stieß pro sichtbarer Aufgabe einen weiteren
+   Checklisten-Abruf an. Das erzeugt dauerhaft Hintergrundlast.
+
+**Ehrlicher Stand: Weiß ich nicht.** Ob Z-12 die Ursache war, ist **unbewiesen** — plausibel ist,
+dass der Fehlschlag lastabhängig war (der Basislauf hatte unmittelbar davor die komplette
+.NET-Suite abgearbeitet, der Rechner war belegt), und dass die Dauerlast durch Z-12 dazu beitrug.
+Belegen kann ich das nicht: nach dem Fix ist der Test grün, aber er war auch **ohne** Fix in der
+isolierten Wiederholung grün. Ein Test, der 1 von 3 Läufen rot ist, bleibt ein Risiko. Ich habe ihn
+deshalb **nicht** entschärft, nicht mit `retry` versehen und die Wartezeit nicht erhöht — die
+Beobachtung steht hier, damit sie beim nächsten Auftreten nicht als neu gilt.
+
+### Was ich mir selbst nachgewiesen habe
+
+Zwei Korrekturen dieser Etappe haben **meine eigenen** Fehler aufgedeckt:
+
+- **Z-03 ist eine Regression meines Etappe-0-Fixes.** Die Absicherung pro Rechnung war richtig, aber
+  sie verwandelte einen lauten 500er in einen grünen Erfolgskasten, weil `failed` nirgends angezeigt
+  wurde. Ein Fix, der einen Fehler leiser macht, ohne ihn sichtbar zu machen, ist halb fertig.
+- **Der neue Drill-Schritt 4b hat meine erste Fassung von Z-09 widerlegt.** Bei Fehlschlag liefert
+  die Kommandosubstitution einen leeren String; mein `rm -f "$tmp"` löschte deshalb nichts, und der
+  Klartext blieb als `*.partial` liegen. Ohne den Prüfschritt hätte ich den Fix als fertig gemeldet.

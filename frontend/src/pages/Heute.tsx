@@ -2,7 +2,7 @@
 // Default ist der eingeloggte Nutzer (falls Techniker); das Dropdown erlaubt dem
 // Büro, den Tagesplan eines anderen Technikers einzusehen.
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getCachedChecklist, offlineProtocols } from '../api/offline'
 import { cachedTaskList, cachedTechnicians, useOnline } from '../api/offlineReads'
@@ -44,18 +44,27 @@ export default function Heute() {
   // (die gehören in „Plan"). HEUTE lokal im Render (kein Modul-Konstant, das über
   // Mitternacht veraltet). Nach Startzeit sortiert (undatiert zuletzt).
   const HEUTE = localDay(new Date())
-  const meine = (tasks ?? [])
+  // Zweitprüfung Etappe 1 (Z-12): memoisiert. Vorher entstand diese Liste bei JEDEM Render neu,
+  // und der Vorwärm-Effekt unten hing an ihrer Identität — er feuerte also nach jedem Render
+  // erneut und stieß für jede sichtbare Aufgabe einen weiteren Checklisten-Abruf an. Auf einem
+  // Tagesplan mit zehn Aufgaben sind das zehn Anfragen pro Render, dauerhaft im Hintergrund:
+  // unnötige Last auf Mobilfunk (Datenvolumen, Akku) und auf dem Server.
+  const meine = useMemo(() => (tasks ?? [])
     .filter((t) => t.technicianId === wer && (AKTIV as readonly string[]).includes(t.status)
       && (t.status === 'in_progress' || t.scheduledStart == null
           || localDay(new Date(t.scheduledStart)) <= HEUTE))
-    .sort((a, b) => (a.scheduledStart ?? '9999').localeCompare(b.scheduledStart ?? '9999'))
+    .sort((a, b) => (a.scheduledStart ?? '9999').localeCompare(b.scheduledStart ?? '9999')),
+    [tasks, wer, HEUTE])
 
   // Vorlagen der sichtbaren Aufgaben online vorwärmen ⇒ Offline-Start möglich,
   // ohne dass der Techniker die Aufgabe vorher einzeln geöffnet hat.
+  // Abhängigkeit sind die IDs als STRING, nicht das Array: so wärmt der Effekt genau dann erneut,
+  // wenn sich die sichtbaren Aufgaben wirklich geändert haben.
+  const sichtbareIds = meine.map((t) => t.id).join(',')
   useEffect(() => {
-    if (!online) return
-    for (const t of meine) void getCachedChecklist(t.id).catch(() => {})
-  }, [online, meine])
+    if (!online || sichtbareIds === '') return
+    for (const id of sichtbareIds.split(',')) void getCachedChecklist(id).catch(() => {})
+  }, [online, sichtbareIds])
 
   async function starten(task: MaintenanceTask) {
     setStarting(task.id); setStartFehler(null)

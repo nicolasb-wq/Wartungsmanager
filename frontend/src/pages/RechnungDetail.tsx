@@ -93,10 +93,14 @@ export default function RechnungDetail() {
 
   // D2b — PDF laden (Bearer-Header) und als Datei anbieten.
   const [pdfBusy, setPdfBusy] = useState(false)
-  const [pdfError, setPdfError] = useState(false)
+  // Zweitprüfung Etappe 1 (Z-15): vorher ein bool — die gute Servermeldung wurde weggeworfen und
+  // durch „Bitte erneut versuchen" ersetzt. Bei fehlendem Browser (503 „PDF-Erzeugung nicht
+  // verfügbar") ist dieser Rat sachlich falsch: erneut versuchen hilft nicht, der Dienst fehlt.
+  // Jetzt trägt die Anzeige den echten Grund.
+  const [pdfError, setPdfError] = useState<string | null>(null)
   const numberRef = useRef<number | null>(null)
   async function pdfLaden() {
-    setPdfBusy(true); setPdfError(false)
+    setPdfBusy(true); setPdfError(null)
     try {
       const blob = await invoicesApi.downloadPdf(id)
       const url = URL.createObjectURL(blob)
@@ -107,8 +111,8 @@ export default function RechnungDetail() {
       a.click()
       a.remove()
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
-    } catch {
-      setPdfError(true)
+    } catch (e) {
+      setPdfError(e instanceof ApiError ? e.message : 'Das PDF konnte nicht erzeugt werden. Bitte erneut versuchen.')
     } finally {
       setPdfBusy(false)
     }
@@ -296,8 +300,8 @@ export default function RechnungDetail() {
           ))}
         </span>
       </div>
-      {pdfError && (
-        <p role="alert" className="mt-2 text-sm text-(--color-warn)">PDF konnte nicht erzeugt werden. Bitte erneut versuchen.</p>
+      {pdfError !== null && (
+        <p role="alert" className="mt-2 text-sm text-(--color-warn)">{pdfError}</p>
       )}
       {emailOpen && (
         <SendDocumentDialog

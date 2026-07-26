@@ -1,0 +1,316 @@
+# ZWEITPRÜFUNG — zweiter Volldurchlauf & Release-Reife
+
+Branch: `release/plattform-final` · Ausgangsstand `08e02b1` (= `master` nach der Tiefenprüfung).
+
+Konfidenz-Marker wie in der Erstprüfung:
+**Bestätigt** = durch Test/Repro belegt · **Glaube ich** = Code gelesen, noch nicht ausgeführt ·
+**Unsicher** = Indiz, Gegenprüfung nötig · **Weiß ich nicht** = offen.
+
+> **Arbeitsstand:** Etappe 0 und 1 sind abgeschlossen. Etappen 2–6 folgen; diese Datei wird
+> fortgeschrieben.
+
+---
+
+## Etappe 0 — CI reparieren (abgeschlossen)
+
+Ausgangslage: `CI / integration-tests` rot, 7 fehlgeschlagen / 285 bestanden.
+
+Alle sieben Fehlschläge hatten **eine** Ursache, und sie war ein echter Robustheitsdefekt, kein
+Testproblem: Auf dem GitHub-Runner gibt es kein Chromium. Die PDF-Erzeugung scheiterte daher, und
+zwar auf zwei Weisen, die beide falsch waren:
+
+1. Der Fehler kam als nacktes **500 „Interner Fehler"** heraus, ohne Detail — für das Büro nicht von
+   einem Programmfehler zu unterscheiden.
+2. Im **Sammel-Mahnlauf** riss die erste Ausnahme den kompletten Lauf ab. Die restlichen
+   überfälligen Rechnungen wurden stillschweigend nicht gemahnt.
+
+Behoben an der Ursache: `PdfRendererUnavailableException` → **503** mit Erklärung, und der
+Sammellauf sichert jede Rechnung einzeln ab. Die CI-Abdeckung wurde dabei **erhöht**, nicht
+gesenkt: drei neue Tests laufen immer, und ein Ersatz-Renderer lässt die Geldlogik (Mahnstufen,
+Gebühren, offene Posten) auch ohne Browser durchlaufen. Kein Test wurde gelöscht, übersprungen
+oder abgeschwächt.
+
+Ergebnis: alle fünf CI-Jobs grün, Build ohne Warnungen, 295 Integrations- + 275 Unit-Tests grün
+mit und ohne Chromium.
+
+---
+
+## Etappe 1 — zweiter Funktionsdurchlauf
+
+### Was gezielt angegriffen wurde
+
+Die Erstprüfung hatte die **Lesewege** abgeklopft (fremde Id im Pfad ⇒ 404, Listen/Exporte strikt
+org-gescopet) und dabei keine Lücke gefunden. Für diesen Durchlauf habe ich die andere Richtung
+gewählt: **die Schreibwege.** Die Frage war nicht „kann A die Daten von B sehen", sondern
+„kann A eine Zeile anlegen, die auf eine Zeile von B ZEIGT".
+
+Der Grund für diese Frage steht im Schema: **kein einzelner der 60 Fremdschlüssel ist
+zusammengesetzt** — es gibt nirgends `FOREIGN KEY (organization_id, …)`. Und PostgreSQL prüft
+Fremdschlüssel als Tabellen-Eigentümer, also **unter Umgehung von RLS**. Die Mandantengrenze auf
+Schreibwegen hängt damit ausschließlich daran, dass jeder Endpunkt jede aus dem Request stammende
+Fremd-Id vorher gegen die eigene Org auflöst. An drei Stellen tat er das nicht.
+
+### A — Kritisch
+
+#### Z-01 · Fremd-Ids aus dem Request-Rumpf wurden ungeprüft als Fremdschlüssel geschrieben
+- **Stellen:** `Wm.Infrastructure/Repositories/AssetsRepository.cs` (`CreateAssetAsync`,
+  `UpdateAssetAsync`, `UpdateAssetMergeAsync`), `Wm.Infrastructure/Repositories/InvoiceRepository.cs`
+  (`UpdateDraftAsync`), `Wm.Api/Common/DomainExceptionHandler.cs`
+- **Befund (Bestätigt, per Test belegt):** Vier Angriffe kamen durch:
+  - `POST /properties/{eigen}/assets` mit `roomId` von Betrieb B ⇒ **201**. Die Anlage in A verwies
+    auf einen Raum in B.
+  - `PUT /assets/{eigen}` mit fremder `roomId` ⇒ **200**, gleiches Ergebnis über den Änderungsweg.
+  - `PUT /invoices/{eigen}` mit fremder `sourceMaterialId` ⇒ **200**. Die Rechnungsposition in A
+    verwies auf einen Artikel in B.
+  - Eine **erfundene** `roomId` ⇒ **500**. Damit war der Statuscode zugleich ein
+    **Existenz-Orakel**: 500 heißt „gibt es nirgends", 201 heißt „gibt es bei einem anderen
+    Betrieb". Wer raten will, kann fremde Bestände so abtasten, ohne eine einzige Zeile zu lesen.
+- **Auswirkung:** Kein Datenleck im Lesepfad (die EF-Filter und RLS halten dort), aber ein Bruch der
+  Mandanten-Integrität: Zeilen, die über die Betriebsgrenze zeigen. Solche Verweise sind später
+  weder sauber löschbar (FK `RESTRICT`) noch sinnvoll anzeigbar, und beim Stellen einer Rechnung
+  behauptet die Position einen Materialverbrauch, der keinem Artikel zugeht. Dazu das Orakel.
+- **Korrektur:** `roomId` wird gegen das **Ziel-Objekt** aufgelöst (strenger als „gleiche Org" und
+  fachlich richtig — ein Raum eines anderen Gebäudes ist auch innerhalb des Betriebs falsch),
+  `categoryId` gegen den sichtbaren Katalog (System-Einträge oder eigene), `sourceMaterialId` gegen
+  die eigenen Artikel. Alle drei melden **422 mit Feldnamen**. Der Offline-Merge-Weg (PATCH) prüft
+  ebenfalls, aber nur die Felder, die er wirklich ändert — ein Patch ohne `roomId` darf nicht am
+  unveränderten Bestand scheitern.
+  Als Netz mappt der Exception-Handler jetzt `23503` (Fremdschlüsselverletzung) auf **422**, und
+  zwar **ohne** Nennung von Tabelle oder Constraint: eine 23503 unterscheidet „gibt es nirgends"
+  nicht von „gibt es bei einem anderen", also darf die Antwort das auch nicht.
+- **Nachweis:** `backend/tests/Wm.IntegrationTests/Api/MandantenAngriffTests.cs` — 21 Angriffe über
+  alle Schreibwege (Kunde, Objekt, Raum, Anlage, Plan, Material, Rechnung, Zahlung, Vertrag,
+  Vertragsabdeckung, Techniker-Zuweisung, Terminierung, Passwort, Nachricht) plus die Gegenprobe
+  „erfundene Id ⇒ Eingabefehler, kein Serverfehler" und „Nummernkreise laufen je Betrieb getrennt".
+  Vor der Korrektur 4 rot, danach 21 grün.
+- **Status:** behoben
+
+#### Z-02 · Ohne SMTP behauptete das System Versand — samt gebuchter Mahngebühr
+- **Stellen:** `Wm.Infrastructure/Mail/MailTransport.cs`, `Wm.Api/Program.cs`,
+  `Wm.Infrastructure/Mail/DocumentMailService.cs`, `deploy/preflight.sh`
+- **Befund (Bestätigt):** Ist `Mail:Host` leer, greift `LoggingMailTransport`: er schreibt die Mail
+  ins Log und gibt `Task.CompletedTask` zurück. Die ganze Kette darüber verbucht das als Erfolg.
+  Bei der Mahnung heißt das: Mahnstufe eskaliert, **Mahngebühr gebucht**, `LastRemindedOn` gesetzt,
+  Protokoll sagt „1. Mahnung verschickt an kunde@…", API antwortet 200 — für ein Schreiben, das nie
+  existierte. Ein Kunde trüge eine Gebühr für nichts, und das Protokoll behauptete eine Zustellung.
+  In `compose.prod.yml` steht `Mail__Host: ${WM_MAIL_HOST:-}` — **leer ist der Default**, der
+  Zustand war also der Normalfall eines frischen Deployments. `preflight.sh` meldete ihn zudem
+  ausdrücklich als „✓ Mail ohne Host → Logging-Fallback".
+- **Korrektur:** Außerhalb der Entwicklung bricht die API den Start ab, wenn `Mail:Host` oder die
+  Absenderadresse fehlt — dieselbe Haltung wie beim Migrator-Guard aus der Erstprüfung: ein lauter
+  Startfehler ist besser als ein System, das scheinbar läuft. `preflight.sh` meldet beides jetzt
+  rot. Wo der Fallback erlaubt bleibt (Entwicklung, Tests, E2E), trägt der Protokolleintrag den
+  Vermerk „nur protokolliert — kein SMTP konfiguriert", und der Mahnpfad protokolliert eine
+  Warnung, dass Stufe und Gebühr ohne Versand fortgeschrieben wurden.
+- **Nachweis:** `MailAusfallTests.Ohne_echten_Versand_vermerkt_das_Protokoll_dass_nur_geloggt_wurde`
+  plus Gegenprobe `Echter_Versand_traegt_keinen_Nur_protokolliert_Vermerk`.
+- **Status:** behoben
+- **Ehrliche Einordnung:** Der Startabbruch macht den Produktionsfall unmöglich, statt die
+  Fachlogik umzubauen. Das ist bewusst die kleinere Änderung: Mahnstufe und Gebühr im
+  Entwicklungsmodus anders zu behandeln als in Produktion hätte zwei Verhaltensweisen derselben
+  Geldlogik bedeutet — genau die Art Sonderfall, die später jemand übersieht.
+
+### B — Hoch
+
+#### Z-03 · Sammel-Mahnung meldete grünen Erfolg, obwohl keine einzige Mahnung rausging
+- **Stellen:** `Wm.Api/Sales/InvoiceEndpoints.cs`, `frontend/src/pages/OffenePosten.tsx`
+- **Befund (Bestätigt, per Test belegt):** **Das ist eine Regression meines eigenen
+  Etappe-0-Fixes.** Seit der Sammellauf pro Rechnung abfängt, endet ein Totalausfall (Renderer oder
+  SMTP weg) nicht mehr in einem 500, sondern in **HTTP 200** mit `{total: 12, sent: 0, failed: 12}`.
+  Das Feld `failed` stand aber weder im Protokolltext noch in der Oberfläche — dort erschien ein
+  grün umrandeter Kasten mit `role="status"`: „Sammel-Mahnung: 0 von 12 verschickt." Aus einem
+  lauten Fehler war ein Erfolgskasten geworden. ADR-0075 nennt `failed` ausdrücklich als Teil der
+  Zusammenfassung; die Umsetzung war an beiden Stellen schuldig geblieben.
+- **Korrektur:** `failed` steht im Protokolltext und im Banner. Ging **keine** Mahnung raus, obwohl
+  Fehler auftraten, ist es kein Erfolg, sondern eine Warnung (`role="alert"`, Warnfarbe).
+- **Nachweis:** `MailAusfallTests.Sammel_Mahnung_meldet_Fehlschlaege_statt_stiller_Null`.
+- **Status:** behoben
+
+#### Z-04 · Mailserver-Ausfall kam als nacktes 500, ohne Timeout
+- **Stellen:** `Wm.Infrastructure/Mail/MailTransport.cs`, `Wm.Api/Common/DomainExceptionHandler.cs`
+- **Befund (Bestätigt, per Test belegt):** Die Zwillings-Abhängigkeit des PDF-Renderers im selben
+  Codepfad — und sie hatte die Behandlung nicht bekommen, die der Renderer in Etappe 0 erhielt.
+  MailKit-Ausnahmen (Verbindung, Anmeldung, abgelehnter Empfänger) fielen bis zum Sammelfall
+  „Interner Fehler" durch, ohne Detail. Betroffen: jeder Belegversand und jede Mahnung. Zusätzlich
+  war **kein Timeout** gesetzt — ein geblockter SMTP-Port hängt die Anfrage bis zum TCP-Timeout, im
+  Sammellauf je Rechnung erneut.
+- **Korrektur:** `MailUnavailableException` → **503** mit Erklärung; 20-Sekunden-Timeout auf dem
+  SMTP-Client. Der Mahnstand bleibt bei Ausfall unberührt (Stufe 0, Gebühr 0, kein Mahndatum) und
+  ist damit erneut versuchbar — das war schon vorher richtig gebaut, ist jetzt aber auch belegt.
+- **Nachweis:** `MailAusfallTests` (Belegversand ⇒ 503; Mahnung ⇒ 503 **und** Mahnstand unberührt).
+- **Status:** behoben
+
+#### Z-05 · Eine kaputte Kundenadresse blockierte jede Nacht alle Erinnerungen dahinter
+- **Stelle:** `Wm.Domain/Messaging/Application/ReminderServices.cs`
+- **Befund (Bestätigt, per Test belegt):** Der Sendelauf hatte keine Isolation pro Element. Eine
+  einzige Ausnahme — typischerweise ein Tippfehler in einer Kunden-Mail, den der Server mit
+  „Empfänger abgelehnt" quittiert — riss den ganzen Batch ab. Alles dahinter blieb `queued`, und
+  weil die Reihenfolge stabil ist, blockierte dieselbe kaputte Adresse **jede Nacht erneut** alles
+  hinter sich. Über `/jobs/run-reminders` bekam der Admin einen 500 ohne Zähler, obwohl ein Teil
+  real draußen war.
+- **Korrektur:** Isolation pro Erinnerung; die betroffene bleibt `queued` und wird beim nächsten
+  Lauf erneut versucht. Gegenstück gegen den Totalausfall: nach fünf Fehlern hintereinander bricht
+  der Lauf ab, statt 40 × in den SMTP-Timeout zu laufen. `failed` steht im Report, im Protokoll, in
+  der API-Antwort und in der Oberfläche.
+- **Nachweis:** zwei Unit-Tests in `Wm.Tests/ReminderServiceTests.cs` (eine abgelehnte Adresse
+  blockiert die übrigen nicht; bei dauerhaftem Ausfall Abbruch nach fünf Fehlern).
+- **Status:** behoben
+
+#### Z-06 · Ein kaputter Wartungsplan konnte einem Betrieb dauerhaft alle Aufgaben nehmen
+- **Stelle:** `Wm.Infrastructure/Jobs/MaintenanceJobs.cs`
+- **Befund (Bestätigt, per Code-Lesung belegt):** `GenerateAllAsync` lief `foreach` über alle
+  aktiven Pläne **ohne** `try/catch` pro Plan, obwohl `ForEachOrg` die Isolation je Org direkt
+  darüber vorbildlich macht. Ein einzelner Fehler (etwa: der Plan verschwindet zwischen Aufzählung
+  und Zugriff) stoppte die Erzeugung für **alle folgenden Pläne derselben Org**. Bei einem dauerhaft
+  scheiternden Plan entstanden für den ganzen Betrieb **nie wieder** Wartungsaufgaben — jede Nacht
+  neu, sichtbar nur als eine Zeile im Containerlog.
+- **Auswirkung:** Bei gesetzlich vorgeschriebenen Wartungen der teuerste stille Ausfall im System:
+  fällige Wartungen erscheinen einfach nicht, und niemand vermisst, was nie aufgetaucht ist.
+- **Korrektur:** Isolation pro Plan mit Fehlerprotokollierung und Zähler.
+- **Status:** behoben
+- **Ehrliche Einordnung:** Kein Test. Die Fehlersituation (Plan verschwindet mitten im Job) ist auf
+  dieser Ebene nur mit erheblichem Aufwand herzustellen; die Isolation entspricht wörtlich dem
+  Muster, das `ForEachOrg` und `ContractBillingService.RunDueAsync` im selben Repo bereits
+  verwenden und das dort getestet ist. **Glaube ich** (kein Repro) — bewusst so ausgewiesen.
+
+### C — Mittel
+
+#### Z-07 · CSV-Import warf 500 bei einer leeren Datei, und die Oberfläche schwieg
+- **Stellen:** `Wm.Api/Crm/CsvEndpoints.cs`, `frontend/src/pages/Kunden.tsx`,
+  `frontend/src/pages/Auswertungen.tsx`
+- **Befund (Bestätigt):** `CsvReader.Parse` wirft `InvalidDataException` („Die Datei enthält keine
+  Datenzeilen."), gefangen wurde nur `ArgumentException` — reine Nutzereingabe kam also als
+  **500** zurück. Dazu die Frontend-Hälfte: Import und **beide** CSV-Exporte hatten keinen
+  Fehlerzweig (`try/finally` ohne `catch`). Der Knopf sprang zurück, `onSettled` leerte das
+  Datei-Feld, keine Meldung — der Nutzer wählte dieselbe Datei erneut und bekam wieder nichts.
+- **Korrektur:** 422 statt 500; Fehleranzeige mit `role="alert"` für Import und beide Exporte.
+- **Status:** behoben
+
+#### Z-08 · Der Protokoll-Abschluss beim Kunden scheiterte lautlos
+- **Stelle:** `frontend/src/pages/Protokoll.tsx`
+- **Befund (Bestätigt):** Nur echte Netzfehler gehen in die Outbox; 422 („Protokoll unvollständig",
+  eine Position ohne Ergebnis) und 409 („schon abgeschlossen") warfen durch — ohne `isError`-Zweig.
+  Beim Tippen auf „Abschließen & einfrieren" passierte **nichts**: Dialog blieb stehen, Knopf wurde
+  wieder aktiv.
+- **Auswirkung:** Das ist die zentrale Handlung der Technikerarbeit, ausgeführt beim Kunden vor Ort.
+  Er versucht es erneut, gibt auf, fährt weg — die Wartung gilt als nicht abgeschlossen.
+- **Korrektur:** Fehleranzeige mit der Servermeldung.
+- **Status:** behoben
+
+#### Z-09 · Scheiternde Verschlüsselung ließ einen Klartext-Dump der Kundendatenbank liegen
+- **Stellen:** `deploy/backup.sh`, `deploy/backup-crypt-drill.sh`
+- **Befund (Bestätigt, per Drill belegt):** Die Reihenfolge war falsch: der Klartext-Dump wurde
+  **zuerst** auf den endgültigen Namen umbenannt und **danach** verschlüsselt. Scheiterte die
+  Verschlüsselung, blieb der vollständige Klartext liegen — unter einem Namen, den `restore.sh
+  latest` akzeptiert und den der Off-Site-Spiegel in den Bucket geschoben hätte. Genau das, was die
+  Verschlüsselung verhindern soll. Realistischer Auslöser: die age-Empfängerdatei fehlt, und Docker
+  legt für den Bind-Mount stillschweigend ein **leeres Verzeichnis** an.
+- **Korrektur:** erst verschlüsseln, dann final benennen. Der finale Name existiert erst, wenn der
+  Inhalt seine endgültige Form hat.
+- **Nachweis:** neuer Drill-Schritt 4b (Verzeichnis als Empfängerdatei ⇒ Exit ≠ 0, kein
+  Klartext-Dump, keine halbe Datei, Backup-Verzeichnis unverändert).
+- **Selbstkorrektur:** Dieser Prüfschritt hat im ersten Anlauf **meine eigene Reparatur** widerlegt:
+  bei Fehlschlag liefert die Kommandosubstitution einen leeren String, mein `rm -f "$tmp"` löschte
+  also nichts, und die Klartext-`*.partial` blieb liegen. Erst der zweite Anlauf ist grün. Ohne den
+  Prüfschritt hätte ich den Fix für fertig gehalten.
+- **Status:** behoben
+
+#### Z-10 · Der empfohlene Off-Site-Spiegel übertrug die verschlüsselten Backups nicht
+- **Stelle:** `deploy/offsite-sync.sh`
+- **Befund (Bestätigt, per Code-Lesung belegt):** Der Filter kannte nur
+  `wartungsmanager-*.sql.gz`. Mit age-Verschlüsselung — der in `.env.example` **empfohlenen**
+  Konfiguration — heißen die Dumps `*.sql.gz.age` und matchten nicht. Mit dem Default
+  `OFFSITE_MODE=sync` löschte rclone zusätzlich früher gespiegelte Dumps im Bucket als „überzählig".
+  Das WAL-Set wurde ungefiltert korrekt gespiegelt, was den Eindruck „läuft" verstärkte, und die
+  Ausgabe blieb „✅ Off-Site-Spiegel aktuell", Exit 0.
+- **Auswirkung:** Die empfohlene Konfiguration hatte **keine** Off-Site-Kopie der Datenbank, ohne
+  dass irgendetwas darauf hinwies. Ein Serverausfall hätte Daten und Backup gleichzeitig getroffen.
+- **Korrektur:** Filter ergänzt, plus **Gegenzählung** nach dem Lauf: liegen lokal Dumps und im Ziel
+  keine, ist der Lauf rot. Ein Filter, der nichts trifft, ist sonst von einem erfolgreichen Lauf
+  nicht zu unterscheiden — genau daran blieb der Fehler unbemerkt.
+- **Status:** behoben (die Gegenzählung selbst ist ungetestet — kein rclone-Ziel in dieser Umgebung:
+  **Glaube ich**)
+
+#### Z-11 · Ein dauerhaft scheiterndes Backup sah aus wie ein funktionierendes
+- **Stellen:** `deploy/backup.sh`, `deploy/compose.prod.yml`
+- **Befund (Bestätigt, per Code-Lesung belegt):** `dump_once || echo "…"` in einer `while true`-
+  Schleife, `restart: unless-stopped`, **kein Healthcheck**. Der Betreiber sah `backup   Up 3
+  months` — grün. Nach `BACKUP_KEEP_DAYS` hatte die Rotation zusätzlich die letzten **guten** Dumps
+  entfernt: dann existierte kein Backup mehr, und nichts hatte es gemeldet.
+- **Korrektur:** jeder erfolgreiche Dump schreibt einen Zeitstempel; ein Healthcheck wird rot,
+  sobald dieser älter als 36 Stunden ist (täglicher Lauf ⇒ ein ausgefallener Lauf ist sichtbar).
+- **Status:** behoben
+
+#### Z-13 · Geänderte Migration wurde stillschweigend nie angewandt
+- **Stelle:** `deploy/migrate.sh`
+- **Befund (Bestätigt, per Code-Lesung belegt):** Checksummen-Abweichung war nur eine **Warnung**
+  mit `continue` und Exit 0. Eine nachträglich geänderte Migration wird damit nie angewandt, der
+  Migrations-Dienst meldet Erfolg, und die API startet gegen ein Schema, das nicht zum Code passt.
+  Inkonsistent war es zudem: doppelte Nummern brechen im selben Skript hart ab.
+- **Korrektur:** harter Abbruch mit beiden Checksummen im Klartext und dem Hinweis, dass Migrationen
+  append-only sind. Escape-Luke `MIGRATE_ALLOW_CHECKSUM_DRIFT=1` für den Fall einer nachweislich
+  harmlosen Abweichung — mit dem ausdrücklichen Hinweis, dass die Datei dann weiterhin unangewandt
+  bleibt.
+- **Status:** behoben
+
+#### Z-14 · Fehlender Browser ließ das Deployment grün aussehen
+- **Stelle:** `deploy/api-entrypoint.sh`
+- **Befund (Bestätigt, per Code-Lesung belegt):** `set -e` greift in einer Pipeline nur auf den
+  letzten Befehl, und `ls` schrieb seinen Fehler nach `/dev/null` — ein fehlender Browser war
+  unsichtbar. Es blieb bei einer WARN-Zeile, der Container startete, und der Healthcheck prüft nur
+  `/health/ready` (Datenbank). Das Deployment war grün, die PDF-Erzeugung kaputt.
+- **Auswirkung:** **Jedes** Dokument dieses Produkts hängt am Renderer: Angebot, Rechnung,
+  Wartungsprotokoll, Mahnung mit Anhang, DSGVO-Auskunft. Gemerkt hätte es der Betrieb erst, als
+  jemand ein PDF braucht — im Kundengespräch.
+- **Korrektur:** lauter Startabbruch. Das Image **bringt** Chromium mit; ist der Pfad nicht
+  auflösbar, ist das Image oder die Konfiguration defekt und keine Laufzeitschwankung. Ein
+  abweichender Pfad lässt sich per `Pdf__ChromiumPath` vorgeben.
+- **Status:** behoben
+- **Abgewogen:** Readiness-Probe um Chromium erweitern wäre falsch — das nähme die ganze API aus
+  der Rotation für einen Defekt, der nur Dokumente betrifft. Der Startabbruch trifft die
+  Einmal-Entscheidung „ist dieses Image lieferfähig", nicht den Dauerbetrieb.
+
+### D — Niedrig (Anzeige-Wahrheit)
+
+| Nr. | Stelle | Befund | Status |
+|---|---|---|---|
+| Z-12 | `frontend/src/pages/Heute.tsx` | Der Vorwärm-Effekt für Checklisten hing an einem Array, das bei **jedem** Render neu entstand — er feuerte nach jedem Render erneut und stieß für jede sichtbare Aufgabe einen weiteren Abruf an. Auf einem Tagesplan mit zehn Aufgaben zehn Anfragen pro Render, dauerhaft im Hintergrund: unnötige Last auf Mobilfunk (Datenvolumen, Akku) und Server. Jetzt memoisiert, Abhängigkeit sind die IDs als String. | behoben |
+| Z-15 | `RechnungDetail.tsx`, `AngebotDetail.tsx`, `VertragDetail.tsx` | `catch { setPdfError(true) }` warf die gute Servermeldung weg und ersetzte sie durch „Bitte erneut versuchen". Bei fehlendem Browser (503 „PDF-Erzeugung nicht verfügbar") ist dieser Rat sachlich falsch — erneut versuchen hilft nicht. Jetzt trägt die Anzeige den echten Grund. | behoben |
+| Z-16 | `components/ZahlungenSektion.tsx` | Nur der Buchungsfehler war gerendert. Scheiterte das **Entfernen** einer Zahlung (409 aus dem Freeze-Trigger), verschwand die Meldung ersatzlos: die Zahlung blieb in der Liste, ohne Erklärung. Bei Geldbuchungen die Stelle, an der man dem Bildschirm glauben können muss. | behoben, Vitest-Nachweis (rot ohne Fix) |
+| Z-17 | `pages/VertragDetail.tsx` | `find(Boolean)` über drei Fehlerobjekte nahm immer den ersten gesetzten. React Query behält `error` aber bis zum nächsten Erfolg **dieser** Mutation — ein alter „Aktivieren"-Fehler überdeckte damit dauerhaft jeden späteren Fehler von „Jetzt abrechnen" oder „Kündigen". Der Nutzer las eine Meldung, die zu seiner Aktion nicht gehörte. Jetzt gewinnt die zuletzt angestoßene Mutation. | behoben |
+
+---
+
+## Was gezielt angegriffen wurde und HIELT
+
+Diese Liste gehört dazu: ein Angriff, der nichts findet, ist ein Ergebnis.
+
+- **17 von 21 Angriffen** in `MandantenAngriffTests` waren von Anfang an abgewehrt: Rechnung,
+  Angebot und Vertrag auf einen fremden Kunden (jeweils 422), Rechnung aus fremdem Angebot (404),
+  Objekt unter fremdem Kunden, Raum und Anlage unter fremdem Objekt, Wartungsplan für fremde
+  Anlage, Bestandsbewegung auf fremdes Material, Zahlung auf fremde Rechnung, Vertragsabdeckung mit
+  fremder Anlage, fremden Vertrag abrechnen, Zuweisung und Terminierung auf einen fremden
+  Techniker, Passwort eines fremden Benutzers setzen, Nachricht an einen fremden Techniker.
+- **Nummernkreise** laufen je Betrieb getrennt: zwei Betriebe stellen je ihre erste Rechnung und
+  bekommen beide die Nummer 1. Ein gemeinsamer Zähler wäre ein Informationsleck über das
+  Geschäftsvolumen anderer Betriebe und eine Lücke im eigenen Nummernkreis (GoBD).
+- **Bulk-Operationen** über `ExecuteUpdateAsync`/`ExecuteDeleteAsync` (36 Stellen geprüft) bleiben
+  im Org-Scope: alle betroffenen Entities sind `ITenantEntity`, der globale Query-Filter greift also
+  auch dort, und RLS liegt darunter.
+- **Roh-SQL-Inserts** (4 Stellen: Aufgaben-Generierung, ICS-Feed, Umterminierung, Notifications)
+  setzen `organization_id` ausdrücklich aus dem Tenant-Kontext — der SaveChanges-Interceptor greift
+  bei Roh-SQL nicht, und das ist an jeder Stelle sauber kommentiert.
+- Die **Erstprüfungs-Korrekturen** wurden stichprobenweise gegengeprüft: Zeitzonen-Tagesgrenze,
+  Passwort-Reset samt Session-Widerruf, Vertrags-Doppelabrechnung, Kunden-Export-Rechte,
+  PDF-Nichtverfügbarkeit — alle weiterhin grün, keine Regression.
+
+---
+
+## Offen aus der Erstprüfung
+
+- **Z-5 (Erstprüfung):** Ablauf + Widerruf für den Verschiebe-Token. Entscheidung steht
+  („umsetzen mit Übergangsfrist, beide Formate akzeptieren"), noch nicht umgesetzt.
+- **Zwei Punkte, die kein Code lösen kann:** ein zweites Admin-Konto anlegen (ohne Admin gibt es
+  keine Passwort-Wiederherstellung), und die Backup-/Restore-/PITR-Übungen selbst fahren. Der
+  Restore- und der Verschlüsselungs-Drill sind in dieser Etappe **echt gelaufen** und grün; der
+  PITR-Drill steht noch aus.

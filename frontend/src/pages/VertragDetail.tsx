@@ -24,7 +24,11 @@ export default function VertragDetail() {
   const [kuendigenOffen, setKuendigenOffen] = useState(false)
   const [kuendigungsnotiz, setKuendigungsnotiz] = useState('')
   const [pdfBusy, setPdfBusy] = useState(false)
-  const [pdfError, setPdfError] = useState(false)
+  // Zweitprüfung Etappe 1 (Z-15): vorher ein bool — die gute Servermeldung wurde weggeworfen und
+  // durch „Bitte erneut versuchen" ersetzt. Bei fehlendem Browser (503 „PDF-Erzeugung nicht
+  // verfügbar") ist dieser Rat sachlich falsch: erneut versuchen hilft nicht, der Dienst fehlt.
+  // Jetzt trägt die Anzeige den echten Grund.
+  const [pdfError, setPdfError] = useState<string | null>(null)
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['contract', id] })
@@ -39,7 +43,7 @@ export default function VertragDetail() {
   const billNow = useMutation({ mutationFn: () => contractsApi.billNow(id), onSuccess: invalidate })
 
   async function pdfLaden() {
-    setPdfBusy(true); setPdfError(false)
+    setPdfBusy(true); setPdfError(null)
     try {
       const blob = await contractsApi.downloadPdf(id)
       const url = URL.createObjectURL(blob)
@@ -50,8 +54,8 @@ export default function VertragDetail() {
       a.click()
       a.remove()
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
-    } catch {
-      setPdfError(true)
+    } catch (e) {
+      setPdfError(e instanceof ApiError ? e.message : 'Das PDF konnte nicht erzeugt werden. Bitte erneut versuchen.')
     } finally {
       setPdfBusy(false)
     }
@@ -130,17 +134,25 @@ export default function VertragDetail() {
           {pdfBusy ? 'PDF wird erzeugt …' : 'PDF herunterladen'}
         </button>
       </div>
-      {pdfError && <p role="alert" className="mt-2 text-sm text-(--color-overdue)">PDF konnte nicht erstellt werden.</p>}
+      {pdfError !== null && <p role="alert" className="mt-2 text-sm text-(--color-overdue)">{pdfError}</p>}
       {billNow.isSuccess && !billNow.isPending && (
         <p role="status" className="mt-2 text-sm text-(--color-ok)">Rechnung erstellt ✓ Nächste Abrechnung: {formatDate(c.nextInvoiceOn)}</p>
       )}
-      {(activate.isError || billNow.isError || cancel.isError) && (
-        <p role="alert" className="mt-2 text-sm text-(--color-overdue)">
-          {[activate.error, billNow.error, cancel.error].find(Boolean) instanceof ApiError
-            ? ([activate.error, billNow.error, cancel.error].find(Boolean) as ApiError).message
-            : 'Aktion fehlgeschlagen.'}
-        </p>
-      )}
+      {/* Zweitprüfung Etappe 1 (Z-17): `find(Boolean)` über drei Fehlerobjekte nahm immer den
+          ERSTEN, der gesetzt war — React Query behält error aber bis zum nächsten Erfolg DIESER
+          Mutation. Ein alter „Aktivieren"-Fehler überdeckte damit dauerhaft jeden späteren Fehler
+          von „Jetzt abrechnen" oder „Kündigen": der Nutzer las eine Meldung, die zu seiner Aktion
+          nicht gehörte. Jetzt gewinnt die ZULETZT angestoßene Mutation (submittedAt). */}
+      {(activate.isError || billNow.isError || cancel.isError) && (() => {
+        const neuester = [activate, billNow, cancel]
+          .filter((m) => m.isError)
+          .sort((a, b) => b.submittedAt - a.submittedAt)[0]
+        return (
+          <p role="alert" className="mt-2 text-sm text-(--color-overdue)">
+            {neuester.error instanceof ApiError ? neuester.error.message : 'Aktion fehlgeschlagen.'}
+          </p>
+        )
+      })()}
 
       {kuendigenOffen && (
         <div className="mt-3 rounded-lg border border-(--color-warn) bg-(--color-surface-raised) p-3">

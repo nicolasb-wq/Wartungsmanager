@@ -112,6 +112,16 @@ export default function ZahlungenSektion({ d }: { d: InvoiceDetail }) {
           {add.error instanceof ApiError ? add.error.message : 'Buchen fehlgeschlagen.'}
         </p>
       )}
+      {/* Zweitprüfung Etappe 1 (Z-16): Nur der Buchungsfehler wurde angezeigt. Scheiterte das
+          ENTFERNEN einer Zahlung — realistisch mit 409 aus dem Freeze-Trigger, wenn die Rechnung
+          nicht mehr änderbar ist —, verschwand die Meldung ersatzlos: die Zahlung blieb in der
+          Liste stehen, ohne Erklärung. Bei Geldbuchungen ist genau das die Stelle, an der man dem
+          Bildschirm glauben können muss. */}
+      {remove.isError && (
+        <p role="alert" className="mt-1 text-sm text-(--color-overdue)">
+          {remove.error instanceof ApiError ? remove.error.message : 'Die Zahlung konnte nicht entfernt werden.'}
+        </p>
+      )}
     </div>
   )
 }

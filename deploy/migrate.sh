@@ -49,8 +49,23 @@ for f in $(ls "$MIGRATIONS_DIR"/*.sql | LC_ALL=C sort); do
 
   if [ -n "$seen" ]; then
     if [ "$seen" != "$sum" ]; then
-      echo "!! WARNUNG: $name wurde nach dem Anwenden GEÄNDERT (Checksumme weicht ab)."
-      echo "   Migrationen sind append-only — statt Ändern eine neue Migration anlegen."
+      # Zweitprüfung Etappe 1 (Z-13): Das war nur eine WARNUNG mit `continue` und Exit 0. Folge:
+      # eine nachträglich geänderte Migration wird NIE angewandt, der Migrations-Dienst meldet
+      # Erfolg, und die API startet gegen ein Schema, das nicht zum Code passt — der Fehler zeigt
+      # sich erst irgendwann als merkwürdiges Verhalten im Betrieb. Inkonsistent war es zudem:
+      # doppelte Nummern brechen im selben Skript hart ab. Ein Schema-Zweifel ist ein
+      # Startabbruch, keine Randnotiz.
+      echo "❌ $name wurde nach dem Anwenden GEÄNDERT (Checksumme weicht ab)." >&2
+      echo "   Migrationen sind append-only: die Änderung gehört in eine NEUE Datei." >&2
+      echo "   In der Datenbank steht: $seen" >&2
+      echo "   Auf der Platte steht:   $sum" >&2
+      echo "   Ist die Abweichung nachweislich harmlos (z. B. nur Kommentar/Formatierung), kann" >&2
+      echo "   der Lauf mit MIGRATE_ALLOW_CHECKSUM_DRIFT=1 erzwungen werden — dann bleibt die" >&2
+      echo "   Datei aber weiterhin UNANGEWANDT." >&2
+      if [ "${MIGRATE_ALLOW_CHECKSUM_DRIFT:-0}" != "1" ]; then
+        exit 1
+      fi
+      echo "!! MIGRATE_ALLOW_CHECKSUM_DRIFT=1 — Abweichung wird auf ausdrückliche Anweisung ignoriert." >&2
     fi
     skipped=$((skipped+1))
     continue
