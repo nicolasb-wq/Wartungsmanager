@@ -9,6 +9,7 @@ import { tasksApi } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import type { BulkScheduleOutcome, Technician } from '../api/types'
 import { statusLabel } from '../lib/ampel'
+import { ListSkeleton, LoadError } from '../components/ListStates'
 import {
   bookedMinutes, durationMinutes, formatHours, localDay, localTime, shiftDay, slotIso,
   termineFor, utilizationPct, weekDays, weekdayLabel, type Termin,
@@ -89,7 +90,8 @@ export default function Plan() {
   const qc = useQueryClient()
   const { isOffice } = useAuth()   // Umterminieren ist Büro/Dispo (ADR-0014); Techniker sieht den Kalender nur lesend
   const HEUTE = localDay(new Date())   // lokaler Tag im Render (kein Modul-Konstant, das über Mitternacht veraltet)
-  const { data: tasks } = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
+  const aufgabenQ = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
+  const tasks = aufgabenQ.data
   const { data: techniker } = useQuery({ queryKey: ['technicians'], queryFn: tasksApi.technicians })
   const [ansicht, setAnsicht] = useState<'tag' | 'woche'>('tag')
   const [tag, setTag] = useState(HEUTE)
@@ -161,12 +163,21 @@ export default function Plan() {
         </div>
       </div>
 
+      {/* Zweitprüfung Etappe 2 (Z-18): Der Einsatzplan hatte nur Leerzustände. Ein Ladefehler
+          erschien als „Keine Termine in dieser Woche." — die Dispo hätte einen leeren Kalender
+          geglaubt und Termine doppelt vergeben. */}
+      {aufgabenQ.isPending && <ListSkeleton rows={4} label="Termine werden geladen …" />}
+      {aufgabenQ.isError && (
+        <LoadError message="Die Termine konnten nicht geladen werden — dieser Plan ist unvollständig."
+          onRetry={() => void aufgabenQ.refetch()} />
+      )}
+
       {(techniker ?? []).length === 0 && (
         <p className="mt-4 text-(--color-ink-muted)">
           Noch keine Techniker. Unter „Einstellungen → Benutzer" anlegen.
         </p>
       )}
-      {(techniker ?? []).length > 0 && alleTermine === 0 && (
+      {aufgabenQ.isSuccess && (techniker ?? []).length > 0 && alleTermine === 0 && (
         <p className="mt-4 text-(--color-ink-muted)">
           Keine Termine in {ansicht === 'woche' ? 'dieser Woche' : 'an diesem Tag'}.
         </p>

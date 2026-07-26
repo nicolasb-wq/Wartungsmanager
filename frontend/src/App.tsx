@@ -148,7 +148,16 @@ export default function App() {
   const leafStyle = ({ isActive }: { isActive: boolean }) => `${base} ${isActive ? activeCls : idleCls}`
 
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[13rem_1fr]">
+    // Zweitprüfung Etappe 2 (Z-20): `1fr` hat implizit `min-width: auto` — die Spalte wächst also
+    // bis zur min-content-Breite ihres Inhalts und schiebt das Layout über den Viewport hinaus.
+    // Gemessen: Tablet im Hochformat (820 px) 184 px Überlauf auf „Aufgaben", Handy im Querformat
+    // (844 px) 160 px. Die Seite scrollte dort HORIZONTAL — genau der klassische
+    // „auf dem Tablet kaputt"-Fehler, den die eigene Design-Regel ausschließt (breite Tabellen
+    // scrollen in ihrem eigenen Container, nie das Dokument). Der bestehende responsive-e2e hat es
+    // nicht gefunden, weil er nur die Übersicht prüft; die breiten Tabellenseiten waren nie in
+    // einer schmalen Sidebar-Ansicht gemessen worden. `minmax(0,1fr)` erlaubt der Spalte, unter
+    // min-content zu schrumpfen — dann greift das `overflow-x-auto` der Tabellen-Container.
+    <div className="min-h-dvh md:grid md:grid-cols-[13rem_minmax(0,1fr)]">
       {/* Skip-Link (A11y): erste Tab-Station, springt an den Hauptinhalt. */}
       <a href="#hauptinhalt" className="skip-link">Zum Inhalt springen</a>
       {/* Sidebar (Desktop) */}
@@ -258,8 +267,12 @@ export default function App() {
         {entries.map((e) => {
           // min-w-0: Tabs dürfen unter ihre Wortbreite schrumpfen (Text bricht um),
           // sonst überliefe die Leiste bei vielen Einträgen horizontal (ADR-0051).
+          // Zweitprüfung Etappe 2 (Z-19): Die Tabs waren gemessen 56×40 px — unter den 44 px, die
+          // Apple HIG und Android (48 dp) als Mindestgröße für Touch-Ziele nennen. Das ist die
+          // Leiste, die der Monteur mit dem Daumen bedient, oft im Handschuh und auf der Leiter.
+          // min-h-11 = 44 px, flex/items-center hält den umbrechenden Text dabei mittig.
           const cls = (active: boolean) =>
-            `min-w-0 flex-1 px-0.5 py-3 text-center text-xs ${
+            `flex min-h-11 min-w-0 flex-1 items-center justify-center px-0.5 py-2 text-center text-xs ${
               active ? 'font-semibold text-(--color-accent)' : 'text-(--color-ink-muted)'}`
           return isGroup(e) ? (
             <NavLink key={e.label} to={e.children[0].to} className={cls(activeGroup === e)}>

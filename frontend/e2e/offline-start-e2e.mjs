@@ -64,7 +64,33 @@ try {
   await ctx.setOffline(true)
   await page.waitForFunction(() => navigator.onLine === false, null, { timeout: 5000 })
   await page.getByRole('button', { name: 'Offline starten' }).click()
-  await page.waitForSelector('text=Wartungsprotokoll', { timeout: 15000 })
+  // Zweitprüfung Etappe 2: Dieser Schritt ist im GESAMTLAUF zweimal in einen Timeout gelaufen,
+  // isoliert und im reinen E2E-Lauf aber jedes Mal grün — auch unter erzwungener CPU-Last.
+  // Die Ursache ist offen. Statt die Wartezeit hochzudrehen oder einen Retry einzubauen (beides
+  // würde den Befund verstecken), sammelt der Fehlerfall hier BEWEISE: den sichtbaren Seitentext,
+  // die URL und den Zustand der Outbox. Steht dort die Meldung „offline noch nie geöffnet", ist es
+  // der Checklisten-Cache; steht dort nichts, hängt der Start selbst.
+  try {
+    await page.waitForSelector('text=Wartungsprotokoll', { timeout: 15000 })
+  } catch (e) {
+    const url = page.url()
+    const text = ((await page.locator('#hauptinhalt').textContent()) ?? '').replace(/\s+/g, ' ').slice(0, 400)
+    const outbox = await page.evaluate(() => new Promise((res) => {
+      const q = indexedDB.open('wm-offline')
+      q.onsuccess = () => {
+        const db = q.result
+        if (!db.objectStoreNames.contains('outbox')) return res('kein outbox-Store')
+        const t = db.transaction('outbox', 'readonly').objectStore('outbox').getAll()
+        t.onsuccess = () => res(t.result.map((x) => x.kind).join('+') || '(leer)')
+        t.onerror = () => res('Lesefehler')
+      }
+      q.onerror = () => res('open-Fehler')
+    })).catch(() => 'nicht lesbar')
+    console.log(`  [DIAGNOSE] URL=${url}`)
+    console.log(`  [DIAGNOSE] Outbox=${outbox}`)
+    console.log(`  [DIAGNOSE] Seitentext="${text}"`)
+    throw e
+  }
   const protocolId = await page.evaluate(() => location.pathname.split('/').pop())
   check(!!protocolId, `Offline-Protokoll lokal gestartet (${protocolId?.slice(0, 8)}…)`)
 

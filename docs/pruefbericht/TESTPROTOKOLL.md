@@ -224,3 +224,49 @@ Zwei Korrekturen dieser Etappe haben **meine eigenen** Fehler aufgedeckt:
 - **Der neue Drill-Schritt 4b hat meine erste Fassung von Z-09 widerlegt.** Bei Fehlschlag liefert
   die Kommandosubstitution einen leeren String; mein `rm -f "$tmp"` löschte deshalb nichts, und der
   Klartext blieb als `*.partial` liegen. Ohne den Prüfschritt hätte ich den Fix als fertig gemeldet.
+
+---
+
+## 8. Etappe 2 — und der Fehlschlag, der jetzt reproduzierbar ist
+
+### Läufe
+
+| Ebene | Ergebnis |
+|---|---|
+| SQL-Suiten | grün |
+| .NET-Integration | 321 grün |
+| .NET-Unit | 277 grün |
+| Frontend-Typecheck (`tsc -b`) | grün |
+| Vitest | 225 grün |
+| Gesammelte E2E | 30 von 31 grün — `offline-start-e2e` rot |
+| Neuer Gerätetest `geraete-zustaende-e2e` | 30 Prüfungen grün (nach drei echten Befunden: Z-18, Z-19, Z-20) |
+
+### `offline-start-e2e`: Stand der Aufklärung
+
+Ehrlicher Zwischenstand statt einer Behauptung:
+
+| Kontext | Ergebnis |
+|---|---|
+| Vollauf `run-all-tests.sh` (Etappe-1-Basislauf) | **rot** |
+| Vollauf `run-all-tests.sh` (Etappe-2-Abschlusslauf) | **rot** |
+| Nur dieser Test (`FILTER=offline-start`) | grün |
+| Kompletter E2E-Lauf ohne .NET-Ebenen | grün |
+| Nur dieser Test unter 6 Endlosschleifen auf 4 Kernen | **grün** |
+
+Damit ist eines widerlegt: **reine CPU-Last erklärt es nicht.** Was den Vollauf sonst unterscheidet,
+weiß ich nicht — die Datenbank wird vom E2E-Runner ohnehin gedroppt und neu migriert, und jedes
+E2E-Skript startet einen eigenen Browser mit eigenem Kontext.
+
+Geprüft und verworfen: blockierter IndexedDB-Upgrade durch die Testverbindungen (die App öffnet mit
+fester Version 6 beim Modulstart, also vor dem Test — ohne `versionchange` kann nichts blockieren);
+Zustand aus einem Vortest (eigener Browser je Skript); Z-12 als Ursache (der Fehlschlag trat schon
+VOR dieser Korrektur auf).
+
+**Was ich stattdessen getan habe:** Der Fehlerfall sammelt jetzt Beweise — URL, Inhalt der Outbox
+und den sichtbaren Seitentext. Steht dort beim nächsten Mal „offline noch nie geöffnet", ist es der
+Checklisten-Cache; steht dort nichts, hängt der Start selbst. Die Wartezeit ist **nicht** erhöht und
+es gibt **keinen** Retry: beides würde den Befund verstecken, und der Auftrag verbietet genau das.
+
+**Konsequenz für den Merge:** Der Gesamtlauf ist damit **rot**. Nach der Regel „kein Merge von rotem
+Stand" bleibt die Arbeit auf `release/plattform-final` stehen, bis dieser Test erklärt und behoben
+ist. Der Branch ist gepusht und einsehbar.

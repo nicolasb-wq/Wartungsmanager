@@ -314,3 +314,95 @@ Diese Liste gehört dazu: ein Angriff, der nichts findet, ist ein Ergebnis.
   keine Passwort-Wiederherstellung), und die Backup-/Restore-/PITR-Übungen selbst fahren. Der
   Restore- und der Verschlüsselungs-Drill sind in dieser Etappe **echt gelaufen** und grün; der
   PITR-Drill steht noch aus.
+
+---
+
+## Etappe 2 — Design- und Gerätecheck
+
+### Methode, ehrlich getrennt
+
+| Was | Wie geprüft |
+|---|---|
+| Navigation, Überlauf, Touch-Ziele | **automatisiert gemessen** im echten Chromium, 5 Formate × beide Ausrichtungen (`geraete-zustaende-e2e.mjs`) |
+| Vier Zustände je Ansicht | **Code-Analyse aller 24 Seiten** + automatisierter Nachweis für die drei kritischsten |
+| Barrierefreiheit | axe-core (bestand schon vorher), hell und dunkel |
+| Kamera, Finger-Unterschrift, Sonnenlicht, Handschuhe, Systemschriftgröße, schwaches Netz, Drucken | **nicht geprüft** — Hardware/Umgebung. Steht in `GERAETE-CHECKLISTE.md` |
+
+### A — Kritisch
+
+#### Z-18 · Ein Ladefehler wurde als „nichts zu tun" ausgegeben
+- **Stellen:** `pages/Heute.tsx`, `pages/Aufgaben.tsx`, `pages/Plan.tsx`, `pages/Verkaufschancen.tsx`
+- **Befund (Bestätigt, per Browser-Test belegt):** Vier datenladende Ansichten lasen nur `data` und
+  fielen auf `?? []` zurück — es gab **weder Lade- noch Fehlerzustand**. Ein gescheiterter Abruf war
+  damit von „keine Daten" nicht zu unterscheiden:
+  - `Heute` (Technikerseite): „**Keine zugewiesenen Aufgaben. 🎉**"
+  - `Aufgaben` (Dispo): „Keine Aufgaben für diese Filter."
+  - `Plan`: „Keine Termine in dieser Woche."
+  - `Verkaufschancen`: „Noch keine Mängel erfasst."
+- **Auswirkung:** Auf der Technikerseite die schädlichste Verwechslung im ganzen System — der
+  Monteur liest „alles erledigt" und fährt heim, obwohl Wartungen offen sind. In der Dispo führt es
+  zu Doppelvergabe von Terminen, bei den Verkaufschancen verschwinden offene Angebote so, dass
+  niemand sie vermisst. Die eigene Design-Regel sagt dazu wörtlich: „Jede Liste und jede
+  datenladende Ansicht braucht vier Zustände. Fehlt einer = nicht fertig."
+  Bemerkenswert: der Read-Cache dokumentiert die Absicht seit Langem („die UI zeigt „offline, noch
+  nie geladen""), nur hatte sie niemand umgesetzt.
+- **Korrektur:** Lade- und Fehlerzustand über die gemeinsamen Komponenten (`ListSkeleton`,
+  `LoadError` mit „Erneut versuchen") — also gleiche Sprache wie die sechs Listen, die es richtig
+  machten. Bei `Heute`/`Aufgaben` unterscheidet die Meldung zusätzlich „offline und noch nie
+  geladen" von „Abruf fehlgeschlagen", weil der Read-Cache genau dann wirft. `Aufgaben` trennt jetzt
+  auch die beiden Leerfälle (gar keine Daten vs. keine Treffer für die Filter).
+- **Nachweis:** `geraete-zustaende-e2e.mjs` bricht die API-Antwort im Browser ab und prüft, dass der
+  Fehlerzustand erscheint, „Erneut versuchen" da ist und der jeweilige Leer-Satz **nicht**.
+- **Beim Testschreiben gelernt:** Der Fehlerzustand greift nur beim **ersten** Laden. React Query
+  behält bei einem gescheiterten Refetch die vorhandenen Daten und bleibt auf `status: 'success'` —
+  die Liste zeigt dann den letzten Stand statt eines Fehlers. Das ist als Verhalten vertretbar
+  (Daten sind besser als eine Fehlerseite), aber der Nutzer erfährt nicht, dass er Veraltetes sieht.
+  **Bewusst zurückgestellt**, nicht vergessen: ein „Stand von …"-Hinweis wäre die richtige Lösung,
+  gehört aber nicht in einen Fehlerzustand-Fix.
+- **Status:** behoben
+
+### B — Hoch
+
+#### Z-20 · Auf Tablet-Hochformat und Handy-Querformat scrollte die ganze Seite seitwärts
+- **Stelle:** `App.tsx` (Shell-Grid)
+- **Befund (Bestätigt, gemessen):** `md:grid-cols-[13rem_1fr]` — ein `1fr`-Track hat implizit
+  `min-width: auto` und wächst bis zur min-content-Breite seines Inhalts. Auf der breiten
+  Aufgaben-Tabelle schob das das Layout über den Viewport: **Tablet hochkant (820 px) 184 px
+  Überlauf, Handy quer (844 px) 160 px**. Die `overflow-x-auto`-Container der Tabellen waren korrekt
+  gesetzt, konnten aber nicht greifen, weil die Grid-Spalte nicht schrumpfen durfte.
+- **Auswirkung:** Genau der Fehler, den die eigene Regel ausschließt („breite Tabellen scrollen in
+  ihrem eigenen Container, nie das Dokument"). Auf dem Tablet — dem Gerät der Dispo — wandert die
+  Navigation beim Scrollen aus dem Bild.
+- **Warum es niemand gefunden hat:** `responsive-e2e` prüft Überlauf nur auf der Übersichtsseite.
+  Die breiten Tabellenseiten waren in einer schmalen Sidebar-Ansicht nie gemessen worden.
+- **Korrektur:** `minmax(0,1fr)`. Nach der Änderung Δ = 0 px in allen fünf Formaten.
+- **Status:** behoben
+
+#### Z-19 · Touch-Ziele unter der Mindestgröße, ausgerechnet im Feld
+- **Stellen:** `App.tsx` (Tab-Leiste), `pages/Heute.tsx` (Techniker-Auswahl)
+- **Befund (Bestätigt, gemessen):** Tab-Leiste **56 × 40 px**, Techniker-Auswahl **31 px** hoch.
+  Vorgabe: 44 px (Apple HIG), Android nennt 48 dp. Betroffen ist die Leiste, die der Monteur mit dem
+  Daumen bedient, oft im Handschuh und auf der Leiter, und die Auswahl direkt darüber.
+- **Korrektur:** beide auf `min-h-11` (44 px); bei den Tabs hält `flex items-center` den
+  umbrechenden Text mittig, ohne die Leiste höher zu machen als nötig.
+- **Nachweis:** gemessene Boundingbox im Test, nicht die CSS-Klasse.
+- **Status:** behoben
+
+### Was geprüft wurde und hielt
+
+- **Vier Zustände vollständig** bei den sechs Listenseiten, die die gemeinsamen Komponenten nutzen
+  (Kunden, Angebote, Rechnungen, Offene Posten, Verträge, Lager) — inklusive der Unterscheidung
+  „leer" vs. „leer nach Filterung" bei Kunden.
+- **Navigationsumschaltung** korrekt in allen fünf Formaten und beiden Ausrichtungen.
+- **axe-core** ohne blockierende Verstöße, hell und dunkel (unverändert seit der Erstprüfung).
+- **Safe-Area** (Notch/Home-Indikator) im CSS gesetzt und verwendet — **Code-Prüfung, kein echtes
+  Gerät**; so steht es auch in der Checkliste.
+
+### Eigener Fehler in dieser Etappe
+
+Ich habe die Frontend-Typprüfung mehrfach mit `npx tsc --noEmit` gefahren und daraus „Typecheck ok"
+gemeldet. Das war **wertlos**: die Wurzel-`tsconfig.json` ist eine reine Referenz-Datei mit
+`"files": []`, `tsc --noEmit` prüft damit **nichts**. Aufgefallen ist es, weil ein fehlender Import
+in `Plan.tsx` durchging. Das Prüftor der Suite ist in Ordnung — es benutzt `tsc -b` (Projektreferenzen,
+prüft `src`) und findet den Fehler sofort. Ich habe danach alle Frontend-Änderungen dieser Sitzung mit
+`tsc -b --force` erneut geprüft: sauber. Aber „geprüft" hieß bei mir eine Zeit lang „nicht geprüft".

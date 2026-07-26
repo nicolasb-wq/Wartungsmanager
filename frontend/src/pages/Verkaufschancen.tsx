@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { protocolsApi, quotesApi } from '../api'
 import { useAuth } from '../auth/AuthContext'
+import { ListSkeleton, LoadError } from '../components/ListStates'
 import { ApiError } from '../api/http/client'
 import type { DefectStatus , DefectSeverity} from '../api/types'
 import { DEFECT_TRANSITIONS } from '../lib/defectTransitions'
@@ -22,7 +23,8 @@ export default function Verkaufschancen() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { isOffice } = useAuth()   // Status-Nachverfolgung ist Büro/Dispo (ADR-0014)
-  const { data: defects } = useQuery({ queryKey: ['defects'], queryFn: protocolsApi.listDefects })
+  const maengelQ = useQuery({ queryKey: ['defects'], queryFn: protocolsApi.listDefects })
+  const defects = maengelQ.data
   const setStatus = useMutation({
     mutationFn: (p: { id: string; status: DefectStatus }) =>
       protocolsApi.setDefectStatus(p.id, p.status),
@@ -46,6 +48,14 @@ export default function Verkaufschancen() {
       </p>
       {defects?.length === 0 && (
         <p className="mt-4 text-(--color-ink-muted)">Noch keine Mängel erfasst.</p>
+      )}
+      {/* Zweitprüfung Etappe 2 (Z-18): Ohne Lade- und Fehlerzustand erschien ein Ladefehler als
+          „Noch keine Mängel erfasst." — offene Verkaufschancen wären unsichtbar geblieben, und
+          zwar so, dass niemand sie vermisst. */}
+      {maengelQ.isPending && <ListSkeleton rows={3} label="Mängel werden geladen …" />}
+      {maengelQ.isError && (
+        <LoadError message="Die Mängel konnten nicht geladen werden."
+          onRetry={() => void maengelQ.refetch()} />
       )}
       {setStatus.isError && (
         <p role="alert" className="mt-3 rounded-lg border border-(--color-overdue) bg-(--color-surface-raised) p-3 text-sm text-(--color-overdue)">

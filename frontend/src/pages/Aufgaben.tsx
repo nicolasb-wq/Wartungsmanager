@@ -32,10 +32,11 @@ export default function Aufgaben() {
   const taskSync = useTaskSync()
   // Offline-fähig (ADR-0033): Liste aus dem Read-Cache + ausstehende Umterminierungen
   // als Overlay, damit die Aufgaben im Funkloch sichtbar UND umterminierbar sind.
-  const { data: tasks } = useQuery({
+  const aufgabenQ = useQuery({
     queryKey: ['tasks'], networkMode: 'always',
     queryFn: () => cachedTaskList().then(offlineTasks.overlay),
   })
+  const tasks = aufgabenQ.data
   // Ids mit ausstehender Umterminierung (für die „wird synchronisiert"-Markierung).
   const { data: pendingIds } = useQuery({
     queryKey: ['taskPending', taskSync.pending], networkMode: 'always',
@@ -339,9 +340,33 @@ export default function Aufgaben() {
             </tr>
           </thead>
           <tbody>
-            {gefiltert.length === 0 && (
+            {/* Zweitprüfung Etappe 2 (Z-18): Es gab nur diesen einen Zustand. Ein Ladefehler
+                erschien als „Keine Aufgaben für diese Filter." — die Dispo hätte geglaubt, es
+                stehe nichts an. Jetzt sind Laden, Fehler und die beiden Leerfälle
+                (gar keine Daten vs. keine Treffer für die Filter) unterscheidbar. */}
+            {aufgabenQ.isPending && (
+              <tr><td className="p-3" colSpan={7}>
+                <span role="status" className="text-(--color-ink-muted)">Aufgaben werden geladen …</span>
+              </td></tr>
+            )}
+            {aufgabenQ.isError && (
+              <tr><td className="p-3" colSpan={7}>
+                <span role="alert" className="text-sm text-(--color-warn)">
+                  {online
+                    ? 'Die Aufgaben konnten nicht geladen werden — diese Liste ist unvollständig.'
+                    : 'Offline und noch kein gespeicherter Stand vorhanden.'}{' '}
+                </span>
+                <button onClick={() => void aufgabenQ.refetch()}
+                  className="rounded border border-(--color-line) px-2 py-1 text-sm font-medium hover:border-(--color-accent)">
+                  Erneut versuchen
+                </button>
+              </td></tr>
+            )}
+            {aufgabenQ.isSuccess && gefiltert.length === 0 && (
               <tr><td className="p-3 text-(--color-ink-muted)" colSpan={7}>
-                Keine Aufgaben für diese Filter.
+                {(tasks ?? []).length === 0
+                  ? 'Noch keine Aufgaben vorhanden. Sie entstehen aus den Wartungsplänen der Anlagen.'
+                  : 'Keine Aufgabe passt zu diesen Filtern.'}
               </td></tr>
             )}
             {gefiltert.map((t) => {

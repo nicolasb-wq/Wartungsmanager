@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import { getCachedChecklist, offlineProtocols } from '../api/offline'
 import { cachedTaskList, cachedTechnicians, useOnline } from '../api/offlineReads'
 import { useAuth } from '../auth/AuthContext'
+import { ListSkeleton, LoadError } from '../components/ListStates'
 import { localDay } from '../lib/plan'
 import { OfflineChecklistMissingError } from '../lib/offlineProtocol'
 import type { ChecklistItemTemplate, MaintenanceTask } from '../api/types'
@@ -22,9 +23,10 @@ export default function Heute() {
   const { data: techniker } = useQuery({
     queryKey: ['technicians'], queryFn: cachedTechnicians, networkMode: 'always',
   })
-  const { data: tasks } = useQuery({
+  const aufgabenQ = useQuery({
     queryKey: ['tasks'], queryFn: cachedTaskList, networkMode: 'always',
   })
+  const tasks = aufgabenQ.data
   const [wer, setWer] = useState('')
   const [starting, setStarting] = useState<string | null>(null)
   const [startFehler, setStartFehler] = useState<string | null>(null)
@@ -90,8 +92,10 @@ export default function Heute() {
     <section className="mx-auto max-w-xl">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">Heute</h1>
+        {/* Z-19: gemessen 31 px hoch — zu klein für einen Finger, und das auf der Seite, die im
+            Feld bedient wird. min-h-11 = 44 px (Apple HIG; Android nennt 48 dp). */}
         <select value={wer} onChange={(e) => setWer(e.target.value)} aria-label="Techniker"
-          className="rounded border border-(--color-line) bg-(--color-surface-raised) px-2 py-1.5 text-sm">
+          className="min-h-11 rounded border border-(--color-line) bg-(--color-surface-raised) px-2 py-1.5 text-sm">
           {techniker?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
       </div>
@@ -108,7 +112,22 @@ export default function Heute() {
         </p>
       )}
 
-      {meine.length === 0 && (
+      {/* Zweitprüfung Etappe 2 (Z-18): Diese Seite hatte NUR den Leerzustand. Bei einem
+          Ladefehler stand hier „Keine zugewiesenen Aufgaben. 🎉" — ein Fehler wurde also als
+          „alles erledigt" ausgegeben. Für den Techniker im Feld ist das die schädlichste
+          Verwechslung im ganzen System: er fährt heim, obwohl Wartungen offen sind.
+          Der Read-Cache wirft nur, wenn es AUCH keinen gespeicherten Stand gibt — die Meldung
+          benennt darum genau diesen Fall. Regel „Zustände sind Pflicht" (ui-design.md). */}
+      {aufgabenQ.isPending && <ListSkeleton rows={3} label="Aufgaben werden geladen …" />}
+      {aufgabenQ.isError && (
+        <LoadError
+          message={online
+            ? 'Die Aufgaben konnten nicht geladen werden. Es ist unklar, ob heute etwas ansteht.'
+            : 'Offline und noch kein gespeicherter Stand vorhanden — die Aufgabenliste ist hier noch nie geladen worden.'}
+          onRetry={() => void aufgabenQ.refetch()} />
+      )}
+
+      {aufgabenQ.isSuccess && meine.length === 0 && (
         <p className="mt-4 text-(--color-ink-muted)">Keine zugewiesenen Aufgaben. 🎉</p>
       )}
 
