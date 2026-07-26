@@ -42,6 +42,9 @@ Gesamtlauf aber weiter als „grün". → Befund **P-06**.
 | `backend/tests/Wm.Tests/ZeitzonenGrenzeTests.cs` | 2 | Ein Termin am 15.07. um **00:30 Berliner Zeit** (= UTC 14.07. 22:30) muss als „heute/kommend" gelten, nicht als vergangen — in der Techniker-Übersicht und im Wochen-Digest. | ❌ rot (`Erwartet: 1, tatsächlich: 0` in beiden Fällen) | ✅ grün |
 | `backend/tests/Wm.IntegrationTests/Api/KundenExportRechteTests.cs` | 3 | Techniker bekommt auf `GET /customers/export.csv` **403**; Büro bekommt 200 mit den Kundendaten; **Gegenprobe:** Techniker kann die Kundenliste weiterhin lesen (Feldarbeit unbeschädigt). | ❌ rot (Techniker bekam 200) | ✅ grün |
 
+| `backend/tests/Wm.IntegrationTests/Api/PasswortResetTests.cs` | 5 | Der Admin-Reset **beendet die offenen Sitzungen** des Benutzers; danach gilt nur das neue Passwort; der Vorgang steht im Audit-Log; zu kurzes Passwort ⇒ 422; ein Techniker darf kein fremdes Passwort setzen ⇒ 403. | ❌ rot — gegengeprüft: mit temporär ausgebautem Sitzungswiderruf meldet der Lauf `Failed: 1` | ✅ grün (5/5) |
+| `frontend/e2e/passwort-reset-e2e.mjs` | 1 Durchstich | Admin öffnet Einstellungen → Benutzer → „Zurücksetzen", vergibt ein neues Passwort; danach **Serverwahrheit**: altes Passwort 401, neues 200. Prüft zusätzlich, dass der Speichern-Knopf unter 10 Zeichen gesperrt bleibt. | — (Oberfläche existierte nicht) | ✅ grün |
+
 Beide folgen der Vorgabe „der Test weist den Fehler vorher nach und ist nachher grün".
 
 ---
@@ -103,11 +106,11 @@ Kommando: `bash run-all-tests.sh` — **echtes Ergebnis, nicht vorweggenommen**:
 | Ebene | Ergebnis |
 |---|---|
 | SQL-Suite | ✅ grün |
-| .NET-Integration | ✅ grün — **283 bestanden, 0 fehlgeschlagen** |
+| .NET-Integration | ✅ grün — **288 bestanden, 0 fehlgeschlagen** |
 | .NET-Unit | ✅ grün — **275 bestanden, 0 fehlgeschlagen** |
 | Frontend-Typecheck | ✅ grün |
 | Vitest | ✅ grün — **224 bestanden**, 12 übersprungen |
-| Gesammelte Browser-E2E | ✅ grün — **28 von 28** |
+| Gesammelte Browser-E2E | ✅ grün — **29 von 29** (inkl. neuem `passwort-reset-e2e`) |
 
 **GESAMT: GRÜN — alle Testebenen bestanden.**
 

@@ -153,11 +153,10 @@ Branch: `pruefung/tiefenpruefung-2026-07-26` · Ausgangsstand: Tag `pruefung-aus
   - Vergisst der **einzige Admin** sein Passwort, ist der Betrieb **dauerhaft ausgesperrt**. Es gibt
     keinen Selbstbedienungsweg zurück; Rettung nur per Datenbankeingriff.
   - Für einen Pilotbetrieb mit echten Kunden ist das ein Blocker, kein Schönheitsfehler.
-- **Korrektur — TEILWEISE umgesetzt, ehrlich:** Ich habe die **Oberfläche NICHT gebaut**. Umgesetzt
-  wurde nur die Härtung des vorhandenen Endpunkts (siehe P-14): Er widerruft jetzt alle Sitzungen
-  und schreibt einen Audit-Eintrag. Der eigentliche Mangel — **es gibt keinen Weg über die
-  Oberfläche** — besteht unverändert. Nötig: in der Benutzerverwaltung je Zeile „Passwort setzen",
-  das `usersApi.setPassword` aufruft.
+- **Korrektur (umgesetzt):** In der Benutzerverwaltung (Einstellungen → Benutzer) hat jede Zeile
+  jetzt „Zurücksetzen"; das Panel verlangt mindestens 10 Zeichen, sperrt den Speichern-Knopf bis
+  dahin und weist ausdrücklich darauf hin, dass alle offenen Sitzungen des Betroffenen beendet
+  werden. Zusammen mit P-14 (Sitzungswiderruf + Audit) ist der Admin-Reset damit vollständig.
   **Zurückgestellt (bewusst):** ein echter „Passwort vergessen"-Fluss per E-Mail-Token ist ein
   eigenes Feature (Token-Tabelle, Ablauf, Mailvorlage, Missbrauchsschutz) — das ist eine
   Richtungsentscheidung und gehört in die Ausbauliste, nicht in eine Prüfungs-Korrektur.

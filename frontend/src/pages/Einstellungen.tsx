@@ -660,6 +660,9 @@ function Benutzerverwaltung() {
   const qc = useQueryClient()
   const { data: users, isPending } = useQuery({ queryKey: ['users'], queryFn: usersApi.list })
   const [anlegen, setAnlegen] = useState(false)
+  // Prüfbefund P-05: Der Endpunkt POST /users/{id}/password existierte samt API-Methode, hatte aber
+  // KEINE Oberfläche — ein vergessenes Passwort war über die App nicht zurückzusetzen.
+  const [pwFuer, setPwFuer] = useState<UserRow | null>(null)
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['users'] })
     qc.invalidateQueries({ queryKey: ['technicians'] })   // Techniker-Dropdowns aktualisieren
@@ -690,6 +693,8 @@ function Benutzerverwaltung() {
 
       {anlegen && <BenutzerAnlegen onClose={() => setAnlegen(false)} onSaved={() => { invalidate(); setAnlegen(false) }} />}
 
+      {pwFuer && <PasswortZuruecksetzen user={pwFuer} onClose={() => setPwFuer(null)} />}
+
       <div className="mt-3 overflow-x-auto rounded border border-(--color-line)">
         <table className="w-full text-sm">
           <thead>
@@ -698,10 +703,11 @@ function Benutzerverwaltung() {
               <th className="p-2 font-medium">Rolle</th>
               <th className="p-2 font-medium">Kapazität/Woche</th>
               <th className="p-2 font-medium">Aktiv</th>
+              <th className="p-2 font-medium">Passwort</th>
             </tr>
           </thead>
           <tbody>
-            {isPending && <tr><td className="p-2 text-(--color-ink-muted)" colSpan={4}>Lädt …</td></tr>}
+            {isPending && <tr><td className="p-2 text-(--color-ink-muted)" colSpan={5}>Lädt …</td></tr>}
             {users?.map((u) => {
               const self = u.id === me?.id
               return (
@@ -737,6 +743,13 @@ function Benutzerverwaltung() {
                         id: u.id, displayName: u.displayName, role: u.role,
                         isActive: e.target.checked, weeklyCapacity: u.weeklyCapacity,
                       })} />
+                  </td>
+                  <td className="p-2">
+                    <button onClick={() => setPwFuer(u)}
+                      aria-label={`Passwort von ${u.displayName} zurücksetzen`}
+                      className="rounded border border-(--color-line) px-2.5 py-1 text-sm hover:bg-(--color-surface)">
+                      Zurücksetzen
+                    </button>
                   </td>
                 </tr>
               )
@@ -775,6 +788,58 @@ function KapazitaetZelle(
       onBlur={commit}
       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
       className="w-24 rounded border border-(--color-line) bg-(--color-surface) px-2 py-1 text-sm disabled:opacity-60" />
+  )
+}
+
+/** Prüfbefund P-05: Passwort eines Benutzers neu setzen (admin-only, Endpunkt gab es längst).
+ *  Der Server widerruft dabei ALLE offenen Sitzungen dieses Benutzers (P-14) — darauf weist der
+ *  Hinweistext hin, damit klar ist, dass der Betroffene sich neu anmelden muss. */
+function PasswortZuruecksetzen({ user, onClose }: { user: UserRow; onClose: () => void }) {
+  const [pw, setPw] = useState('')
+  const [fehler, setFehler] = useState<string | null>(null)
+  const [fertig, setFertig] = useState(false)
+  const zuKurz = pw.length > 0 && pw.length < 10
+
+  const setzen = useMutation({
+    mutationFn: () => usersApi.setPassword(user.id, pw),
+    onSuccess: () => { setFertig(true); setPw('') },
+    onError: (e) => setFehler(e instanceof ApiError ? e.message : 'Zurücksetzen fehlgeschlagen.'),
+  })
+
+  const feld = 'mt-1 w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm'
+  return (
+    <div className="mt-3 rounded-lg border border-(--color-accent) bg-(--color-surface-raised) p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-medium">Passwort zurücksetzen — {user.displayName}</p>
+        <button onClick={onClose} className="text-sm text-(--color-ink-muted) hover:underline">Schließen</button>
+      </div>
+
+      {fertig ? (
+        <p role="status" className="mt-2 text-sm">
+          Passwort gesetzt. {user.displayName} muss sich neu anmelden — alle offenen Sitzungen
+          wurden beendet. Gib das neue Passwort persönlich weiter, nicht per E-Mail.
+        </p>
+      ) : (
+        <>
+          <p className="mt-1 text-sm text-(--color-ink-muted)">
+            Mindestens 10 Zeichen. Beim Speichern werden alle offenen Sitzungen dieses Benutzers
+            beendet.
+          </p>
+          <label className="mt-2 block text-sm">
+            Neues Passwort
+            <input type="password" value={pw} autoComplete="new-password" className={feld}
+              aria-label={`Neues Passwort für ${user.displayName}`}
+              onChange={(e) => { setPw(e.target.value); setFehler(null) }} />
+          </label>
+          {zuKurz && <p className="mt-1 text-sm text-(--color-ink-muted)">Noch zu kurz (mindestens 10 Zeichen).</p>}
+          {fehler && <p role="alert" className="mt-2 text-sm text-(--color-overdue)">{fehler}</p>}
+          <button disabled={pw.length < 10 || setzen.isPending} onClick={() => setzen.mutate()}
+            className="mt-3 rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink) disabled:opacity-40">
+            Passwort setzen
+          </button>
+        </>
+      )}
+    </div>
   )
 }
 
