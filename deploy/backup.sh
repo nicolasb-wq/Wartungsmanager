@@ -45,6 +45,26 @@ maybe_encrypt() {
   fi
 }
 
+# Z-09: Verschlüsselt die NOCH NICHT final benannte Datei ($1 = *.partial) und gibt den neuen
+# .partial-Namen aus, dessen Endung dem Zielnamen ($2) entspricht. So trägt die fertige Datei
+# ihren endgültigen Namen erst, wenn sie wirklich fertig ist — bei einem Fehler existiert kein
+# Klartext-Dump unter einem Namen, den restore.sh oder der Off-Site-Spiegel akzeptieren würden.
+# Ohne konfigurierte Empfängerdatei bleibt alles wie bisher (Klartext, abwärtskompatibel).
+maybe_encrypt_partial() {
+  local tmp="$1" ziel="$2"
+  [ -n "$AGE_RECIPIENTS_FILE" ] || { echo "$tmp"; return 0; }
+  command -v age >/dev/null 2>&1 || { echo "!! age nicht gefunden, aber Verschlüsselung verlangt — Abbruch." >&2; return 1; }
+  local out="$ziel.age.partial"
+  if age -R "$AGE_RECIPIENTS_FILE" -o "$out" "$tmp"; then
+    rm -f "$tmp"
+    echo "$out"
+  else
+    rm -f "$out"
+    echo "!! age-Verschlüsselung fehlgeschlagen — KEIN Backup geschrieben (auch kein Klartext)." >&2
+    return 1
+  fi
+}
+
 dump_once() {
   local ts file tmp
   ts="$(date +%Y%m%d-%H%M%S)"
@@ -57,8 +77,25 @@ dump_once() {
   # voll, …) eine abgeschnittene .sql.gz, die restore.sh/offsite später für ein
   # gültiges Backup halten würden. pipefail lässt den if-Zweig sauber greifen.
   if pg_dump --no-owner --clean --if-exists "$PGDATABASE" | gzip -9 > "$tmp"; then
-    mv "$tmp" "$file"
-    file="$(maybe_encrypt "$file")" || return 1   # optional: → *.sql.gz.age (Klartext entfernt)
+    # Zweitprüfung Etappe 1 (Z-09) — REIHENFOLGE: erst verschlüsseln, DANN final benennen.
+    # Vorher lief das umgekehrt: der Klartext-Dump wurde sofort auf den endgültigen Namen
+    # umbenannt und erst danach verschlüsselt. Scheiterte die Verschlüsselung (age-Binary fehlt,
+    # oder Docker legt für den Bind-Mount deploy/age/recipients.txt stillschweigend ein LEERES
+    # VERZEICHNIS an — der realistische Auslöser), blieb der vollständige Klartext-Dump der
+    # Kundendatenbank liegen: restore.sh 'latest' findet ihn, und der Off-Site-Spiegel hätte ihn
+    # in den Bucket geschoben. Genau das, was die Verschlüsselung verhindern soll.
+    # Jetzt existiert der finale Name erst, wenn der Inhalt seine endgültige Form hat.
+    # ACHTUNG (vom Drill-Schritt 4b gefunden): NICHT direkt in $tmp zuweisen. Bei einem Fehlschlag
+    # liefert die Kommandosubstitution einen LEEREN String — ein anschließendes `rm -f "$tmp"` würde
+    # dann nichts löschen und die Klartext-*.partial läge weiter auf der Platte. Der Ursprungsname
+    # muss also erhalten bleiben, bis das Aufräumen erledigt ist.
+    local fertig
+    if ! fertig="$(maybe_encrypt_partial "$tmp" "$file")"; then
+      rm -f "$tmp"
+      return 1
+    fi
+    file="${fertig%.partial}"
+    mv "$fertig" "$file"
     echo ">> fertig ($(du -h "$file" | cut -f1))"
   else
     rm -f "$tmp"
@@ -127,7 +164,18 @@ case "${1:-once}" in
       now=$(date +%s)
       next=$(date -d 'tomorrow 03:30' +%s 2>/dev/null || echo $((now + 86400)))
       sleep $(( next - now ))
-      dump_once || echo "!! Dump fehlgeschlagen — nächster Versuch morgen."
+      # Zweitprüfung Etappe 1 (Z-11): Der Fehlerpfad war eine Logzeile, und der Dienst läuft weiter.
+      # Mit `restart: unless-stopped` und OHNE Healthcheck sah der Betreiber monatelang
+      # „backup   Up 3 months" — grün. Nach BACKUP_KEEP_DAYS hatte die Rotation zusätzlich die
+      # letzten GUTEN Dumps entfernt: dann existierte kein Backup mehr, und nichts hat es gemeldet.
+      # Jetzt schreibt jeder erfolgreiche Dump einen Zeitstempel; der Healthcheck in
+      # compose.prod.yml schlägt Alarm, sobald dieser Marker zu alt ist.
+      if dump_once; then
+        date +%s > "$BACKUP_DIR/.last-success"
+      else
+        echo "!! Dump fehlgeschlagen — nächster Versuch morgen. Der Healthcheck wird rot, sobald" \
+             "der letzte Erfolg älter als 36 Stunden ist."
+      fi
       # Sonntags zusätzlich ein PITR-Basis-Backup ziehen (Anker + WAL-Rotation).
       # Zwischen zwei Ankern hält das WAL-Archiv (bis KEEP_DAYS) die Lücke.
       if [ "$(date +%u)" = "7" ]; then

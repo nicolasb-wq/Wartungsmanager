@@ -267,6 +267,7 @@ export interface ReminderRun {
   sent: number          // echt an Kunden versandt (Testmodus AUS)
   redirected: number    // im Testmodus an die Betriebsadresse umgeleitet
   blocked: number       // vom SendGate blockiert (Consent/Limit/Kill-Switch)
+  failed: number        // Transportfehler — bleibt in der Warteschlange, nächster Lauf versucht erneut
 }
 
 /** Vorschau des Wochen-Digests (ADR-0043): Kennzahlen + Betreff + Text, nichts gesendet. */

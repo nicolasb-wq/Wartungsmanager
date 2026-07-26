@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { offlineProtocols, useProtocolSync } from '../api/offline'
+import { ApiError } from '../api/http/client'
 import type { SyncStatus } from '../lib/offlineProtocol'
 import type { DefectDraft, DefectSeverity, ItemResult, Protocol, ProtocolItem } from '../api/types'
 import { compressPhoto, computeProgress, parseMeasurementInput } from '../lib/protokoll'
@@ -433,6 +434,21 @@ function AbschlussDialog(props: { protokoll: Protocol; onClose: () => void }) {
             </p>
             <UnterschriftCanvas onChange={setSignature} />
           </>
+        )}
+
+        {/* Zweitprüfung Etappe 1 (Z-08): Dieser Zweig fehlte — und das an der wichtigsten Stelle
+            der Technikerarbeit. offlineProtocols.complete legt nur ECHTE Netzfehler in die Outbox,
+            alles andere wirft durch: 422 (Protokoll unvollständig — eine Position ohne Ergebnis)
+            oder 409 (schon abgeschlossen / nebenläufig geändert). Ohne Anzeige passierte beim Tippen
+            auf „Abschließen & einfrieren" schlicht NICHTS: Dialog blieb stehen, Knopf wurde wieder
+            aktiv. Der Techniker steht beim Kunden, versucht es erneut, gibt auf und fährt weg —
+            die Wartung gilt als nicht abgeschlossen. */}
+        {complete.isError && (
+          <p role="alert" className="mt-3 text-sm text-(--color-overdue)">
+            {complete.error instanceof ApiError
+              ? complete.error.message
+              : 'Der Abschluss ist fehlgeschlagen. Bitte die Positionen prüfen und erneut versuchen.'}
+          </p>
         )}
 
         <div className="mt-4 flex gap-2">

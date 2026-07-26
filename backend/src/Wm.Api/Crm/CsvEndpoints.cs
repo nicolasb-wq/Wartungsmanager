@@ -51,9 +51,13 @@ public static class CsvEndpoints
                 mapping = CustomerImport.SuggestMapping(table.Header);
                 report = CustomerImport.Validate(table, mapping);
             }
-            catch (ArgumentException ex)
+            // Zweitprüfung Etappe 1 (Z-07): InvalidDataException fehlte hier. CsvReader.Parse wirft sie
+            // bei einer Datei ohne Datenzeilen — kein ArgumentException, also fiel sie durch bis zum
+            // Sammelfall „Interner Fehler" (500). Auslöser ist reine Nutzereingabe: eine Datei mit nur
+            // Leerzeilen oder eine versehentlich gewählte Nicht-CSV. Beides ist ein Eingabefehler.
+            catch (Exception ex) when (ex is ArgumentException or InvalidDataException)
             {
-                // z. B. kein Name/Kunde-Feld erkennbar
+                // z. B. kein Name/Kunde-Feld erkennbar, oder gar keine Datenzeilen
                 return Results.Problem(statusCode: StatusCodes.Status422UnprocessableEntity,
                     title: "Import fehlgeschlagen", detail: ex.Message);
             }

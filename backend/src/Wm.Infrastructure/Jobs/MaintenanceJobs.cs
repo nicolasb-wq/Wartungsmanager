@@ -24,8 +24,31 @@ public sealed class MaintenanceJobs(
         {
             var plans = sp.GetRequiredService<PlanRepository>();
             var service = sp.GetRequiredService<MaintenancePlanService>();
+            int erzeugt = 0, gescheitert = 0;
             foreach (var planId in await plans.ActivePlanIdsAsync(ct))
-                await service.GenerateForPlanAsync(planId, ct);
+            {
+                // Zweitprüfung Etappe 1 (Z-06) — JEDEN Plan einzeln absichern. Vorher stoppte ein
+                // einziger Fehler (typisch: der Plan verschwindet zwischen Aufzählung und Zugriff ⇒
+                // PlanNotFoundException) die Erzeugung für ALLE FOLGENDEN Pläne dieser Org. Bei einem
+                // dauerhaft scheiternden Plan entstanden für den ganzen Betrieb NIE WIEDER
+                // Wartungsaufgaben — jede Nacht neu, sichtbar nur als eine Zeile im Containerlog.
+                // Bei gesetzlich vorgeschriebenen Wartungen ist das der teuerste stille Ausfall im
+                // System. ForEachOrg macht die Isolation je Org längst vorbildlich; hier fehlte sie.
+                try
+                {
+                    erzeugt += await service.GenerateForPlanAsync(planId, ct);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    gescheitert++;
+                    logger.LogError(ex,
+                        "GenerateForPlan: Wartungsplan {PlanId} fehlgeschlagen — übersprungen.", planId);
+                }
+            }
+            if (gescheitert > 0)
+                logger.LogWarning("GenerateForPlan: {Erzeugt} Aufgabe(n) erzeugt, {Gescheitert} Plan/Pläne fehlgeschlagen.",
+                    erzeugt, gescheitert);
         }, ct);
 
     /// <summary>Nächtlich, REIHENFOLGE: erst planen (queued), dann senden.</summary>
@@ -33,7 +56,13 @@ public sealed class MaintenanceJobs(
         => ForEachOrg("Reminder", async sp =>
         {
             await sp.GetRequiredService<ReminderPlanningService>().PlanAsync(ct);
-            await sp.GetRequiredService<ReminderSendService>().SendAsync(ct);
+            var report = await sp.GetRequiredService<ReminderSendService>().SendAsync(ct);
+            // Z-05: Fehlschläge sichtbar machen. Der Sendedienst isoliert jetzt pro Erinnerung
+            // (eine kaputte Adresse blockiert nicht mehr alle dahinter) — dann darf die Zahl aber
+            // nicht in der Rückgabe versanden.
+            if (report.Failed > 0)
+                logger.LogWarning("Reminder: {Sent} gesendet, {Failed} fehlgeschlagen (bleiben in der Warteschlange).",
+                    report.Sent + report.Redirected, report.Failed);
         }, ct);
 
     /// <summary>Montags früh: interner Wochen-Digest.</summary>

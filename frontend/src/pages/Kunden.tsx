@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { customersApi } from '../api'
+import { ApiError } from '../api/http/client'
 import { cachedRead, useOnline } from '../api/offlineReads'
 import { EmptyState, ListSkeleton, LoadError } from '../components/ListStates'
 import { useAuth } from '../auth/AuthContext'
@@ -38,9 +39,13 @@ export default function Kunden() {
   const fileRef = useRef<HTMLInputElement>(null)
   const [importReport, setImportReport] = useState<ImportResult | null>(null)
   const [csvBusy, setCsvBusy] = useState(false)
+  const [csvFehler, setCsvFehler] = useState<string | null>(null)
 
+  // Z-07: vorher try/finally OHNE catch — ein 403 (Techniker) oder 503 endete als
+  // unbehandelte Rejection: keine Datei, keine Meldung, der Knopf sprang einfach zurück.
   async function exportieren() {
     setCsvBusy(true)
+    setCsvFehler(null)
     try {
       const blob = await customersApi.exportCsv()
       const url = URL.createObjectURL(blob)
@@ -48,6 +53,8 @@ export default function Kunden() {
       a.href = url; a.download = 'kunden.csv'
       document.body.appendChild(a); a.click(); a.remove()
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch (e) {
+      setCsvFehler(e instanceof ApiError ? e.message : 'Der CSV-Export ist fehlgeschlagen.')
     } finally { setCsvBusy(false) }
   }
 
@@ -103,6 +110,18 @@ export default function Kunden() {
           )}
         </div>
       </div>
+
+      {/* Z-07: Import und Export meldeten Fehlschläge NICHT. Beim Import ist das besonders
+          irreführend: onSettled leert das Datei-Feld, der Knopf springt zurück — der Nutzer
+          wählt dieselbe Datei erneut und bekommt wieder nichts. Häufigster Auslöser ist eine
+          Datei ohne Datenzeilen oder ohne erkennbare Namensspalte, also 422 mit gutem Text. */}
+      {(importieren.isError || csvFehler !== null) && (
+        <p role="alert" className="mt-3 text-sm text-(--color-overdue)">
+          {csvFehler ?? (importieren.error instanceof ApiError
+            ? importieren.error.message
+            : 'Der CSV-Import ist fehlgeschlagen.')}
+        </p>
+      )}
 
       {importReport && (
         <div className="mt-3 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-3 text-sm">

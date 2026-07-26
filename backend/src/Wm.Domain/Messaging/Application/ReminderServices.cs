@@ -37,10 +37,18 @@ public sealed class ReminderPlanningService(IReminderDataPort data, IClock clock
 /// </summary>
 public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
 {
-    public sealed record SendReport(int Sent, int Redirected, int Blocked)
+    public sealed record SendReport(int Sent, int Redirected, int Blocked, int Failed = 0)
     {
-        public int Total => Sent + Redirected + Blocked;
+        public int Total => Sent + Redirected + Blocked + Failed;
     }
+
+    /// <summary>
+    /// Zweitprüfung Etappe 1 (Z-05): Nach so vielen aufeinanderfolgenden Transportfehlern gilt der
+    /// Mailserver als ausgefallen und der Lauf bricht ab, statt jede weitere Erinnerung einzeln gegen
+    /// eine tote Verbindung laufen zu lassen. Ohne diesen Deckel würde ein Totalausfall bei 40
+    /// Erinnerungen 40 × SMTP-Timeout dauern — mehrere Minuten für nichts.
+    /// </summary>
+    private const int MaxConsecutiveFailures = 5;
 
     public async Task<SendReport> SendAsync(CancellationToken ct = default)
     {
@@ -48,7 +56,7 @@ public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
         var settings = await data.GetSettingsAsync(ct);
         var queued = await data.GetQueuedExternalAsync(ct);
 
-        int sent = 0, redirected = 0, blocked = 0;
+        int sent = 0, redirected = 0, blocked = 0, failed = 0, hintereinander = 0;
         // sentToday wird lokal mitgezählt, damit das Limit INNERHALB des Batches greift
         // (nicht erst beim nächsten DB-Refresh) — sonst könnte ein großer Batch das
         // Tageslimit überschreiten, bevor CountSentToday es widerspiegelt.
@@ -56,32 +64,51 @@ public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
 
         foreach (var q in queued)
         {
-            bool consentValid = q.CustomerId is { } cid
-                ? await data.HasValidConsentAsync(cid, ct)
-                : false;   // externe Erinnerung ohne Kundenbezug ist nicht sendbar
-
-            var verdict = SendGate.Evaluate(
-                globalPaused, settings, consentValid, q.RecipientEmail, sentToday);
-
-            switch (verdict.Verdict)
+            // Zweitprüfung Etappe 1 (Z-05) — JEDE Erinnerung einzeln absichern. Vorher riss eine
+            // einzige Ausnahme den ganzen Batch ab, typischerweise EIN abgelehnter Empfänger
+            // (Tippfehler in der Kunden-Mail ⇒ RecipientNotAccepted). Folgen: alle dahinter liegenden
+            // Erinnerungen blieben „queued" und dieselbe kaputte Adresse blockierte sie JEDE NACHT
+            // erneut (Head-of-Line-Blocking, dauerhaft); über /jobs/run-reminders bekam der Admin
+            // einen 500 ohne Zähler, obwohl ein Teil real draußen war. Dasselbe Muster wie beim
+            // Sammel-Mahnlauf und bei der Vertragsabrechnung, hier bisher nicht angewandt.
+            try
             {
-                case SendGate.Verdict.Send:
-                    await email.SendAsync(verdict.RecipientEmail, q.Template, false, q.RelatedTaskId, ct);
-                    await data.MarkSentAsync(q.Id, verdict.RecipientEmail, ct);
-                    sentToday++; sent++;
-                    break;
-                case SendGate.Verdict.RedirectTestMode:
-                    await email.SendAsync(verdict.RecipientEmail, q.Template, true, q.RelatedTaskId, ct);
-                    await data.MarkSentAsync(q.Id, verdict.RecipientEmail, ct);
-                    sentToday++; redirected++;   // zählt gegen das Limit: Schutz auch im Testmodus
-                    break;
-                case SendGate.Verdict.Blocked:
-                    await data.MarkBlockedAsync(q.Id, verdict.BlockReason ?? "blockiert", ct);
-                    blocked++;
-                    break;
+                bool consentValid = q.CustomerId is { } cid
+                    ? await data.HasValidConsentAsync(cid, ct)
+                    : false;   // externe Erinnerung ohne Kundenbezug ist nicht sendbar
+
+                var verdict = SendGate.Evaluate(
+                    globalPaused, settings, consentValid, q.RecipientEmail, sentToday);
+
+                switch (verdict.Verdict)
+                {
+                    case SendGate.Verdict.Send:
+                        await email.SendAsync(verdict.RecipientEmail, q.Template, false, q.RelatedTaskId, ct);
+                        await data.MarkSentAsync(q.Id, verdict.RecipientEmail, ct);
+                        sentToday++; sent++;
+                        break;
+                    case SendGate.Verdict.RedirectTestMode:
+                        await email.SendAsync(verdict.RecipientEmail, q.Template, true, q.RelatedTaskId, ct);
+                        await data.MarkSentAsync(q.Id, verdict.RecipientEmail, ct);
+                        sentToday++; redirected++;   // zählt gegen das Limit: Schutz auch im Testmodus
+                        break;
+                    case SendGate.Verdict.Blocked:
+                        await data.MarkBlockedAsync(q.Id, verdict.BlockReason ?? "blockiert", ct);
+                        blocked++;
+                        break;
+                }
+                hintereinander = 0;
+            }
+            catch (OperationCanceledException) { throw; }   // Abbruch ist Abbruch
+            catch (Exception)
+            {
+                // Die Erinnerung bleibt „queued" und wird beim nächsten Lauf erneut versucht — das ist
+                // richtig: der Mahnstand/Versandstand wird erst nach Erfolg fortgeschrieben.
+                failed++;
+                if (++hintereinander >= MaxConsecutiveFailures) break;
             }
         }
-        return new SendReport(sent, redirected, blocked);
+        return new SendReport(sent, redirected, blocked, failed);
     }
 }
 

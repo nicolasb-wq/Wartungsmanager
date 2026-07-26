@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { contractsApi, invoicesApi, reportsApi } from '../api'
+import { ApiError } from '../api/http/client'
 import { formatCents } from '../lib/money'
 
 const MONATE = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez']
@@ -23,8 +24,11 @@ export default function Auswertungen() {
 
   // Buchhaltungs-Export: Rechnungen des gewählten Jahres als CSV herunterladen.
   const [csvBusy, setCsvBusy] = useState(false)
+  // Z-07: vorher try/finally OHNE catch — der Buchhaltungs-Export scheiterte lautlos.
+  const [csvFehler, setCsvFehler] = useState<string | null>(null)
   async function rechnungenExportieren() {
     setCsvBusy(true)
+    setCsvFehler(null)
     try {
       const blob = await invoicesApi.exportCsv(year)
       const url = URL.createObjectURL(blob)
@@ -32,6 +36,8 @@ export default function Auswertungen() {
       a.href = url; a.download = `rechnungen-${year}.csv`
       document.body.appendChild(a); a.click(); a.remove()
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch (e) {
+      setCsvFehler(e instanceof ApiError ? e.message : 'Der Rechnungs-Export ist fehlgeschlagen.')
     } finally { setCsvBusy(false) }
   }
 
@@ -56,6 +62,9 @@ export default function Auswertungen() {
             className="rounded border border-(--color-line) px-2 py-1 disabled:opacity-40">→</button>
         </div>
       </div>
+      {csvFehler !== null && (
+        <p role="alert" className="mt-2 text-sm text-(--color-overdue)">{csvFehler}</p>
+      )}
 
       {q.isPending && <p role="status" className="mt-4 text-(--color-ink-muted)">Lädt …</p>}
       {q.isError && <p role="alert" className="mt-4 text-sm text-(--color-warn)">Auswertung konnte nicht geladen werden.</p>}

@@ -62,6 +62,23 @@ file sealed class CountingEmailSender : IEmailSender
     { Count++; if (testModeBanner) TestModeCount++; TaskIds.Add(relatedTaskId); return Task.CompletedTask; }
 }
 
+/// <summary>Versender, der für eine bestimmte (oder jede) Adresse scheitert — wie ein Mailserver,
+/// der einen Empfänger ablehnt bzw. gar nicht erreichbar ist (Zweitprüfung Z-05).</summary>
+file sealed class FailingEmailSender : IEmailSender
+{
+    /// <summary>null ⇒ jede Adresse scheitert.</summary>
+    public string? FailFor;
+    public int Attempts;
+    public Task SendAsync(string to, string template, bool testModeBanner,
+        Guid? relatedTaskId, CancellationToken ct = default)
+    {
+        Attempts++;
+        if (FailFor is null || FailFor == to)
+            throw new InvalidOperationException($"Empfänger {to} wurde abgelehnt.");
+        return Task.CompletedTask;
+    }
+}
+
 // ---- Tests ----------------------------------------------------------------
 
 public static class ReminderServiceTests
@@ -174,6 +191,45 @@ public static class ReminderServiceTests
                 Queued = { new QueuedNotification(Guid.NewGuid(), TemplateCustomerReminder, null, "x@y.de", Guid.NewGuid()) } };
             var report = new ReminderSendService(data, new CountingEmailSender()).SendAsync().GetAwaiter().GetResult();
             Assert.Equal(1, report.Blocked);
+        }),
+
+        // ---- Zweitprüfung Etappe 1 (Z-05): Ausfall EINER Adresse darf den Batch nicht töten ----
+
+        ("Senden: eine abgelehnte Adresse blockiert die übrigen Erinnerungen NICHT", () =>
+        {
+            // Der Befund: ohne Isolation riss die erste Ausnahme (typisch ein Tippfehler in der
+            // Kunden-Mail ⇒ RecipientNotAccepted) den ganzen Batch ab. Alles dahinter blieb „queued"
+            // — und weil die Reihenfolge stabil ist, blockierte dieselbe kaputte Adresse jede Nacht
+            // erneut alles hinter sich (Head-of-Line-Blocking, dauerhaft).
+            var data = new FakeSendData { Settings = Settings() };
+            var kaputt = Q(Guid.NewGuid(), "kaputt@mail.de");
+            data.Queued.Add(kaputt);
+            data.Queued.Add(Q(Guid.NewGuid()));
+            data.Queued.Add(Q(Guid.NewGuid()));
+
+            var mail = new FailingEmailSender { FailFor = "kaputt@mail.de" };
+            var report = new ReminderSendService(data, mail).SendAsync().GetAwaiter().GetResult();
+
+            Assert.Equal(2, report.Sent);      // die beiden gesunden Adressen gehen raus
+            Assert.Equal(1, report.Failed);    // die kaputte wird gezählt, nicht verschluckt
+            Assert.Equal(3, report.Total);
+            // Und sie wurde NICHT als gesendet festgeschrieben ⇒ nächster Lauf versucht erneut.
+            Assert.False(data.Sent.Any(s => s.Id == kaputt.Id));
+        }),
+
+        ("Senden: bei dauerhaftem Transportausfall bricht der Lauf nach 5 Fehlern ab", () =>
+        {
+            // Gegenstück zur Isolation: ist der Mailserver ganz weg, wäre es Unsinn, 40 Erinnerungen
+            // einzeln gegen eine tote Verbindung laufen zu lassen (je bis zum SMTP-Timeout).
+            var data = new FakeSendData { Settings = Settings() };
+            for (int i = 0; i < 20; i++) data.Queued.Add(Q(Guid.NewGuid()));
+
+            var mail = new FailingEmailSender();   // scheitert bei JEDER Adresse
+            var report = new ReminderSendService(data, mail).SendAsync().GetAwaiter().GetResult();
+
+            Assert.Equal(0, report.Sent);
+            Assert.Equal(5, report.Failed);   // nach fünf Fehlern hintereinander ist Schluss
+            Assert.Equal(5, mail.Attempts);
         }),
     };
 }

@@ -297,8 +297,13 @@ function VersandEinstellungen() {
             {senden.isPending ? 'Sende …' : 'Erinnerungen jetzt senden'}
           </button>
           {lauf && (
-            <span className="text-sm text-(--color-ink-muted)">
+            // Z-05: `failed` muss sichtbar sein. Der Sendedienst überspringt seit Etappe 1 einzelne
+            // Fehlschläge (eine kaputte Adresse blockiert nicht mehr alles dahinter) — dann liest
+            // sich ein Lauf ohne diese Zahl wie ein Erfolg, obwohl nichts rausging.
+            <span role={lauf.failed > 0 ? 'alert' : undefined}
+              className={`text-sm ${lauf.failed > 0 ? 'text-(--color-overdue)' : 'text-(--color-ink-muted)'}`}>
               {lauf.planned} geplant · {lauf.sent} gesendet · {lauf.redirected} umgeleitet (Testmodus) · {lauf.blocked} blockiert
+              {lauf.failed > 0 && ` · ${lauf.failed} fehlgeschlagen (bleiben in der Warteschlange)`}
             </span>
           )}
           {senden.isError && (

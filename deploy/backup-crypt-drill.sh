@@ -69,6 +69,27 @@ check "Marker NICHT im Klartext des Ciphertexts" "$(grep -a -c "$MARKER" "$DUMP"
 check "entschlüsselt enthält den Marker" \
   "$(age -d -i "$RESTORE_AGE_IDENTITY" "$DUMP" | gunzip -c | grep -c "$MARKER")" "1"
 
+step "4b) FEHLERFALL: scheiternde Verschlüsselung lässt KEINEN Klartext-Dump liegen (Z-09)"
+# Der eigentliche Befund war nicht der Erfolgsfall, sondern der Fehlerfall: backup.sh benannte den
+# Klartext-Dump ZUERST final und verschlüsselte DANACH. Ging das schief, blieb der vollständige
+# Klartext der Kundendatenbank unter einem Namen liegen, den restore.sh 'latest' akzeptiert und der
+# Off-Site-Spiegel in den Bucket geschoben hätte. Realistischer Auslöser: die age-Empfängerdatei
+# fehlt und Docker legt für den Bind-Mount stillschweigend ein leeres VERZEICHNIS an — genau das
+# wird hier nachgestellt (ein Verzeichnis als Empfängerdatei).
+KAPUTT_DIR="$(mktemp -d)"
+VORHER="$(ls -1 "$BACKUP_DIR" | wc -l)"
+set +e
+BACKUP_AGE_RECIPIENTS_FILE="$KAPUTT_DIR" bash "$SCRIPT_DIR/backup.sh" once >/dev/null 2>&1
+RC=$?
+set -e
+check "backup.sh meldet den Fehlschlag (Exit ≠ 0)" "$([ "$RC" -ne 0 ] && echo ja || echo nein)" "ja"
+check "KEIN Klartext-Dump entstanden" \
+  "$(ls -1 "$BACKUP_DIR"/wartungsmanager-*.sql.gz 2>/dev/null | grep -vc '\.age$' || true)" "0"
+check "keine halbe Datei zurückgeblieben (*.partial)" \
+  "$(ls -1 "$BACKUP_DIR"/*.partial 2>/dev/null | wc -l)" "0"
+check "Backup-Verzeichnis unverändert" "$(ls -1 "$BACKUP_DIR" | wc -l)" "$VORHER"
+rmdir "$KAPUTT_DIR"
+
 step "5) DISASTER — Datenbank komplett droppen"
 su_psql -c "DROP DATABASE $PGDATABASE WITH (FORCE)"
 check "DB existiert noch?" "$(su_psql -c "SELECT count(*) FROM pg_database WHERE datname='$PGDATABASE'")" "0"
