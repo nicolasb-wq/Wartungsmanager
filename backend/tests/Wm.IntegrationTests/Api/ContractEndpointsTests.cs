@@ -145,6 +145,31 @@ public sealed class ContractEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Preis_ueber_Obergrenze_und_krumme_Verlaengerung_sind_422()
+    {
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+
+        // F15: Preis > 1 Mio € ⇒ 422.
+        var teuer = await client.PostAsJsonAsync("/api/v1/contracts", new
+        {
+            customerId, title = "Zu teuer", termMonths = 12, priceCents = 100_000_001, discountPercent = 0,
+            priceIndexPercent = 0, billingInterval = "yearly", autoRenew = false,
+            renewTermMonths = (int?)null, noticePeriodDays = 90,
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, teuer.StatusCode);
+
+        // F16: Verlängerung 14 Monate passt nicht zu jährlich ⇒ 422.
+        var krumm = await client.PostAsJsonAsync("/api/v1/contracts", new
+        {
+            customerId, title = "Krumme Verlängerung", termMonths = 12, priceCents = 30000, discountPercent = 0,
+            priceIndexPercent = 0, billingInterval = "yearly", autoRenew = true,
+            renewTermMonths = 14, noticePeriodDays = 90,
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, krumm.StatusCode);
+    }
+
+    [Fact]
     public async Task Aktivieren_eines_gekuendigten_Vertrags_ist_verboten()
     {
         var (client, orgId) = await RegisterAsync();

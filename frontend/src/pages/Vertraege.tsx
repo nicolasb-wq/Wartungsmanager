@@ -98,6 +98,7 @@ export function VertragForm({ initial, onClose, onSaved }: {
   const [rabatt, setRabatt] = useState(String(initial?.discountPercent ?? 0))
   const [indexProzent, setIndexProzent] = useState(String(initial?.priceIndexPercent ?? 0))
   const [autoRenew, setAutoRenew] = useState(initial?.autoRenew ?? false)
+  const [verlaengerung, setVerlaengerung] = useState(initial?.renewTermMonths != null ? String(initial.renewTermMonths) : '')
   const [kuendigung, setKuendigung] = useState(String(initial?.noticePeriodDays ?? 90))
   const [notiz, setNotiz] = useState(initial?.notes ?? '')
 
@@ -113,8 +114,13 @@ export function VertragForm({ initial, onClose, onSaved }: {
   // F9: Laufzeit muss zum Abrechnungsintervall passen (quartalsweise: volle Quartale, jährlich: volle Jahre).
   const intervalMonate = interval === 'monthly' ? 1 : interval === 'quarterly' ? 3 : 12
   const laufzeitPasst = termMonths % intervalMonate === 0
+  // F16: Verlängerungslaufzeit (nur bei Auto-Verlängerung; leer = wie Laufzeit) — muss ebenfalls passen.
+  const renewMonths = verlaengerung.trim() ? Number(verlaengerung) || 0 : null
+  const verlaengerungOk = !autoRenew || renewMonths === null
+    || (renewMonths >= 1 && renewMonths <= 600 && renewMonths % intervalMonate === 0)
+  // F15: Preis-Obergrenze (1 Mio. €) — verhindert Unsinnswerte und Überlauf bei Indexierung.
   const gueltig = customerId !== null && title.trim() !== '' && termMonths >= 1 && termMonths <= 600
-    && priceCents !== null && priceCents >= 0 && laufzeitPasst
+    && priceCents !== null && priceCents >= 0 && priceCents <= 100_000_000 && laufzeitPasst && verlaengerungOk
 
   const save = useMutation({
     mutationFn: () => {
@@ -122,7 +128,7 @@ export function VertragForm({ initial, onClose, onSaved }: {
         customerId: customerId ?? undefined, title: title.trim(), notes: notiz.trim() || null,
         termMonths, priceCents: priceCents ?? 0, discountPercent, priceIndexPercent,
         billingInterval: interval, autoRenew,
-        renewTermMonths: null, noticePeriodDays: Number(kuendigung) || 0,
+        renewTermMonths: autoRenew ? renewMonths : null, noticePeriodDays: Number(kuendigung) || 0,
       }
       return editing ? contractsApi.update(initial!.id, input) : contractsApi.create(input)
     },
@@ -215,6 +221,19 @@ export function VertragForm({ initial, onClose, onSaved }: {
           <input type="checkbox" checked={autoRenew} onChange={(e) => setAutoRenew(e.target.checked)} />
           Automatisch verlängern (am Laufzeitende)
         </label>
+
+        {autoRenew && (
+          <label className={label}>Verlängerung um (Monate, leer = wie Laufzeit)
+            <input inputMode="numeric" value={verlaengerung} onChange={(e) => setVerlaengerung(e.target.value)}
+              placeholder={`${termMonths || intervalMonate}`} data-testid="vertrag-verlaengerung"
+              className="mt-1 block w-28 rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm" />
+            {!verlaengerungOk && (
+              <span role="alert" className="mt-1 block text-xs text-(--color-warn)">
+                Verlängerung muss 1–600 Monate und ein Vielfaches von {intervalMonate} sein.
+              </span>
+            )}
+          </label>
+        )}
 
         {autoRenew && (
           <label className={label}>Preisanpassung je Verlängerung (%)

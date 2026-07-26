@@ -58,7 +58,12 @@ export default function VertragDetail() {
   }
 
   if (q.isPending) return <p role="status" className="mt-4 text-(--color-ink-muted)">Lädt …</p>
-  if (q.isError || !q.data) return <p role="alert" className="mt-4 text-sm text-(--color-warn)">Vertrag nicht gefunden.</p>
+  if (q.isError || !q.data) return (
+    <p role="alert" className="mt-4 text-sm text-(--color-warn)">
+      Vertrag konnte nicht geladen werden.{' '}
+      <button onClick={() => q.refetch()} className="underline">Erneut versuchen</button>
+    </p>
+  )
   const c = q.data
 
   return (
@@ -200,7 +205,12 @@ function VertragAnlagen({ contractId }: { contractId: string }) {
       </div>
 
       {q.isPending && <p role="status" className="mt-2 text-sm text-(--color-ink-muted)">Lädt …</p>}
-      {q.isError && <p role="alert" className="mt-2 text-sm text-(--color-warn)">Anlagen konnten nicht geladen werden.</p>}
+      {q.isError && (
+        <p role="alert" className="mt-2 text-sm text-(--color-warn)">
+          Anlagen konnten nicht geladen werden.{' '}
+          <button onClick={() => q.refetch()} className="underline">Erneut versuchen</button>
+        </p>
+      )}
       {q.data && rows.length === 0 && (
         <p className="mt-2 text-sm text-(--color-ink-muted)">Für diesen Kunden sind keine Anlagen erfasst.</p>
       )}
@@ -225,6 +235,13 @@ function VertragAnlagen({ contractId }: { contractId: string }) {
       )}
       {genPlans.isSuccess && genPlans.data.created > 0 && (
         <p role="status" className="mt-2 text-sm text-(--color-ok)">{genPlans.data.created} Wartungsplan/-pläne erzeugt ✓</p>
+      )}
+      {(setAssets.isError || genPlans.isError) && (
+        <p role="alert" className="mt-2 text-sm text-(--color-overdue)" data-testid="vertrag-anlagen-fehler">
+          {[setAssets.error, genPlans.error].find(Boolean) instanceof ApiError
+            ? ([setAssets.error, genPlans.error].find(Boolean) as ApiError).message
+            : 'Aktion fehlgeschlagen — bitte erneut versuchen.'}
+        </p>
       )}
     </div>
   )

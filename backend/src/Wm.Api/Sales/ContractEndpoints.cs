@@ -174,7 +174,7 @@ public static class ContractEndpoints
         var v = new Validator();
         v.Check(!string.IsNullOrWhiteSpace(req.Title) && req.Title.Length <= 200, "title", "Titel fehlt oder ist zu lang.");
         v.Check(req.TermMonths is >= 1 and <= 600, "termMonths", "Laufzeit muss zwischen 1 und 600 Monaten liegen.");
-        v.Check(req.PriceCents >= 0, "priceCents", "Der Preis darf nicht negativ sein.");
+        v.Check(req.PriceCents is >= 0 and <= 100_000_000, "priceCents", "Der Preis muss zwischen 0 und 1.000.000 € liegen.");
         v.Check(req.DiscountPercent is >= 0 and <= 100, "discountPercent", "Der Rabatt muss zwischen 0 und 100 % liegen.");
         v.Check(req.PriceIndexPercent is >= 0 and <= 100, "priceIndexPercent", "Die Preisanpassung muss zwischen 0 und 100 % liegen.");
         v.Check(req.NoticePeriodDays is >= 0 and <= 365, "noticePeriodDays", "Kündigungsfrist muss zwischen 0 und 365 Tagen liegen.");
@@ -185,6 +185,9 @@ public static class ContractEndpoints
         // jährlich ⇒ volle Jahre) — sonst würde die letzte Periode über das Vertragsende hinausragen.
         v.Check(!okInterval || ContractMath.TermFitsInterval(req.TermMonths, interval), "termMonths",
             "Die Laufzeit muss zum Abrechnungsintervall passen (quartalsweise: volle Quartale, jährlich: volle Jahre).");
+        // F16: auch die (optionale) Verlängerungslaufzeit muss zum Intervall passen (saubere Folge-Perioden).
+        v.Check(!okInterval || req.RenewTermMonths is null || ContractMath.TermFitsInterval(req.RenewTermMonths.Value, interval),
+            "renewTermMonths", "Die Verlängerungslaufzeit muss zum Abrechnungsintervall passen.");
         if (v.ToResult() is { } problem) return problem;
 
         input = new ContractInput(req.CustomerId, req.Title!, req.Notes, req.TermMonths, req.PriceCents,
