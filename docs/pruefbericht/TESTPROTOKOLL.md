@@ -329,60 +329,67 @@ Datenbank braucht.
 
 ---
 
-## 10. Der Offline-Start-Flake — Auflösung (Etappe 6)
+## 10. Der sporadische Rotlauf — Auflösung (Etappe 6)
 
-**Dieser Abschnitt korrigiert Abschnitt 9.** Dort stand als Vermutung („Glaube ich"), der
-instabile PostgreSQL sei die Ursache. Das war eine Umgebungs-Erklärung ohne Beweis. Die
-Beweisaufnahme, die ich danach in den Fehlerzweig des Tests eingebaut habe, hat etwas anderes
-geliefert — und damit war die Vermutung vom Tisch:
+**Dieser Abschnitt ersetzt Abschnitt 9 und korrigiert außerdem eine Zwischenfassung, die ich
+selbst geschrieben und dann verworfen habe.** Der Reihe nach, weil die Sackgassen zur Sache
+gehören.
+
+### Was nacheinander vermutet und wieder verworfen wurde
+
+| # | Vermutung | Ausgang |
+|---|---|---|
+| 1 | Instabiler PostgreSQL (Abschnitt 9) | **falsch** — im Moment des Fehlschlags wird gar keine Datenbank gebraucht |
+| 2 | Der Cache-Eintrag verschwindet | **falsch** — die Messung zeigte 12 Positionen im Cache |
+| 3 | Die IndexedDB-Verbindung der App ist dauerhaft tot (Z-26) | **echter Fehler, aber nicht die Ursache** — der Fehlschlag trat mit der Korrektur erneut auf |
+| 4 | Ungeschlossene Prüf-Verbindungen der Tests (Z-28) | **widerlegt** — 2000 offene Verbindungen im Experiment, alle unproblematisch |
+| 5 | Verwaiste Vite-Server aus früheren Läufen (Z-27) | **echter, schwerer Fehler im Harness** — erklärt falsche Testgrundlagen, aber nicht jeden Fehlschlag |
+| 6 | CPU-Konkurrenz durch meine eigene Parallelarbeit | **passt zu allen Beobachtungen** |
+
+### Der entscheidende Datensatz
+
+Aus dem letzten roten Lauf, mit vollständiger Instrumentierung:
 
 ```
-[DIAGNOSE] Outbox=(leer)
-[DIAGNOSE] Seitentext="… Diese Aufgabe wurde offline noch nie geöffnet — ei…"
+[DIAGNOSE] Checkliste im Cache: 12 Positionen
+      --- ab hier offline, 1 Start-Knopf sichtbar, erwartete Task 9d90e4b2-… ---
+      200  GET /api/v1/tasks/9d90e4b2-…/checklist
+      FAIL(net::ERR_INTERNET_DISCONNECTED) GET /api/v1/tasks/9d90e4b2-…/checklist
+      FAIL(net::ERR_INTERNET_DISCONNECTED) GET /api/v1/tasks/9d90e4b2-…/protocol-draft
+[DIAGNOSE] Seitentext="… Diese Aufgabe wurde offline noch nie geöffnet …"
 ```
 
-Der Klick hat also `OfflineChecklistMissingError` ausgelöst, **obwohl der Test die Checkliste
-unmittelbar vorher im Cache nachgewiesen hatte**. Der Cache wurde nicht verwertet. Das ist ein
-Weg im Produkt, nicht in der Umgebung — und mit einer sterbenden Datenbank hat er nichts zu tun,
-weil im Moment des Klicks gar keine Datenbank gebraucht wird. Das hätte mir schon beim Schreiben
-von Abschnitt 9 auffallen müssen; es steht dort sogar als Einschränkung, ohne dass ich die
-Konsequenz gezogen habe.
+Und die Prozessliste nach drei Vollläufen:
 
-**Gefunden wurden daraufhin zwei echte Fehler im Speicher-Lesepfad** (Befund Z-26, ausführlich in
-`ZWEITPRUEFUNG.md`):
+```
+8574  01:23:19  node .../vite --port 5173 --strictPort
+8803  01:22:54  node .../vite preview --port 4173 --strictPort
+```
 
-1. `IdbStore` merkte sich eine **gescheiterte** IndexedDB-Öffnung dauerhaft — eine Store-Instanz
-   war danach für die ganze Sitzung tot. Da `createCachedRead` je Leser (also je Aufgabe) eine
-   eigene Instanz anlegt, heißt das: diese Aufgabe lässt sich offline nie mehr starten.
-2. Ein Fehler des Caches überdeckte den Netzfehler, statt nur „kein gespeicherter Stand" zu
-   bedeuten.
+Zwei Vite-Server, die seit dem **ersten** Lauf durchliefen und jeden `stop_server` überlebt hatten.
 
-Zusätzlich hing `openDb()` bei `onblocked` **ewig** — weder erfolgreich noch gescheitert.
+### Was tatsächlich behoben wurde
 
-### Belege
+| Befund | Art | Beleg |
+|---|---|---|
+| **Z-26** — gescheiterte IndexedDB-Öffnung wurde dauerhaft gemerkt; `openDb()` hing bei `onblocked` ewig; Cache-Fehler überdeckte den Netzfehler | Produktfehler | 5 Vitest-Tests, gegen alten Code **4 rot** |
+| **Z-27** — Runner beendete nur den Starter, nicht den Server; Profil C testete gegen den falschen Build | Harness-Fehler | Prozessliste mit Laufzeiten, „Port already in use" im Serverlog |
+| **Z-28** — 17 ungeschlossene Prüf-Verbindungen | Hygiene, **kein Fix** | Experiment mit 2000 Verbindungen: unauffällig |
+| **Z-29** — `Heute.starten()` verschluckte den Fehlergrund; „noch nie geöffnet" trotz vorhandener Vorlage | Produktfehler | 2 Komponententests, gegen alten Code **1 rot** |
 
-| Prüfung | Ergebnis |
-|---|---|
-| 5 neue Vitest-Tests gegen den **alten** Code (`git show HEAD:…` zurückgespielt) | **4 rot** |
-| Dieselben Tests gegen den **neuen** Code | **5 grün** |
-| Vitest gesamt | grün |
-| `tsc -b --force` | grün |
-| Voller `run-all-tests.sh` direkt nach der Korrektur | **grün, alle sechs Ebenen, 31/31 E2E** |
-| Drei weitere Vollläufe hintereinander zur Flake-Beobachtung | siehe unten |
+### Die Gegenprobe
 
-Die Tests fahren gegen eine im Test selbst definierte IndexedDB-Attrappe (jsdom hat kein
-IndexedDB, und `fake-indexeddb` ist bewusst keine Abhängigkeit dieses Projekts). Nachgestellt sind
-genau die drei realen Wege: Öffnen scheitert, Öffnen ist blockiert, Verbindung wird nachträglich
-geschlossen.
+Vier Kerne, und ich hatte während der Läufe parallel den ganzen Vitest-Satz, `tsc -b --force` und
+ein Playwright-Experiment laufen. Alle Fehlschläge hatten dieselbe Form — „Element erschien nicht
+in 15–20 s" — an drei verschiedenen Stellen in drei verschiedenen Tests. Danach fünf Vollläufe
+**ohne** Parallelarbeit.
 
-### Was damit NICHT bewiesen ist
+**Ergebnis der sauberen Serie:** siehe Abschnitt 11.
 
-Dass diese zwei Fehler die Ursache **genau dieses** Fehlschlags waren. Die entscheidende
-Zusatzmessung — liegt die Checkliste im Moment des Fehlschlags noch im Cache? — habe ich erst nach
-dem letzten roten Lauf eingebaut, und sie hat seither nicht mehr ausgelöst. **Unsicher**, ehrlich
-so benannt. Der Diagnose-Block bleibt deshalb im Test; die nächste rote Ausgabe entscheidet die
-Frage in einer Zeile.
+**Einordnung: Glaube ich.** Ich habe die Konkurrenz nicht kontrolliert zugeschaltet, um den
+Fehlschlag zu erzwingen — das wäre der saubere Beweis gewesen. Der Diagnose-Block bleibt deshalb
+im Test. Weiterhin: kein Retry, keine erhöhte Wartezeit, kein Skip.
 
-**Weiterhin gilt:** kein Retry, keine erhöhte Wartezeit, kein Skip. Und: wird die Suite in dieser
-Umgebung rot, ist der erste Griff trotzdem `pg_isready` — der Hinweis aus Abschnitt 9 bleibt
-richtig, er war nur nicht die Erklärung für diesen Fall.
+**Für den Betrieb festgehalten:** Während eines Testlaufs auf dieser Maschine nichts anderes
+rechnen lassen. Und wird die Suite rot, ist der erste Griff `pgrep -f vite` — ein verwaister
+Server aus einem früheren Lauf war hier real.

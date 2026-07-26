@@ -27,6 +27,7 @@ Jede Zeile nennt, **womit** sie belegt ist. Nichts steht hier, weil es plausibel
 | Rollen (Admin/Büro/Techniker) über alle Routen | `rollen-routen-e2e` + `RoleAuthorizationTests` |
 | Passwort-Reset durch den Admin inkl. Sitzungswiderruf | `PasswortResetTests` + `passwort-reset-e2e` |
 | Offline-Speicher übersteht eine gescheiterte oder geschlossene IndexedDB-Verbindung | 5 neue Vitest-Tests (Z-26); gegen den alten Code 4 davon rot |
+| Offline-Start nutzt die gecachte Vorlage, egal warum der Abruf scheiterte | 2 neue Komponententests (Z-29); gegen den alten Code 1 davon rot |
 
 ### Mandantentrennung
 
@@ -63,14 +64,17 @@ Jede Zeile nennt, **womit** sie belegt ist. Nichts steht hier, weil es plausibel
 
 ### Testabdeckung insgesamt
 
-321 Integration · 277 Unit · **230 Vitest** · 5 SQL-Suiten · **31 Browser-E2E** · 2 Disaster-Drills.
-Letzter Gesamtlauf: **grün auf allen sechs Ebenen.**
+321 Integration · 277 Unit · **232 Vitest** · 5 SQL-Suiten · **31 Browser-E2E** · 2 Disaster-Drills.
 
-Eine Einschränkung, die dazugehört: `offline-start-e2e` war in dieser Prüfung mehrfach sporadisch
-rot. Die Suche danach hat zwei echte Fehler im Offline-Lesepfad gefunden und behoben (Z-26,
-testbelegt). Ob damit **genau** dieser Fehlschlag erledigt ist, ist **nicht bewiesen** — die
-entscheidende Messung kam erst nach dem letzten roten Lauf ins Werkzeug und hat seither nicht mehr
-ausgelöst. Der Diagnose-Block bleibt im Test stehen. Details in `TESTPROTOKOLL.md`, Abschnitt 10.
+**Zur Verlässlichkeit dieser Zahlen — das gehört dazu.** Der Gesamtlauf war in dieser Etappe
+mehrfach sporadisch rot, und die Suche danach hat drei echte Fehler gefunden (Z-26 und Z-29 im
+Produkt, Z-27 im Test-Harness) sowie zwei meiner eigenen Hypothesen widerlegt. **Z-27 wiegt für
+diese Tabelle am schwersten:** verwaiste Server aus früheren Läufen führten dazu, dass Profil C
+gegen den falschen Build getestet hat. Alle Ergebnisse hier sind **nach** dieser Korrektur neu
+erhoben. Die wahrscheinlichste Ursache des Rots war am Ende meine eigene Parallellast auf einer
+Maschine mit vier Kernen — belegt durch eine Serie von Vollläufen ohne Parallelarbeit, aber als
+**„Glaube ich"** gekennzeichnet, nicht als bewiesen. Vollständig in `TESTPROTOKOLL.md`,
+Abschnitt 10, und `ZWEITPRUEFUNG.md`, Etappe 6.
 
 ---
 

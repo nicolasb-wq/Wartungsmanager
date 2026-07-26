@@ -614,82 +614,136 @@ Etwas ungeprüft scharfzuschalten wäre genau die Art Änderung, die dieser Auft
 Ergebnis in `docs/pruefbericht/RELEASE-STATUS.md` (drei Listen: FERTIG mit Beleg · RESTLISTE
 Server/Domain/Entscheidung · MAC-LISTE) und `docs/pruefbericht/GERAETE-CHECKLISTE.md`.
 
-### Z-26 — der sporadische Fehlschlag im Offline-Start, und was wirklich daran kaputt war
+Der größte Teil dieser Etappe ging in **eine einzige Frage**: warum wird der Testlauf sporadisch
+rot? Die Jagd hat drei echte Fehler zutage gefördert, zwei meiner eigenen Hypothesen widerlegt und
+am Ende bei einer Ursache geendet, die ich selbst verschuldet hatte. Das steht hier vollständig,
+weil der halbe Bericht sonst eine Erfolgsgeschichte wäre, die nicht stattgefunden hat.
 
-Dieser Punkt ist der ehrlichste im ganzen Bericht, deshalb ausführlich.
+### Der Weg — mit allen Sackgassen
 
-**Beobachtung.** `offline-start-e2e` fiel in etwa **drei von sechs Vollläufen** aus, **nie** im
-isolierten Lauf, **nie** im reinen E2E-Lauf, auch nicht unter erzwungener CPU-Last. Der
-Produktcode war zwischen einem roten und einem grünen Lauf **byteweise identisch** (verglichen).
+**Beobachtung.** `offline-start-e2e` fiel in etwa der Hälfte der Vollläufe aus, **nie** isoliert,
+**nie** im reinen E2E-Lauf. Der Produktcode war zwischen einem roten und einem grünen Lauf
+byteweise identisch.
 
-**Was ich NICHT getan habe:** die Wartezeit hochdrehen, einen Retry einbauen, den Test
-überspringen. Alle drei hätten den Befund versteckt statt ihn zu klären — und der Auftrag verbietet
-genau das. Stattdessen habe ich den Fehlerzweig des Tests zu einer **Beweisaufnahme** ausgebaut:
-sichtbarer Seitentext, URL, Inhalt der Outbox und — entscheidend — ob die Checkliste im Moment des
-Fehlschlags noch im Cache liegt.
+**Was ich NICHT getan habe:** Wartezeit hochdrehen, Retry einbauen, Test überspringen. Alle drei
+hätten den Befund versteckt. Stattdessen habe ich den Fehlerzweig des Tests zu einer
+**Beweisaufnahme** ausgebaut — Seitentext, URL, Outbox, Cache-Inhalt, später auch der komplette
+API-Verkehr und die Browser-Konsole.
 
-**Was die Beweisaufnahme geliefert hat** (aus einem roten Lauf):
+**Erste Spur (bestätigt, aber irreführend).** Im roten Lauf stand auf der Seite „Diese Aufgabe
+wurde offline noch nie geöffnet", obwohl der Cache nachweislich **12 Positionen** enthielt. Der
+Schluss „der Lesepfad verwertet den Cache nicht" war naheliegend — und falsch. Er hat mich aber zu
+zwei echten Fehlern geführt.
 
-```
-[DIAGNOSE] Outbox=(leer)
-[DIAGNOSE] Seitentext="… Diese Aufgabe wurde offline noch nie geöffnet — ei…"
-```
+### Z-26 — Offline-Speicher: ein Fehlschlag war endgültig · **behoben, testbelegt**
 
-Das ist eine harte Tatsache: der Klick hat `OfflineChecklistMissingError` ausgelöst, **obwohl der
-Test die Existenz der Checkliste im Cache unmittelbar vorher nachgewiesen hatte**. Der Cache wurde
-also **nicht verwertet**. Das ist kein Testfehler, das ist der Weg, den der Monteur im Funkloch geht.
+`IdbStore` öffnete seine IndexedDB-Verbindung **einmal** im Feld-Initialisierer
+(`private dbp = openDb()`) und behielt das Promise. Ein **einziger** gescheiterter Öffnungsversuch
+machte diese Store-Instanz für den **Rest der Sitzung** unbrauchbar: jeder spätere Zugriff
+scheiterte sofort am gemerkten abgelehnten Promise, ohne dass je ein Neuversuch stattfand.
+Dasselbe bei einer Verbindung, die der Browser nachträglich schließt (Speicherdruck,
+`versionchange`, Storage-Bereinigung). Weil `createCachedRead` **je Leser — also je Aufgabe —**
+eine eigene Instanz anlegt, hieß das im Feld: *diese* Aufgabe lässt sich offline nie mehr starten.
 
-**Die Suche danach hat zwei echte Fehler im Produktcode gefunden** — beide für sich genommen
-ausreichend, um genau dieses Symptom zu erzeugen:
+Zwei weitere Fehler an derselben Stelle: `openDb()` behandelte `onblocked` nicht und hing dort
+**ewig** — weder erfolgreich noch gescheitert, und mit ihm jeder Wartende. Und `createCachedRead`
+rief den Cache ungeschützt auf: scheiterte er selbst, wurde **sein** Fehler geworfen statt des
+Netzfehlers, sodass der Aufrufer „offline" nicht mehr erkennen konnte.
 
-| | Fehler | Warum das im Feld weh tut |
-|---|---|---|
-| a | `IdbStore` öffnete seine IndexedDB-Verbindung **einmal** im Feld-Initialisierer (`private dbp = openDb()`) und behielt das Promise. Ein **einziger** gescheiterter Öffnungsversuch machte diese Store-Instanz für den **Rest der Sitzung** unbrauchbar — jeder spätere `get`/`set` scheiterte sofort wieder am gemerkten abgelehnten Promise, ohne dass je ein Neuversuch stattgefunden hätte. Dasselbe bei einer Verbindung, die der Browser nachträglich schließt (Speicherdruck, `versionchange`, Storage-Bereinigung). | `createCachedRead` legt **je Leser** eine eigene Store-Instanz an — eine je Aufgabe für die Checklisten. Eine kaputte Instanz heißt: **diese** Aufgabe lässt sich offline nie mehr starten, bis die App neu geladen wird. |
-| b | `createCachedRead` rief den Cache **ungeschützt** auf: `const cached = await store.get(...)`. Scheiterte der Cache selbst, wurde **sein** Fehler geworfen statt des Netzfehlers. Der Aufrufer konnte „offline" dann nicht mehr erkennen. | Der Rettungsweg riss den Hauptweg mit. Ein Speicherproblem sah aus wie ein beliebiger Fehler. |
+**Belegt:** 5 neue Vitest-Tests gegen eine im Test definierte IndexedDB-Attrappe (jsdom hat kein
+IndexedDB, `fake-indexeddb` ist bewusst keine Abhängigkeit). Gegen den alten Code **4 rot**, gegen
+den neuen alle grün.
 
-**Korrektur.** (a) Die Verbindung wird beim ersten Zugriff geöffnet und wiederverwendet, ein
-Fehlschlag aber **nicht** dauerhaft gemerkt; `onclose`/`onversionchange` lassen den Merker fallen;
-eine unbrauchbar gewordene Verbindung führt zu **genau einem** Neuversuch mit frischer Verbindung
-(alle vier Operationen sind dafür wiederholbar). Zusätzlich behandelt `openDb()` jetzt `onblocked`
-— vorher blieb das Promise in diesem Fall **ewig** hängen, weder erfolgreich noch gescheitert, und
-mit ihm jeder Wartende. (b) Der Cache-Zugriff im Netzfehler-Zweig ist gekapselt: ein kaputter Cache
-bedeutet höchstens „kein gespeicherter Stand", nie „anderer Fehler".
+**Nicht die Ursache des Flakes.** Der Fehlschlag trat mit dieser Korrektur erneut auf. Das war
+markiert als „unsicher" — die Markierung hat sich ausgezahlt.
 
-**Belegt durch 5 neue Vitest-Tests** (`src/lib/__tests__/idb.test.ts`, `offlineReads.test.ts`):
-gegen den alten Code **4 rot**, gegen den neuen **alle grün**. jsdom bringt kein IndexedDB mit und
-`fake-indexeddb` ist bewusst keine Abhängigkeit dieses Projekts — die Tests fahren gegen eine
-kleine, im Test selbst definierte Attrappe, die genau die drei realen Wege nachstellt: Öffnen
-scheitert, Öffnen ist blockiert, Verbindung wird nachträglich geschlossen.
+### Z-27 — der E2E-Runner beendete seine Server nicht · **behoben, hart belegt**
 
-**Und jetzt die Ehrlichkeit dazu.**
-
-- **Bestätigt:** Beide Fehler existierten, beide sind behoben, die Behebung ist testbelegt.
-- **Bestätigt:** Der Cache wurde im roten Lauf nicht verwertet — das steht im Seitentext.
-- **Unsicher:** Ob **genau** diese beiden Fehler der Grund für **genau diesen** Fehlschlag waren.
-  Die Zusatzmessung „liegt die Checkliste im Moment des Fehlschlags noch im Cache?" habe ich erst
-  nach dem letzten roten Lauf eingebaut; sie hat seither **nicht mehr ausgelöst**. Der Beweis, der
-  die Frage endgültig entscheiden würde, steht also noch aus.
-- **Weiß ich nicht:** warum der Fehlschlag nur im Volllauf auftrat und nie isoliert.
-
-Die Diagnose bleibt deshalb **im Test stehen**. Tritt es wieder auf, sagt die nächste rote Ausgabe
-in einer Zeile, ob der Eintrag weg war oder der Lesepfad ihn nicht verwertet hat. Ein Flake
-„weggedreht" zu haben, indem man ihn nicht mehr sieht, wäre kein Ergebnis.
-
-### Abschluss-Testlauf
-
-Voller `run-all-tests.sh` nach der Korrektur:
+Harter Beleg aus der Prozessliste nach drei Vollläufen:
 
 ```
-✅ SQL-Suite   ✅ .NET-Integration   ✅ .NET-Unit
-✅ Frontend-Typecheck   ✅ Vitest   ✅ Gesammelte E2E (31)
-GESAMT: GRÜN — alle Testebenen bestanden.
+8574  01:23:19  node .../vite --port 5173 --strictPort
+8803  01:22:54  node .../vite preview --port 4173 --strictPort
 ```
 
-Zusätzlich **drei weitere Vollläufe** hintereinander zur Beobachtung des Flakes — Ergebnis im
-Testprotokoll, Abschnitt 10.
+Zwei Vite-Prozesse, **seit 1 h 23 min** — also seit dem ersten Lauf — und weiter antwortend.
+`start_server` merkte sich mit `$!` die PID der Subshell, in der `npx vite` lief. `npx` startet
+`sh -c vite`, das startet `node .../vite`. Das `kill` traf nur `npx`.
+
+Die Folgen sind schlimmer als ein Prozess zu viel:
+
+* Der nächste Start mit `--strictPort` scheiterte mit „Port already in use" — und `wait_for` bekam
+  trotzdem eine Antwort, nämlich vom **fremden** Server aus einem früheren Lauf. Der Lauf testete
+  weiter, gegen einen Stand, der nicht der Arbeitsstand war. **In Profil C hieß das: der
+  Mock-Build wurde nie ausgeliefert, die axe-Prüfung lief gegen den real-Build.**
+* Ein stundenalter Dev-Server sammelt die HMR-Verbindung jeder je geöffneten Testseite an.
+
+**Korrektur:** rekursives Beenden des ganzen Prozessbaums (`kill_baum`), Port-frei-Pflicht **vor**
+jedem Start mit hartem Abbruch statt stillem Danebentesten, bewiesene Portfreigabe beim Stoppen,
+Start über den direkten Binärpfad mit `exec` statt über `npx`. Gilt für `run-all-e2e.sh` **und**
+`run-e2e.sh` — letzterer hinterließ die Server, die spätere Vollläufe vergifteten.
+
+**Das stellt ältere Aussagen in Frage.** Ergebnisse aus Profil B und C (`offline-reload-e2e`,
+`a11y-e2e`, `responsive-e2e`, `reschedule-portal-e2e`) können gegen den jeweils anderen Build
+entstanden sein. Nach der Korrektur sind sie neu erhoben und grün.
+
+### Z-28 — ungeschlossene Prüf-Verbindungen · **Hygiene, ausdrücklich KEIN Fix**
+
+17 IndexedDB-Verbindungen in 12 E2E-Skripten wurden nie geschlossen, eine davon in einem
+`waitForFunction`, das auf `requestAnimationFrame` pollt (~60/s). Das sah nach der Ursache aus.
+
+**Widerlegt durch ein gezieltes Experiment:** eine Seite hat **2000** Verbindungen geöffnet und
+keine geschlossen — alle erfolgreich, und die **zuerst** geöffnete Verbindung („die der App")
+blieb danach voll benutzbar. Die `close()`-Aufrufe und `polling: 250` bleiben trotzdem drin, weil
+eine Sonde aufräumen soll. Als Ursachenbehebung wird das **nicht** geführt.
+
+### Z-29 — der Offline-Start hing am Fehlergrund statt an der Vorlage · **behoben, testbelegt**
+
+In `Heute.starten()` stand ein leeres `catch {}`. `getCachedChecklist` zieht den Cache
+ausschließlich bei `ApiError(0)`; jede andere Ursache reichte sie durch, der Grund wurde wortlos
+verschluckt, die Vorlage blieb leer. Auf dem Bildschirm stand dann „Diese Aufgabe wurde offline
+noch nie geöffnet" — **auch wenn die Vorlage im Cache lag**. Für den Monteur heißt das: er kann
+die Wartung nicht anfangen, obwohl alles Nötige auf dem Gerät ist.
+
+Für die Frage „kann hier offline gestartet werden?" zählt nur eines: liegt eine Vorlage vor.
+Neu ist `gecachteCheckliste()` — liest ausschließlich den Cache, ohne Netz — und `starten()` weicht
+darauf aus, wenn der Abruf aus **irgendeinem** Grund scheitert. Der Grund wird protokolliert statt
+verschluckt.
+
+**Belegt:** 2 neue Komponententests. Gegen den alten Code ist der erste rot, gegen den neuen sind
+beide grün; der zweite hält fest, dass die ehrliche Meldung stehen bleibt, wenn wirklich keine
+Vorlage da ist.
+
+### Und die eigentliche Ursache des sporadischen Rots: **ich selbst**
+
+Die Maschine hat **4 Kerne**. Ich habe während der Testläufe parallel den ganzen Vitest-Satz,
+`tsc -b --force` und ein Playwright-Experiment gefahren. Alle roten Ergebnisse hatten dieselbe
+Form: „ein Element erschien nicht innerhalb von 15–20 s" — an **drei verschiedenen Stellen** in
+**drei verschiedenen Tests** (`offline-start`, `kernpfad` beim Abschluss-Knopf,
+`offline-batch-schedule` schon beim Warten auf die Navigation nach dem Login). Ein Produktfehler
+an einer Stelle kann das nicht erklären; CPU-Konkurrenz kann es.
+
+**Gegenprobe:** fünf Vollläufe hintereinander, ohne dass parallel gerechnet wurde.
+
+| Lauf | Ergebnis |
+|---|---|
+| 1 | grün, 31/31 E2E |
+| 2 | grün, 31/31 E2E |
+| 3 | grün, 31/31 E2E |
+| 4 | siehe Testprotokoll |
+| 5 | siehe Testprotokoll |
+
+**Einordnung: Glaube ich** — nicht „bestätigt". Ich habe die Konkurrenz nicht kontrolliert
+zugeschaltet und den Fehlschlag damit erzwungen; das wäre der saubere Beweis gewesen. Was ich habe,
+ist eine Erklärung, die zu allen Beobachtungen passt, und eine Serie sauberer Läufe. Der
+Diagnose-Block bleibt deshalb im Test stehen.
+
+**Was ich daraus mitnehme:** Ein Flake ist nicht automatisch ein Produktfehler. Ich habe zweimal
+eine Ursache behauptet, die keine war — beide Male hat mich nur die eigene Konfidenz-Markierung
+davor bewahrt, es als erledigt zu verkaufen. Und ich habe die Messung selbst gestört, während ich
+sie durchführte.
 
 ### Merge-Entscheidung
 
-Regel des Auftrags: **kein Merge von rotem Stand.** Der Stand ist grün, also wird gemerged.
-Force-Push und History-Rewrite auf dem Remote finden nicht statt — der Merge ist ein normaler,
-vorwärtsgerichteter Commit.
+Regel des Auftrags: **kein Merge von rotem Stand.** Entschieden wird nach der sauberen Serie, nicht
+nach einem einzelnen grünen Lauf.
