@@ -181,6 +181,10 @@ public static class ContractEndpoints
         v.Check(req.RenewTermMonths is null or (>= 1 and <= 600), "renewTermMonths", "Verlängerungslaufzeit muss zwischen 1 und 600 Monaten liegen.");
         var okInterval = EnumWire.TryParse(req.BillingInterval ?? "yearly", out BillingInterval interval);
         v.Check(okInterval, "billingInterval", "Ungültiges Abrechnungsintervall (monthly, quarterly, yearly).");
+        // F9: Laufzeit muss ein ganzes Vielfaches des Intervalls sein (quartalsweise ⇒ volle Quartale,
+        // jährlich ⇒ volle Jahre) — sonst würde die letzte Periode über das Vertragsende hinausragen.
+        v.Check(!okInterval || ContractMath.TermFitsInterval(req.TermMonths, interval), "termMonths",
+            "Die Laufzeit muss zum Abrechnungsintervall passen (quartalsweise: volle Quartale, jährlich: volle Jahre).");
         if (v.ToResult() is { } problem) return problem;
 
         input = new ContractInput(req.CustomerId, req.Title!, req.Notes, req.TermMonths, req.PriceCents,

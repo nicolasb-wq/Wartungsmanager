@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Wm.Domain.Identity;
+using Microsoft.Extensions.Logging;
 using Wm.Domain.Sales;
 using Wm.Infrastructure.Persistence;
 using Wm.Infrastructure.Tenancy;
@@ -21,31 +21,46 @@ public sealed record ContractBillingRunSummary(int Due, int Invoiced);
 /// Vertrag höchstens EINE Periode abgerechnet (der tägliche Job holt Rückstände über Tage auf) — so
 /// entsteht nie unerwartet ein Stapel Rechnungen. Alles im Tenant-Scope (RLS), Geld in Cent.
 /// </summary>
-public sealed class ContractBillingService(WmDbContext ctx, ITenantContext tenant)
+public sealed class ContractBillingService(
+    WmDbContext ctx, ITenantContext tenant, ILogger<ContractBillingService> logger)
 {
-    /// <summary>Job-Lauf: alle aktiven Verträge, deren Abrechnung fällig ist (Termin ≤ heute), einmal abrechnen.</summary>
-    public Task<ContractBillingRunSummary> RunDueAsync(DateOnly today, CancellationToken ct = default)
-        => ctx.InTxAsync(async () =>
-        {
-            // Fällige aktive Verträge — aber NUR wenn der Kunde nicht (soft-)gelöscht/anonymisiert ist
-            // (Review-Fix F2: keine Rechnungen gegen eine gelöschte Partei). Customer hat KEINEN
-            // globalen Soft-Delete-Filter, daher hier explizit prüfen.
-            var dueIds = await ctx.ServiceContracts.AsNoTracking()
-                .Where(c => c.Status == ContractStatus.Active && c.NextInvoiceOn != null && c.NextInvoiceOn <= today
-                    && ctx.Customers.Any(cu => cu.Id == c.CustomerId && cu.DeletedAt == null))
-                .OrderBy(c => c.NextInvoiceOn).Select(c => c.Id).ToListAsync(ct);
+    /// <summary>Job-Lauf: alle aktiven Verträge, deren Abrechnung fällig ist (Termin ≤ heute), einmal
+    /// abrechnen. JEDER Vertrag wird in EINER EIGENEN Transaktion abgerechnet (Verbesserung zu F3): ein
+    /// einzelner Fehler (z. B. Nummernkonflikt) verwirft nur diesen Vertrag und wird protokolliert —
+    /// nicht mehr der ganze Org-Lauf.</summary>
+    public async Task<ContractBillingRunSummary> RunDueAsync(DateOnly today, CancellationToken ct = default)
+    {
+        // Fällige aktive Verträge — aber NUR wenn der Kunde nicht (soft-)gelöscht/anonymisiert ist
+        // (Review-Fix F2). Customer hat KEINEN globalen Soft-Delete-Filter, daher hier explizit prüfen.
+        var dueIds = await ctx.InTxAsync(() => ctx.ServiceContracts.AsNoTracking()
+            .Where(c => c.Status == ContractStatus.Active && c.NextInvoiceOn != null && c.NextInvoiceOn <= today
+                && ctx.Customers.Any(cu => cu.Id == c.CustomerId && cu.DeletedAt == null))
+            .OrderBy(c => c.NextInvoiceOn).Select(c => c.Id).ToListAsync(ct), ct);
 
-            var paymentTermDays = await ctx.Organizations.AsNoTracking()
-                .Where(o => o.Id == tenant.RequiredOrganizationId).Select(o => o.DefaultPaymentTermDays).SingleAsync(ct);
-            int invoiced = 0;
-            foreach (var id in dueIds)
+        var paymentTermDays = await ctx.InTxAsync(() => ctx.Organizations.AsNoTracking()
+            .Where(o => o.Id == tenant.RequiredOrganizationId).Select(o => o.DefaultPaymentTermDays).SingleAsync(ct), ct);
+
+        int invoiced = 0;
+        foreach (var id in dueIds)
+        {
+            try
             {
-                var c = await ctx.ServiceContracts.SingleAsync(x => x.Id == id, ct);
-                if (await BillOne(c, paymentTermDays, ct)) invoiced++;
+                var billed = await ctx.InTxAsync(async () =>
+                {
+                    var c = await ctx.ServiceContracts.SingleAsync(x => x.Id == id, ct);
+                    var ok = await BillOne(c, paymentTermDays, ct);
+                    if (ok) await ctx.SaveChangesAsync(ct);
+                    return ok;
+                }, ct);
+                if (billed) invoiced++;
             }
-            await ctx.SaveChangesAsync(ct);
-            return new ContractBillingRunSummary(dueIds.Count, invoiced);
-        }, ct);
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Vertragsabrechnung für Vertrag {ContractId} fehlgeschlagen — übersprungen.", id);
+            }
+        }
+        return new ContractBillingRunSummary(dueIds.Count, invoiced);
+    }
 
     /// <summary>„Jetzt abrechnen" (manuell): rechnet die anstehende Periode eines aktiven Vertrags sofort ab,
     /// unabhängig davon, ob der Termin schon erreicht ist. Nothing ⇒ nichts abzurechnen (kein Termin).</summary>

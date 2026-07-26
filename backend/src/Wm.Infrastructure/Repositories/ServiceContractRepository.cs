@@ -1,3 +1,4 @@
+using Wm.Infrastructure.Common;
 using Microsoft.EntityFrameworkCore;
 using Wm.Domain.Sales;
 using Wm.Infrastructure.Persistence;
@@ -57,7 +58,7 @@ public enum CancelContractResult { Ok, NotFound, Forbidden }
 /// </summary>
 public sealed class ServiceContractRepository(WmDbContext ctx, ITenantContext tenant)
 {
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    private static DateOnly Today => WmTime.Today();
 
     public Task<(CreateContractError Error, Guid? Id)> CreateAsync(ContractInput input, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>

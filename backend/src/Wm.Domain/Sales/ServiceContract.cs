@@ -79,6 +79,12 @@ public static class ContractMath
     /// <summary>Vertragsende = Start + Laufzeit (Monate).</summary>
     public static DateOnly EndOn(DateOnly start, int termMonths) => start.AddMonths(termMonths);
 
+    /// <summary>Passt die Laufzeit glatt zum Abrechnungsintervall (Laufzeit = ganzes Vielfaches des
+    /// Intervalls)? Nur dann geht die letzte Periode exakt bis zum Vertragsende auf — sonst entstünde
+    /// eine angeschnittene/überzählige Schlussperiode (Review-Fix F9). Monatlich passt immer.</summary>
+    public static bool TermFitsInterval(int termMonths, BillingInterval interval)
+        => termMonths % IntervalMonths(interval) == 0;
+
     /// <summary>Rabattbetrag in Cent (P8): Preis × Rabatt% / 100, kaufmännisch gerundet.</summary>
     public static long DiscountCents(long priceCents, int discountPercent)
         => (priceCents * discountPercent + 50) / 100;

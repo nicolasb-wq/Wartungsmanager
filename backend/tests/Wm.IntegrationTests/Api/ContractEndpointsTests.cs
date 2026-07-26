@@ -91,11 +91,12 @@ public sealed class ContractEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         var (client, orgId) = await RegisterAsync();
         var customerId = await SeedCustomer(orgId, "Umsatzkunde");
 
-        // Ein jährlicher Vertrag über 1.200 € mit kurzer Laufzeit (läuft in ~1 Monat aus).
+        // Ein monatlicher Vertrag über 100 €/Monat (⇒ 1.200 €/Jahr) mit kurzer Laufzeit (läuft in ~1
+        // Monat aus). Monatlich, damit Laufzeit 1 zum Intervall passt (F9).
         var kurz = (await (await client.PostAsJsonAsync("/api/v1/contracts", new
         {
-            customerId, title = "Jahreswartung", termMonths = 1, priceCents = 120000,
-            billingInterval = "yearly", autoRenew = false, renewTermMonths = (int?)null, noticePeriodDays = 30,
+            customerId, title = "Jahreswartung", termMonths = 1, priceCents = 10000,
+            billingInterval = "monthly", autoRenew = false, renewTermMonths = (int?)null, noticePeriodDays = 30,
         })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         await client.PostAsJsonAsync($"/api/v1/contracts/{kurz}/activate", new { });   // Start heute ⇒ Ende in 1 Monat
 
@@ -117,6 +118,30 @@ public sealed class ContractEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal(1, expiring.GetArrayLength());
         Assert.Equal("Jahreswartung", expiring[0].GetProperty("title").GetString());
         Assert.False(expiring[0].GetProperty("autoRenew").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Laufzeit_muss_zum_Abrechnungsintervall_passen()
+    {
+        // Review-Fix F9: 14 Monate quartalsweise geht nicht auf ⇒ 422.
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var resp = await client.PostAsJsonAsync("/api/v1/contracts", new
+        {
+            customerId, title = "Krumm", termMonths = 14, priceCents = 30000, discountPercent = 0,
+            priceIndexPercent = 0, billingInterval = "quarterly", autoRenew = false,
+            renewTermMonths = (int?)null, noticePeriodDays = 90,
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+
+        // 15 Monate quartalsweise (5 Quartale) passt ⇒ 201.
+        var ok = await client.PostAsJsonAsync("/api/v1/contracts", new
+        {
+            customerId, title = "Glatt", termMonths = 15, priceCents = 30000, discountPercent = 0,
+            priceIndexPercent = 0, billingInterval = "quarterly", autoRenew = false,
+            renewTermMonths = (int?)null, noticePeriodDays = 90,
+        });
+        Assert.Equal(HttpStatusCode.Created, ok.StatusCode);
     }
 
     [Fact]

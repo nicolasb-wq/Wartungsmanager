@@ -99,7 +99,7 @@ public sealed class CustomerRepository(WmDbContext ctx)
             {
                 // Aktive Wartungsverträge dieses Kunden beenden — sonst würde der Abrechnungs-Job weiter
                 // Rechnungen gegen die gelöschte Partei erzeugen (Review-Fix F2).
-                var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
+                var today = Wm.Infrastructure.Common.WmTime.Today();
                 await ctx.ServiceContracts
                     .Where(sc => sc.CustomerId == id && sc.Status == Wm.Domain.Sales.ContractStatus.Active)
                     .ExecuteUpdateAsync(s => s

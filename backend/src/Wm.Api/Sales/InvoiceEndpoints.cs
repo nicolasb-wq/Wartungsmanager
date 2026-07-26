@@ -184,7 +184,7 @@ public static class InvoiceEndpoints
             v.Check(req.AmountCents <= 100_000_000, "amountCents", "Der Betrag ist unplausibel hoch.");
             if (v.ToResult() is { } problem) return problem;
 
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = Wm.Infrastructure.Common.WmTime.Today();
             var ok = await repo.AddPaymentAsync(id, req.AmountCents, req.PaidOn ?? today, req.Note, ct);
             if (ok is null) return NotFound();
             if (ok == false)

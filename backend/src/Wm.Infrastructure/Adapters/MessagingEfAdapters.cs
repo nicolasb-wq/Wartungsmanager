@@ -12,7 +12,7 @@ namespace Wm.Infrastructure.Adapters;
 /// <summary>Produktiv-Uhr: UTC-Kalendertag (dokumentierte Konvention des ReminderPlanner).</summary>
 public sealed class SystemClock : IClock
 {
-    public DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    public DateOnly Today => Wm.Infrastructure.Common.WmTime.Today();
 }
 
 /// <summary>

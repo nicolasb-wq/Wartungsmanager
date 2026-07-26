@@ -1,3 +1,4 @@
+using Wm.Infrastructure.Common;
 using Microsoft.EntityFrameworkCore;
 using Wm.Domain.Inventory;
 using Wm.Domain.Sales;
@@ -65,7 +66,7 @@ public enum CreateInvoiceError { None, NoCustomer, QuoteNotFound, QuoteNotAccept
 /// </summary>
 public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
 {
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    private static DateOnly Today => WmTime.Today();
 
     /// <summary>Erstellt eine Rechnung (Status Entwurf, noch OHNE Nummer). Aus Angebot:
     /// Positionen/MwSt werden übernommen; sonst leer für customerId. Gibt (Fehler, Id) zurück.</summary>

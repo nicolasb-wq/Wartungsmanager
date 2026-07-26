@@ -1,3 +1,4 @@
+using Wm.Infrastructure.Common;
 using Microsoft.EntityFrameworkCore;
 using Wm.Domain.Sales;
 using Wm.Infrastructure.Persistence;
@@ -30,15 +31,22 @@ public sealed record ReminderRunSummary(
 /// </summary>
 public sealed class InvoiceReminderService(WmDbContext ctx, DocumentMailService mail)
 {
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    private static DateOnly Today => WmTime.Today();
+
+    /// <summary>Mindestabstand (Tage) zwischen zwei Mahnungen derselben Rechnung in der Sammel-Mahnung
+    /// (Review-Fix F7) — verhindert, dass mehrfaches Auslösen am selben/nahen Tag die Stufe unkontrolliert
+    /// hochtreibt und verfrüht Mahngebühren bucht. Einzel-Mahnung (Detailseite) bleibt unberührt.</summary>
+    private const int MinReminderIntervalDays = 7;
 
     /// <summary>Sammel-Mahnung (ADR-0075): mahnt ALLE überfälligen, gestellten Rechnungen (jede eine
     /// Stufe weiter) mit dem server-seitigen Standardtext. Gibt eine Zusammenfassung zurück.</summary>
     public async Task<ReminderRunSummary> RunOverdueRemindersAsync(CancellationToken ct = default)
     {
         var today = Today;
+        var cutoff = today.AddDays(-MinReminderIntervalDays);
         var ids = await ctx.InTxAsync(() => ctx.Invoices.AsNoTracking()
-            .Where(i => i.Status == InvoiceStatus.Issued && i.DueOn != null && i.DueOn < today)
+            .Where(i => i.Status == InvoiceStatus.Issued && i.DueOn != null && i.DueOn < today
+                && (i.LastRemindedOn == null || i.LastRemindedOn < cutoff))   // F7: Kadenz-Schutz
             .OrderBy(i => i.DueOn).Select(i => i.Id).ToListAsync(ct));
 
         int sent = 0, testmode = 0, noRecipient = 0, failed = 0;

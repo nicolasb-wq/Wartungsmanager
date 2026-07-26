@@ -14,6 +14,15 @@ public static class ServiceContractTests
             Assert.Equal(12, ContractMath.IntervalMonths(BillingInterval.Yearly));
         }),
 
+        ("ContractMath.TermFitsInterval: Laufzeit muss ganzes Vielfaches des Intervalls sein (F9)", () =>
+        {
+            Assert.True(ContractMath.TermFitsInterval(5, BillingInterval.Monthly));    // monatlich passt immer
+            Assert.True(ContractMath.TermFitsInterval(12, BillingInterval.Quarterly)); // 4 Quartale
+            Assert.False(ContractMath.TermFitsInterval(14, BillingInterval.Quarterly));// 14/3 ≠ ganz
+            Assert.True(ContractMath.TermFitsInterval(24, BillingInterval.Yearly));    // 2 Jahre
+            Assert.False(ContractMath.TermFitsInterval(30, BillingInterval.Yearly));   // 2,5 Jahre
+        }),
+
         ("ContractMath.EndOn: Start + Laufzeit (Monate)", () =>
         {
             Assert.Equal(new DateOnly(2028, 7, 15), ContractMath.EndOn(new DateOnly(2026, 1, 15), 30));   // 2 J 6 M

@@ -31,7 +31,7 @@ public sealed class ReportsRepository(WmDbContext ctx)
     public Task<YearlyReport> YearlyAsync(int year, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = Wm.Infrastructure.Common.WmTime.Today();
 
             // ---- Umsatz = tatsächlicher Zahlungseingang (ADR-0071), nach Zahldatum ----
             // Teilzahlungen zählen anteilig; unabhängig vom aktuellen Rechnungsstatus.

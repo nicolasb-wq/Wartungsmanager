@@ -110,8 +110,11 @@ export function VertragForm({ initial, onClose, onSaved }: {
   const priceCents = parseEuroToCents(preis)
   const discountPercent = Math.min(100, Math.max(0, Number(rabatt) || 0))
   const priceIndexPercent = Math.min(100, Math.max(0, Number(indexProzent) || 0))
+  // F9: Laufzeit muss zum Abrechnungsintervall passen (quartalsweise: volle Quartale, jährlich: volle Jahre).
+  const intervalMonate = interval === 'monthly' ? 1 : interval === 'quarterly' ? 3 : 12
+  const laufzeitPasst = termMonths % intervalMonate === 0
   const gueltig = customerId !== null && title.trim() !== '' && termMonths >= 1 && termMonths <= 600
-    && priceCents !== null && priceCents >= 0
+    && priceCents !== null && priceCents >= 0 && laufzeitPasst
 
   const save = useMutation({
     mutationFn: () => {
@@ -191,6 +194,12 @@ export function VertragForm({ initial, onClose, onSaved }: {
           </label>
         </div>
         <p className="mt-1 text-xs text-(--color-ink-muted)">Der Preis gilt je Abrechnung ({INTERVAL_LABEL[interval]}).</p>
+        {termMonths >= 1 && !laufzeitPasst && (
+          <p role="alert" className="mt-1 text-xs text-(--color-warn)">
+            Laufzeit ({termMonths} Monate) passt nicht zu {INTERVAL_LABEL[interval]} — bitte ein Vielfaches
+            von {intervalMonate} Monaten wählen.
+          </p>
+        )}
 
         <label className="mt-3 block text-sm text-(--color-ink-muted)">Rabatt (%)
           <input inputMode="numeric" value={rabatt} onChange={(e) => setRabatt(e.target.value)}

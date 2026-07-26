@@ -41,7 +41,7 @@ public sealed class MaintenanceJobs(
     public Task RunContractBillingAsync(CancellationToken ct = default)
         => ForEachOrg("ContractBilling", async sp =>
         {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = Wm.Infrastructure.Common.WmTime.Today();
             await sp.GetRequiredService<Wm.Infrastructure.Billing.ContractBillingService>().RunDueAsync(today, ct);
         }, ct);
 
@@ -49,7 +49,7 @@ public sealed class MaintenanceJobs(
     public Task RunContractExpiryRemindersAsync(CancellationToken ct = default)
         => ForEachOrg("ContractExpiryReminders", async sp =>
         {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = Wm.Infrastructure.Common.WmTime.Today();
             await sp.GetRequiredService<Wm.Infrastructure.Billing.ContractReminderService>().RunDueAsync(today, ct);
         }, ct);
 

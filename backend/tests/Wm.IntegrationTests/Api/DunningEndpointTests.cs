@@ -137,6 +137,28 @@ public sealed class DunningEndpointTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Sammel_Mahnung_eskaliert_bei_Wiederholung_am_selben_Tag_NICHT()
+    {
+        // Review-Fix F7: zweimaliges Auslösen am selben Tag darf die Stufe nicht weiter hochtreiben.
+        var (client, orgId) = await RegisterAsync();
+        await ConfigureOrg(orgId, "betrieb@test.de", testMode: true, reminderFeeCents: 500);
+        var customerId = await SeedCustomer(orgId, "kunde@test.de");
+        var overdue = await IssueInvoice(client, customerId);
+        await Backdate(orgId, overdue, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-10));
+
+        var s1 = await (await client.PostAsync("/api/v1/invoices/reminders/run", null))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, s1.GetProperty("total").GetInt32());
+        Assert.Equal(1, (await GetInvoice(client, overdue)).GetProperty("reminderLevel").GetInt32());
+
+        // Zweiter Lauf am selben Tag ⇒ nichts fällig (Kadenz-Schutz), Stufe bleibt 1.
+        var s2 = await (await client.PostAsync("/api/v1/invoices/reminders/run", null))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(0, s2.GetProperty("total").GetInt32());
+        Assert.Equal(1, (await GetInvoice(client, overdue)).GetProperty("reminderLevel").GetInt32());
+    }
+
+    [Fact]
     public async Task Nicht_ueberfaellige_Rechnung_kann_nicht_gemahnt_werden()
     {
         var (client, orgId) = await RegisterAsync();
