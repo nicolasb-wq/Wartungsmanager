@@ -1,0 +1,154 @@
+# TESTPROTOKOLL — Tiefenprüfung 2026-07-26
+
+Was tatsächlich **ausgeführt** wurde, mit echtem Ergebnis. Nicht: was hätte laufen sollen.
+
+---
+
+## 1. Basislauf VOR den Korrekturen (Ausgangszustand `330db18`)
+
+Kommando: `bash run-all-tests.sh` (alle sechs Ebenen)
+
+| Ebene | Ergebnis | Anmerkung |
+|---|---|---|
+| SQL-Suite (RLS/Freeze/Dedup/DSGVO als `wm_app`) | ✅ grün | |
+| .NET-Integration | ✅ grün | 280 Tests |
+| .NET-Unit | ❌ **rot** | 273 bestanden, **2 fehlgeschlagen** — das waren meine absichtlich zuerst geschriebenen Beweis-Tests für P-01 |
+| Frontend-Typecheck (`tsc -b`) | ✅ grün | |
+| Vitest | ✅ grün | 224 bestanden, 12 übersprungen |
+| Gesammelte Browser-E2E | ❌ **rot** | 26 von 27 grün, **`material-rechnung-e2e` ROT** |
+
+**GESAMT: ROT.**
+
+### Der E2E-Fehlschlag war NICHT von mir verursacht
+Mein Branch änderte zu diesem Zeitpunkt ausschließlich das Unit-Test-Projekt. Der Fehler steckt
+im Ausgangsstand:
+
+```
+FEHLER: locator.click: Error: strict mode violation:
+getByRole('button', { name: 'Freie Rechnung' }) resolved to 2 elements
+MATERIAL-RECHNUNG-E2E ROT
+```
+
+Ursache: Commit `f24519d` („Design-System Schritt 4a") ergänzte einen Leerzustand mit einem zweiten,
+**identisch beschrifteten** Knopf. Der Test war seither wirkungslos, die Projekthistorie führte den
+Gesamtlauf aber weiter als „grün". → Befund **P-06**.
+
+---
+
+## 2. Neu geschriebene Tests
+
+| Datei | Fälle | Was er beweist | Vorher | Nachher |
+|---|---|---|---|---|
+| `backend/tests/Wm.Tests/ZeitzonenGrenzeTests.cs` | 2 | Ein Termin am 15.07. um **00:30 Berliner Zeit** (= UTC 14.07. 22:30) muss als „heute/kommend" gelten, nicht als vergangen — in der Techniker-Übersicht und im Wochen-Digest. | ❌ rot (`Erwartet: 1, tatsächlich: 0` in beiden Fällen) | ✅ grün |
+| `backend/tests/Wm.IntegrationTests/Api/KundenExportRechteTests.cs` | 3 | Techniker bekommt auf `GET /customers/export.csv` **403**; Büro bekommt 200 mit den Kundendaten; **Gegenprobe:** Techniker kann die Kundenliste weiterhin lesen (Feldarbeit unbeschädigt). | ❌ rot (Techniker bekam 200) | ✅ grün |
+
+Beide folgen der Vorgabe „der Test weist den Fehler vorher nach und ist nachher grün".
+
+---
+
+## 3. Läufe NACH den Korrekturen
+
+| Lauf | Kommando | Ergebnis |
+|---|---|---|
+| Backend-Build | `dotnet build src/Wm.Api/Wm.Api.csproj` | ✅ 0 Fehler, 0 Warnungen |
+| .NET-Unit | `dotnet run --project tests/Wm.Tests/Wm.Tests.csproj` | ✅ **275 bestanden, 0 fehlgeschlagen** (273 vorher + 2 neue) |
+| .NET-Integration | `dotnet test tests/Wm.IntegrationTests/...` | ✅ **283 bestanden, 0 fehlgeschlagen** (280 vorher + 3 neue) |
+| Frontend-Typecheck | `npx tsc -b` | ✅ grün |
+| Migration 050 | über `PostgresFixture` (legt die Test-DB neu an und spielt **alle 50** Migrationen ein) | ✅ läuft sauber durch |
+
+Der abschließende Gesamtlauf über alle sechs Ebenen ist in Abschnitt 5 protokolliert.
+
+---
+
+## 4. Was per Werkzeug NICHT prüfbar war — Anleitung für die manuelle Kontrolle
+
+### 4.1 Passwort-Reset widerruft die Sitzungen (V-9)
+Automatisch schwer zu prüfen, weil zwei parallele Sitzungen nötig sind.
+1. Als Admin anmelden, einen Techniker anlegen.
+2. In einem **zweiten Browser** (oder privaten Fenster) als dieser Techniker anmelden — Sitzung offen lassen.
+3. Als Admin: Passwort dieses Technikers neu setzen.
+4. Im zweiten Browser eine beliebige Seite neu laden.
+   **Erwartet:** Der Techniker fliegt spätestens beim nächsten Token-Erneuern (max. 15 Min.) auf die
+   Anmeldeseite. Vor der Korrektur blieb er 30 Tage lang eingeloggt.
+
+### 4.2 Mahnung mit Teilzahlung (V-5 / P-08) — der wichtigste Handgriff
+1. Rechnung über **1.190,00 €** anlegen und stellen, Fälligkeit in der Vergangenheit.
+2. Zahlung über **1.000,00 €** buchen (Rechnung bleibt „gestellt", offen 190,00 €).
+3. Mahngebühr in den Einstellungen auf 5,00 € setzen, dann „Mahnung senden".
+   **Erwartet im Mahntext:** Gesamtforderung **195,00 €**.
+   **Vor der Korrektur:** 1.195,00 € — also 1.000 € zu viel.
+   (Ohne SMTP-Zugangsdaten steht die Mail im Log statt im Postfach — der Betrag ist dort ablesbar.)
+
+### 4.3 Vertrag läuft aus (V-7 / P-12)
+Braucht Zeitablauf, deshalb manuell:
+1. Vertrag mit kurzer Laufzeit ohne Auto-Verlängerung anlegen und aktivieren.
+2. Nach der letzten Abrechnung: Status prüfen.
+   **Erwartet:** „Ausgelaufen", und der Vertrag zählt **nicht** mehr in MRR/ARR auf der Übersicht.
+
+### 4.4 Nicht geprüft — ehrliche Lücken dieses Laufs
+| Bereich | Warum nicht | Konfidenz zum Ist-Zustand |
+|---|---|---|
+| Backup-, Restore- und PITR-Drills | Braucht Docker; Skripte nur gelesen | **Glaube ich** — plausibel, aber unbewiesen |
+| Nebenläufigkeit (P-10, P-13) | Deterministischer Rennen-Test übersteigt den Rahmen | **Glaube ich** — aus dem Code abgeleitet |
+| Native App (Capacitor, iOS/Android) | Kein Gerät, kein Store-Build | **Weiß ich nicht** |
+| Last / Performance | Nicht durchgeführt | **Weiß ich nicht** |
+| Juristische Richtigkeit der Rechtstexte | **Ich bin kein Anwalt** | außerhalb meiner Zuständigkeit |
+
+---
+
+## 5. Abschluss-Gesamtlauf
+
+Kommando: `bash run-all-tests.sh` — **echtes Ergebnis, nicht vorweggenommen**:
+
+| Ebene | Ergebnis |
+|---|---|
+| SQL-Suite | ✅ grün |
+| .NET-Integration | ✅ grün — **283 bestanden, 0 fehlgeschlagen** |
+| .NET-Unit | ✅ grün — **275 bestanden, 0 fehlgeschlagen** |
+| Frontend-Typecheck | ✅ grün |
+| Vitest | ✅ grün — **224 bestanden**, 12 übersprungen |
+| Gesammelte Browser-E2E | ✅ grün — **28 von 28** |
+
+**GESAMT: GRÜN — alle Testebenen bestanden.**
+
+Damit ist auch der Ausgangs-Fehlschlag aus Abschnitt 1 behoben — nicht durch Abschwächen des Tests,
+sondern durch eine eindeutige Knopfbeschriftung.
+
+---
+
+## 6. Zwei Regressionen, die ICH in diesem Lauf verursacht habe
+
+Beide wurden vom Gesamtlauf gefangen, bevor irgendetwas gepusht war. Ich führe sie auf, weil ein
+Prüfbericht, der nur fremde Fehler nennt, unvollständig wäre.
+
+### R-1 · Mein erster P-12-Fix hat „fertig abgerechnet" mit „ausgelaufen" verwechselt
+- **Was ich zuerst tat:** In `BillOne` beim vollständigen Abrechnen `Status = Expired` gesetzt.
+- **Was daran falsch war:** Ein Jahresvertrag, jährlich **im Voraus** fakturiert, ist unmittelbar
+  nach der ersten Rechnung vollständig abgerechnet — läuft aber noch zwölf Monate. Mein Fix hätte
+  laufende Verträge als „ausgelaufen" markiert und MRR/ARR damit **zu niedrig** ausgewiesen. Statt
+  einen Anzeigefehler zu beheben, hätte ich ihn umgedreht.
+- **Wie es aufflog:** `vertrag-e2e` wurde rot —
+  `✗ Vertrag aktiv mit Nummer (#1)` und `✗ MRR/ARR aus aktivem Vertrag (ARR 0, MRR 0)`.
+- **Endgültige Lösung:** neue Methode `ExpireEndedAsync(today)`, die zu Beginn des Abrechnungslaufs
+  Verträge mit **`EndOn < heute`** auf „ausgelaufen" setzt — Maßstab ist das Laufzeitende, nicht der
+  Abrechnungsstand. Idempotent. Auto-Verlängerer sind nicht betroffen, weil die ihr `EndOn` beim
+  Abrechnen weiterschieben.
+
+### R-2 · Meine Umbenennung des Leerzustands-Knopfes hat einen zweiten Klick abgefangen
+- **Was ich zuerst tat:** Den Leerzustands-Knopf von „Freie Rechnung" auf **„Erste Rechnung anlegen"**
+  umbenannt, um die Mehrdeutigkeit aus P-06 zu beheben.
+- **Was daran falsch war:** Playwrights `getByRole(role, { name })` matcht standardmäßig als
+  **Teilstring** (`exact: false`). „Erste Rechnung **anlegen**" enthält „Rechnung anlegen" — den
+  Namen des Knopfes in der Kundenliste. Der Test klickte deshalb den Leerzustands-Knopf statt des
+  Kunden-Knopfes; es wurde nie eine Rechnung angelegt.
+- **Wie es aufflog:** `material-rechnung-e2e` blieb rot, jetzt mit
+  `page.waitForURL: Timeout 15000ms exceeded`. Im API-Log stand kein einziges `POST /api/v1/invoices`
+  — der Beweis, dass die Mutation nie lief.
+- **Bemerkenswert:** Der ursprüngliche Strict-Mode-Fehler hatte diesen zweiten Bruch **verdeckt**.
+  Ein Test, der an Schritt 1 scheitert, sagt nichts über Schritt 4.
+- **Endgültige Lösung:** Beschriftung **„Rechnung erfassen"** — enthält weder „Freie Rechnung" noch
+  „Rechnung anlegen" als Teilstring. Der Grund steht als Kommentar im Code, damit die nächste
+  Umbenennung nicht in dieselbe Falle läuft.
+
+**Lehre für beide:** Eine Korrektur ist erst fertig, wenn der volle Lauf sie bestätigt. Beide Fehler
+hätten in einer nur teilweise ausgeführten Suite überlebt.

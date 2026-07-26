@@ -107,7 +107,8 @@ public sealed class CustomerRescheduleEfAdapter(WmDbContext ctx, ITenantContext 
             // (Stufe, Datum) ⇒ 3-stellig-nahe Tage zuerst, mit 2-stellig-nahen aufgefüllt;
             // die AUSGEWÄHLTEN Tage dann chronologisch fürs Anzeigen.
             return candidates
-                .Select(x => (Day: DateOnly.FromDateTime(x.Start.UtcDateTime),
+                // P-01: lokaler (Berliner) Kalendertag — derselbe Maßstab wie „heute" (WmTime.Today).
+                .Select(x => (Day: Wm.Infrastructure.Common.WmTime.LocalDate(x.Start),
                               Tier: PlzProximity.Tier(ownPlz, x.PostalCode)))
                 .Where(x => x.Tier is not null)
                 .GroupBy(x => x.Day)

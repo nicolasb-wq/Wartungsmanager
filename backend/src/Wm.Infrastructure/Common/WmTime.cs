@@ -9,17 +9,17 @@ namespace Wm.Infrastructure.Common;
 /// Fällt die Zeitzone (fehlendes tzdata) aus, wird auf UTC zurückgefallen — schlimmstenfalls das
 /// bisherige Verhalten, nie ein Crash.
 /// </summary>
+/// <remarks>
+/// Prüfbefund P-01: Die Zeitzonen-Logik liegt inzwischen in <see cref="Wm.Domain.Common.WmZone"/>,
+/// weil auch die Domäne (WeeklyDigest, TechnicianWorkload) Termin-Zeitpunkte auf Kalendertage
+/// abbilden muss und dafür DENSELBEN Maßstab braucht. Hier bleibt nur die Weiterleitung, damit die
+/// bestehenden Aufrufer unverändert bleiben — es gibt jetzt genau EINE Zeitzonen-Quelle.
+/// </remarks>
 public static class WmTime
 {
-    private static readonly TimeZoneInfo Berlin = Resolve();
-
-    private static TimeZoneInfo Resolve()
-    {
-        try { return TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"); }
-        catch { return TimeZoneInfo.Utc; }
-    }
-
     /// <summary>Heutiges Datum in Europe/Berlin.</summary>
-    public static DateOnly Today()
-        => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Berlin).DateTime);
+    public static DateOnly Today() => Wm.Domain.Common.WmZone.Today();
+
+    /// <summary>Der lokale (Berliner) Kalendertag, auf den dieser Zeitpunkt fällt.</summary>
+    public static DateOnly LocalDate(DateTimeOffset instant) => Wm.Domain.Common.WmZone.LocalDate(instant);
 }

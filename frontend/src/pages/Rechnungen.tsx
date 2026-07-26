@@ -44,10 +44,15 @@ export default function Rechnungen() {
         <LoadError message="Rechnungen konnten nicht geladen werden." onRetry={() => void q.refetch()} />
       )}
       {q.isSuccess && q.data.items.length === 0 && (
+        // P-06: eigenständige Beschriftung. Zwei Knöpfe mit identischem Namen ("Freie Rechnung") auf
+        // einer Seite sind für Screenreader mehrdeutig und hatten den E2E-Test zerbrochen.
+        // WICHTIG: Der Text darf weder "Freie Rechnung" noch "Rechnung anlegen" als TEILSTRING
+        // enthalten — Playwrights getByRole(name:…) matcht per Default als Teilstring, sonst fängt
+        // dieser Knopf die Klicks ab, die dem Kopfzeilen- bzw. dem Kunden-Knopf gelten.
         <EmptyState
           title="Noch keine Rechnungen."
           hint="Rechnungen entstehen aus angenommenen Angeboten oder frei für einen Kunden."
-          action={{ label: 'Freie Rechnung', onClick: () => setNeu(true) }} />
+          action={{ label: 'Rechnung erfassen', onClick: () => setNeu(true) }} />
       )}
 
       {q.isSuccess && q.data.items.length > 0 && (

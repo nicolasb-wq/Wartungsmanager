@@ -26,7 +26,11 @@ public static class CsvEndpoints
             foreach (var line in CustomerCsvExport.Render(customers))   // lazy je Zeile
                 await writer.WriteAsync(line + "\r\n");
             await writer.FlushAsync(ct);
-        });
+        }).RequireAuthorization("office");
+        // Prüfbefund P-02: Der Export zieht den KOMPLETTEN Kundenstamm (Name, E-Mail, Telefon,
+        // Anschrift, Notizen) ungepaged in einem Aufruf. Das ist Büro-Arbeit — der Import verlangt
+        // schon immer "office", der Export war versehentlich für jede eingeloggte Rolle offen.
+        // Techniker sehen Kundendaten weiterhin einzeln über die Liste/Kundenakte (Feldarbeit).
 
         // POST /customers/import — multipart, {imported, skipped, errors[]}
         api.MapPost("/import", async (IFormFile file, CustomerImportRepository repo, CancellationToken ct) =>

@@ -101,6 +101,11 @@ public sealed class InvoiceReminderService(WmDbContext ctx, DocumentMailService 
                 i.Status, i.DueOn, i.ReminderLevel, i.TaxRatePercent, i.SmallBusiness,
                 OrgFee = o.ReminderFeeCents,
                 Lines = i.Lines.Select(l => new { l.Quantity, l.UnitPriceCents }).ToList(),
+                // Prüfbefund P-08: Teilzahlungen MÜSSEN in die Mahnung einfließen. Ohne sie forderte
+                // das Mahnschreiben den vollen Rechnungsbetrag — bei 1.190 € Rechnung und 1.000 €
+                // Anzahlung wurden 1.195 € statt 195 € gemahnt. OpenItemsAsync rechnet längst richtig.
+                PaidCents = ctx.InvoicePayments.Where(p => p.InvoiceId == i.Id)
+                                .Sum(p => (long?)p.AmountCents) ?? 0,
             }).SingleOrDefaultAsync(ct), ct);
 
         if (head is null)
@@ -111,13 +116,19 @@ public sealed class InvoiceReminderService(WmDbContext ctx, DocumentMailService 
 
         var nextLevel = Dunning.NextLevel(head.ReminderLevel);
         var fee = Dunning.FeeCents(nextLevel, head.OrgFee);
-        var total = gross + fee;
+        // Gemahnt wird die OFFENE Forderung (Rechnung + Mahngebühr − bereits gezahlt), nie der Bruttobetrag.
+        var total = InvoicePayments.OpenCents(gross + fee, head.PaidCents);
         var label = Dunning.StageLabel(nextLevel);
 
         // Nur eine gestellte, überfällige Rechnung wird gemahnt (Entwurf/bezahlt/storniert nicht).
         if (head.Status != InvoiceStatus.Issued)
             return new ReminderResult(ReminderStatus.NotIssued, null, nextLevel, label, fee, total);
         if (head.DueOn is not { } due || due >= Today)
+            return new ReminderResult(ReminderStatus.NotOverdue, null, nextLevel, label, fee, total);
+        // P-09: Ist nichts mehr offen (voll bezahlt, oder 0-€-Beleg), gibt es nichts zu mahnen.
+        // Ohne diese Schranke eskalierte eine 0-€-Rechnung Stufe für Stufe und erzeugte über die
+        // Mahngebühr eine Forderung aus dem Nichts.
+        if (total <= 0)
             return new ReminderResult(ReminderStatus.NotOverdue, null, nextLevel, label, fee, total);
 
         // 2. Versenden (Empfänger/Testmodus/PDF über den Beleg-Mailweg).

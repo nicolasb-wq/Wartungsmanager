@@ -1,3 +1,5 @@
+using Wm.Domain.Common;
+
 namespace Wm.Domain.Maintenance;
 
 /// <summary>
@@ -40,7 +42,7 @@ public static class TechnicianWorkload
 
             var upcoming = mine
                 .Where(r => r.ScheduledStart is { } s
-                            && DateOnly.FromDateTime(s.UtcDateTime) >= today
+                            && WmZone.LocalDate(s) >= today
                             && Array.IndexOf(Appointmentish, r.Status) >= 0
                             && r.Status != TaskStatus.Completed && r.Status != TaskStatus.Failed)
                 .OrderBy(r => r.ScheduledStart)
@@ -48,7 +50,7 @@ public static class TechnicianWorkload
 
             var recentPast = mine
                 .Where(r => r.ScheduledStart is { } s
-                            && DateOnly.FromDateTime(s.UtcDateTime) < today
+                            && WmZone.LocalDate(s) < today
                             && Array.IndexOf(Appointmentish, r.Status) >= 0)
                 .OrderByDescending(r => r.ScheduledStart)
                 .Take(pastMax)
@@ -64,7 +66,7 @@ public static class TechnicianWorkload
                 .ToList();
 
             var next7 = upcoming.Count(r =>
-                DateOnly.FromDateTime(r.ScheduledStart!.Value.UtcDateTime) < in7);
+                WmZone.LocalDate(r.ScheduledStart!.Value) < in7);
 
             result.Add(new TechnicianOverview(
                 id, name,

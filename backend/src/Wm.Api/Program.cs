@@ -178,6 +178,12 @@ static bool IsAuthPath(HttpContext c) =>
 // neben dem HMAC-Token), damit der Schreib-Endpoint nicht als DoS-Fläche dient.
 static bool IsReschedulePath(HttpContext c) =>
     (c.Request.Path.Value ?? "").StartsWith("/reschedule/", StringComparison.Ordinal);
+// Prüfbefund P-03: Der anonyme ICS-Feed war von BEIDEN Limiter-Zweigen ausgenommen. Das Erraten des
+// HMAC-Tokens ist zwar aussichtslos, aber jeder Aufruf kostet eine DB-Abfrage — damit war das die
+// billigste Last-Fläche der Anwendung. Kalender-Clients pollen legitim alle paar Minuten, deshalb
+// zählt der Feed in dieselbe (großzügige) Pro-IP-Partition wie die Auth-Pfade.
+static bool IsFeedPath(HttpContext c) =>
+    (c.Request.Path.Value ?? "").StartsWith("/feed/", StringComparison.Ordinal);
 static string ClientIp(HttpContext c) =>
     c.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
@@ -187,6 +193,9 @@ static string ClientIp(HttpContext c) =>
 // zu berühren. NICHT nach oben ins Prod-Deployment durchreichen.
 var authIpPermit = builder.Configuration.GetValue<int?>("RateLimiting:AuthIpPermitLimit") ?? 30;
 var authEmailPermit = builder.Configuration.GetValue<int?>("RateLimiting:AuthEmailPermitLimit") ?? 8;
+// P-03: eigenes, bewusst hohes Limit für den ICS-Feed — Kalender-Clients (Google/Outlook/Apple)
+// fragen regelmäßig ab; 60/min je IP bremst nur maschinelle Fluten, nie echte Abonnenten.
+var feedIpPermit = builder.Configuration.GetValue<int?>("RateLimiting:FeedIpPermitLimit") ?? 60;
 builder.Services.AddRateLimiter(limiter =>
 {
     limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -198,6 +207,14 @@ builder.Services.AddRateLimiter(limiter =>
                     _ => new FixedWindowRateLimiterOptions
                     {
                         PermitLimit = authIpPermit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
+                    })
+                // P-03: Feed in EIGENER Partition mit eigenem, höherem Limit — ein Kalender-Client
+                // pollt regelmäßig und darf dabei nicht das Auth-Kontingent derselben IP aufbrauchen.
+                : IsFeedPath(c)
+                ? RateLimitPartition.GetFixedWindowLimiter("feed-ip:" + ClientIp(c),
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = feedIpPermit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
                     })
                 : RateLimitPartition.GetNoLimiter("open")),
         // (2) eng pro Konto — nur wenn die Peek-Middleware eine E-Mail hinterlegt hat

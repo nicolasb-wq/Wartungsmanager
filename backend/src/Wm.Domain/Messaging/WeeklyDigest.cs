@@ -1,3 +1,4 @@
+using Wm.Domain.Common;
 using Wm.Domain.Maintenance;
 using TaskStatus = Wm.Domain.Maintenance.TaskStatus;
 
@@ -43,8 +44,8 @@ public static class WeeklyDigest
         int unconfirmed = tasks.Count(t =>
             t.Status == TaskStatus.Scheduled
             && t.ScheduledStart is { } start
-            && DateOnly.FromDateTime(start.UtcDateTime) >= today
-            && DateOnly.FromDateTime(start.UtcDateTime) < horizon);
+            && WmZone.LocalDate(start) >= today
+            && WmZone.LocalDate(start) < horizon);
 
         return new Digest(overdue, dueThisMonth, unconfirmed, Math.Max(0, retentionDue));
     }

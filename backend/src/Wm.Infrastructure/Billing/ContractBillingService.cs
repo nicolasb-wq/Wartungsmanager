@@ -30,6 +30,14 @@ public sealed class ContractBillingService(
     /// nicht mehr der ganze Org-Lauf.</summary>
     public async Task<ContractBillingRunSummary> RunDueAsync(DateOnly today, CancellationToken ct = default)
     {
+        // Prüfbefund P-12: Zuerst abgelaufene Verträge in den Endzustand überführen. Maßstab ist das
+        // LAUFZEITENDE (EndOn < heute), NICHT „fertig abgerechnet" — ein Jahresvertrag ist nach der
+        // ersten Jahresrechnung vollständig fakturiert, läuft aber noch. Ohne diesen Schritt blieb ein
+        // ausgelaufener Vertrag für immer „aktiv" und zählte dauerhaft in MRR/ARR mit; der Status
+        // 'expired' existierte im Enum, in der Übergangstabelle und im PDF-Label, wurde aber nirgends
+        // gesetzt. Auto-Verlängerer sind nicht betroffen: die schieben EndOn beim Abrechnen weiter.
+        await ExpireEndedAsync(today, ct);
+
         // Fällige aktive Verträge — aber NUR wenn der Kunde nicht (soft-)gelöscht/anonymisiert ist
         // (Review-Fix F2). Customer hat KEINEN globalen Soft-Delete-Filter, daher hier explizit prüfen.
         var dueIds = await ctx.InTxAsync(() => ctx.ServiceContracts.AsNoTracking()
@@ -61,6 +69,13 @@ public sealed class ContractBillingService(
         }
         return new ContractBillingRunSummary(dueIds.Count, invoiced);
     }
+
+    /// <summary>Setzt aktive Verträge, deren Laufzeit vorbei ist, auf „ausgelaufen" (Prüfbefund P-12).
+    /// Idempotent: läuft der Job mehrfach, ändert sich nach dem ersten Mal nichts mehr.</summary>
+    public Task<int> ExpireEndedAsync(DateOnly today, CancellationToken ct = default)
+        => ctx.InTxAsync(() => ctx.ServiceContracts
+            .Where(c => c.Status == ContractStatus.Active && c.EndOn != null && c.EndOn < today)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, ContractStatus.Expired), ct), ct);
 
     /// <summary>„Jetzt abrechnen" (manuell): rechnet die anstehende Periode eines aktiven Vertrags sofort ab,
     /// unabhängig davon, ob der Termin schon erreicht ist. Nothing ⇒ nichts abzurechnen (kein Termin).</summary>
@@ -132,6 +147,10 @@ public sealed class ContractBillingService(
             else
             {
                 c.NextInvoiceOn = null;   // vollständig abgerechnet — kein weiterer Termin
+                // Prüfbefund P-12: Hier NICHT auf „ausgelaufen" setzen. „Vollständig abgerechnet" ist
+                // etwas anderes als „Laufzeit vorbei": ein Jahresvertrag, jährlich im Voraus fakturiert,
+                // ist am ersten Tag fertig abgerechnet, läuft aber noch zwölf Monate weiter. Den
+                // Zustandswechsel macht ExpireEndedAsync anhand von EndOn < heute.
             }
         }
         else

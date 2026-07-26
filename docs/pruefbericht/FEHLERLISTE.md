@@ -22,6 +22,116 @@ Branch: `pruefung/tiefenpruefung-2026-07-26` · Ausgangsstand: Tag `pruefung-aus
 
 ---
 
+
+## A — Kritisch
+
+### P-08 · Mahnung fordert den VOLLEN Rechnungsbetrag trotz Teilzahlung
+- **Stelle:** `backend/src/Wm.Infrastructure/Mail/InvoiceReminderService.cs:95-114` (Einzel- UND
+  Sammelmahnung, da `RunOverdueRemindersAsync` über `SendDefaultAsync` auf dieselbe Methode geht)
+- **Befund (Bestätigt — Abfrage selbst gelesen):** Die Mahn-Abfrage lud
+  `Status, DueOn, ReminderLevel, TaxRatePercent, SmallBusiness, OrgFee, Lines` — **keine Zahlungen**.
+  Danach `var total = gross + fee`. Die Tabelle `invoice_payment` kam im ganzen Mahnpfad nicht vor,
+  obwohl `InvoiceRepository.OpenItemsAsync:204` längst korrekt `gross + fee − paid` rechnet.
+- **Fehlszenario (nachgerechnet):** Rechnung brutto 1.190,00 €, Kunde zahlt 1.000,00 € an. Rechnung
+  bleibt „gestellt" (offen 190,00 €). Mahnung Stufe 2, Org-Mahngebühr 5,00 €.
+  - Erwartet: „Zu zahlender Gesamtbetrag: **195,00 €**"
+  - Tatsächlich: „Rechnungsbetrag 1.190,00 € + Mahngebühr 5,00 € = **1.195,00 €**"
+- **Auswirkung:** **Falscher Geldbetrag auf einem Dokument, das an die Kundschaft rausgeht** — 1.000 €
+  zu viel gefordert. Zahlt der Kunde, entsteht eine Überzahlung, die nirgends auffällt. Das ist der
+  schwerste Fund dieser Prüfung: kein Anzeigefehler, sondern eine falsche Forderung nach außen.
+- **Korrektur (umgesetzt):** Zahlungssumme in die Abfrage aufgenommen
+  (`ctx.InvoicePayments.Where(p => p.InvoiceId == i.Id).Sum(...)`) und
+  `total = InvoicePayments.OpenCents(gross + fee, paid)`.
+- **Status:** **behoben**
+
+### P-09 · 0-€-Rechnung wird endlos gemahnt und erzeugt Mahngebühren aus dem Nichts
+- **Stelle:** `backend/src/Wm.Infrastructure/Mail/InvoiceReminderService.cs` (Mahnschranken),
+  Ursache: `backend/src/Wm.Domain/Sales/Invoice.cs:75`
+- **Befund (Bestätigt):** `IsFullyPaid(total, paid) => totalCents > 0 && paidCents >= totalCents` ist
+  bei `total == 0` immer `false`. Eine 0-€-Rechnung (z. B. Position „Kulanz — kostenfrei", die
+  DB erlaubt `unit_price_cents >= 0`) wird also nie „bezahlt". Der Mahnlauf filterte nur auf
+  `Status == Issued && DueOn < heute` — **nicht** auf einen offenen Betrag.
+- **Fehlszenario (nachgerechnet):** 0-€-Rechnung, gestellt 01.06., Ziel 14 Tage, Org-Gebühr 5,00 €.
+  16.06. Stufe 1 (Mahnung über 0,00 €) → 23.06. Stufe 2 ⇒ Gebühr 5,00 € → 30.06. Stufe 3 ⇒ 10,00 €.
+  Erwartet: gar keine Mahnung. Tatsächlich: Mahnkette **und eine Forderung von 10,00 € aus dem Nichts.**
+- **Korrektur (umgesetzt):** Schranke `if (total <= 0) return NotOverdue` — ist nichts offen, wird
+  nicht gemahnt. **Bewusst NICHT geändert:** `IsFullyPaid`. Der Agentenvorschlag lautete
+  `total <= 0 || paid >= total`, aber `backend/tests/Wm.Tests/InvoiceTests.cs:102` prüft
+  ausdrücklich `IsFullyPaid(0,0) == false` mit dem Kommentar „nichts zu zahlen ⇒ nicht bezahlt".
+  Das ist eine bewusste, getestete Entscheidung — ich habe den Schaden behoben, nicht die Semantik
+  umgeworfen. Rest-Schönheitsfehler: die 0-€-Rechnung bleibt in den offenen Posten mit 0,00 € stehen.
+- **Status:** **behoben** (Rest-Anzeigefehler dokumentiert, siehe VERBESSERUNGEN.md)
+
+### P-10 · „Jetzt abrechnen" doppelt ausgelöst ⇒ dieselbe Vertragsperiode zweimal fakturiert
+- **Stelle:** `backend/src/Wm.Infrastructure/Billing/ContractBillingService.cs:67-83` und `:87-141`
+- **Befund (Glaube ich — aus dem Code eindeutig ableitbar, aber NICHT per Test reproduziert):**
+  `BillNowAsync` liest den Vertrag ohne Sperre; `BillOne` erzeugt die Rechnung und setzt erst danach
+  `NextInvoiceOn`. Es gibt keinen Nebenläufigkeits-Token (Suche nach `IsRowVersion|IsConcurrencyToken|xmin`
+  über `backend/src`: 0 Treffer), kein `FOR UPDATE`, und die Rechnung trägt **keinen Bezug zum Vertrag**
+  (`Invoice` hat kein `SourceContractId`) — es gibt also auch keinen Unique-Schlüssel je (Vertrag, Periode).
+- **Fehlszenario:** Zwei gleichzeitige `POST /contracts/{id}/invoice` (zwei Tabs, oder Klick während der
+  nächtliche Job dieselbe Org abarbeitet): beide lesen `NextInvoiceOn = 2026-08-01`, beide erzeugen eine
+  Rechnung über 100,00 €, beide rücken auf 2026-09-01. Ergebnis: **2 Rechnungen, 200,00 €** für einen Monat.
+- **Auswirkung:** Doppelte, echte Belastung der Kundschaft; beide Belege sind gestellt, nummeriert und
+  laufen in Offene Posten, CSV-Export und Mahnlauf ein. Nur per Storno reparierbar.
+- **Warum NICHT in dieser Prüfung behoben:** Der saubere Fix ist strukturell, nicht punktuell —
+  `invoice.source_contract_id` + `billed_period_start` mit `UNIQUE (organization_id, source_contract_id,
+  billed_period_start)`. Das ist eine **Datenmodell-Änderung** und damit laut Auftrag eine
+  Richtungsentscheidung, die ich nicht ohne Rückfrage treffe. Eine reine `FOR UPDATE`-Sperre würde nur
+  das Zeitfenster verkleinern, nicht die Idempotenz herstellen.
+- **Status:** **offen — Entscheidung nötig** (siehe Abschlussnotiz)
+
+### P-11 · `startOn` beim Aktivieren völlig ungeprüft ⇒ rückwirkende Massen-Abrechnung
+- **Stelle:** `backend/src/Wm.Api/Sales/ContractEndpoints.cs:116-128`;
+  `backend/src/Wm.Infrastructure/Repositories/ServiceContractRepository.cs:263-280`
+- **Befund (Bestätigt für die fehlende Prüfung):** `ActivateContractRequest(DateOnly? StartOn)` läuft —
+  anders als jedes andere Feld — durch **keine** Validierung. `ActivateAsync` übernimmt den Wert als
+  `StartOn`, `EndOn = start + TermMonths`, `NextInvoiceOn = start`.
+- **Fehlszenario:** Monatsvertrag 100,00 €, 60 Monate, Aktivierung mit `startOn = 2021-01-01`.
+  `NextInvoiceOn` liegt in der Vergangenheit ⇒ der Nachtjob rechnet je Lauf eine Periode nach
+  (Deckelung ist dokumentiert) und erzeugt über 60 Nächte **60 rückdatierte Rechnungen à 100,00 €**,
+  verteilt über fünf Buchhaltungsjahre, mit heute vergebenen Nummern. Nach oben analog: `2199-01-01`
+  zählt sofort voll ins ARR, wird aber nie abgerechnet.
+- **Korrektur (umgesetzt):** Fenster erzwingen — `startOn` nur zwischen `heute − 90 Tage` und
+  `heute + 365 Tage`, sonst 422. Rückdatierung im Rahmen einer Abrechnungsperiode bleibt möglich.
+- **Status:** **behoben**
+
+### P-12 · Vertragsstatus „Ausgelaufen" wird NIE gesetzt ⇒ MRR/ARR wachsen dauerhaft falsch
+- **Stelle:** `backend/src/Wm.Infrastructure/Billing/ContractBillingService.cs:134`;
+  `backend/src/Wm.Infrastructure/Repositories/ServiceContractRepository.cs:111-122`
+- **Befund (Bestätigt — eigene Suche):** `grep -rn "ContractStatus.Expired"` über `backend/src` findet
+  ausschließlich Enum-Definition, Wire-Mapping, PDF-Label und die Übergangstabelle — **keine einzige
+  Zuweisung**. Ein ausgelaufener Vertrag ohne Auto-Verlängerung bekommt nur `NextInvoiceOn = null`
+  und bleibt `Active`. `RevenueSummaryAsync` filtert aber genau auf `Status == Active`.
+- **Fehlszenario:** Jahresvertrag 1.200,00 €, Laufzeit 12 Monate, Start 01.01.2025, keine Verlängerung.
+  Ab 2026 erwartet: `ActiveCount 0, ARR 0`. Tatsächlich: `ActiveCount 1, ARR 120000` — **für immer.**
+- **Auswirkung:** Reine Auswertung (kein Geld-, kein Datenverlust), aber die zentrale Kennzahl auf dem
+  Dashboard driftet mit jedem auslaufenden Vertrag weiter nach oben und wird mit der Zeit wertlos.
+- **Korrektur (umgesetzt — zweiter Anlauf):** Neue Methode `ContractBillingService.ExpireEndedAsync(today)`
+  setzt zu Beginn jedes Abrechnungslaufs alle aktiven Verträge mit **`EndOn < heute`** auf „ausgelaufen"
+  (idempotent). Ergänzend filtert `RevenueSummaryAsync` defensiv auf `EndOn == null || EndOn >= heute`,
+  damit auch Verträge korrekt gezählt werden, die nie abgerechnet wurden (stillstehender Job).
+  **Mein erster Versuch war falsch** und setzte den Status schon beim vollständigen Abrechnen — das
+  hätte laufende Verträge als ausgelaufen markiert. Siehe `TESTPROTOKOLL.md`, Abschnitt 6 (R-1).
+- **Status:** **behoben**
+
+### P-13 · Rechnungsnummer kann bei gleichzeitigem „Stellen" eine Lücke bekommen
+- **Stelle:** `backend/src/Wm.Infrastructure/Repositories/InvoiceRepository.cs:336-382`
+- **Befund (Glaube ich — Code eindeutig, Rennen nicht per Test reproduziert):** `SetStatusAsync` liest
+  die Rechnung ungesperrt und prüft `inv.Status != to`, ohne bedingtes UPDATE. Bei zwei gleichzeitigen
+  „Stellen"-Aufrufen zieht der zweite nach dem Commit des ersten eine **neue** Nummer; die erste Nummer
+  wird überschrieben und existiert nie. Zusätzlich bucht der Materialabgang doppelt.
+- **Auswirkung:** Verletzt die im Migrations-Kommentar (`db/migrations/036_invoice.sql:6-8`) zugesicherte
+  lückenlose Nummernfolge (GoBD-relevant) und verfälscht den Lagerbestand.
+- **Warum NICHT behoben:** gehört mit P-10 in dieselbe Familie (fehlende pessimistische Sperre beim
+  Statuswechsel). Sauber wäre ein bedingtes `ExecuteUpdate … WHERE id = @id AND status = 'draft'`
+  **vor** dem Ziehen der Nummer. Ich habe das bewusst nicht im Vorbeigehen geändert, weil ein
+  Nebenläufigkeitsfix ohne reproduzierenden Test wertlos ist — und einen echten Rennen-Test
+  aufzusetzen sprengt den Rahmen dieser Prüfung.
+- **Status:** **offen** (mit konkretem Korrekturvorschlag)
+
+---
+
 ## B — Hoch
 
 ### P-05 · Es gibt KEINEN Passwort-Reset — und kein „Passwort vergessen"
@@ -43,8 +153,11 @@ Branch: `pruefung/tiefenpruefung-2026-07-26` · Ausgangsstand: Tag `pruefung-aus
   - Vergisst der **einzige Admin** sein Passwort, ist der Betrieb **dauerhaft ausgesperrt**. Es gibt
     keinen Selbstbedienungsweg zurück; Rettung nur per Datenbankeingriff.
   - Für einen Pilotbetrieb mit echten Kunden ist das ein Blocker, kein Schönheitsfehler.
-- **Korrektur (geplant, klein):** In der Benutzerverwaltung je Zeile „Passwort setzen" ergänzen, das
-  den vorhandenen Endpunkt aufruft. Damit ist Punkt 1 gelöst.
+- **Korrektur — TEILWEISE umgesetzt, ehrlich:** Ich habe die **Oberfläche NICHT gebaut**. Umgesetzt
+  wurde nur die Härtung des vorhandenen Endpunkts (siehe P-14): Er widerruft jetzt alle Sitzungen
+  und schreibt einen Audit-Eintrag. Der eigentliche Mangel — **es gibt keinen Weg über die
+  Oberfläche** — besteht unverändert. Nötig: in der Benutzerverwaltung je Zeile „Passwort setzen",
+  das `usersApi.setPassword` aufruft.
   **Zurückgestellt (bewusst):** ein echter „Passwort vergessen"-Fluss per E-Mail-Token ist ein
   eigenes Feature (Token-Tabelle, Ablauf, Mailvorlage, Missbrauchsschutz) — das ist eine
   Richtungsentscheidung und gehört in die Ausbauliste, nicht in eine Prüfungs-Korrektur.

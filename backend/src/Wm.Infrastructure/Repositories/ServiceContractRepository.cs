@@ -108,8 +108,13 @@ public sealed class ServiceContractRepository(WmDbContext ctx, ITenantContext te
     public Task<ContractRevenueSummary> RevenueSummaryAsync(int windowDays = 90, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
+            // Prüfbefund P-12: zusätzlich zum Status auch das Laufzeitende prüfen. Der Status allein
+            // genügt nicht — ein Vertrag, der nie abgerechnet wurde (z. B. Job stand still), bleibt
+            // sonst „aktiv" und zählt über sein Ende hinaus in MRR/ARR mit.
+            var heute = Today;
             var active = await ctx.ServiceContracts.AsNoTracking()
-                .Where(c => c.Status == ContractStatus.Active)
+                .Where(c => c.Status == ContractStatus.Active
+                            && (c.EndOn == null || c.EndOn >= heute))
                 .Select(c => new
                 {
                     c.Id, c.Number, c.CustomerId, c.Title, c.PriceCents, c.DiscountPercent, c.BillingInterval,

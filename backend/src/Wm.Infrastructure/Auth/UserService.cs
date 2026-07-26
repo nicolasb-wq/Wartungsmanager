@@ -69,13 +69,24 @@ public sealed class UserService(WmDbContext ctx, IPasswordHasher<AppUser> hasher
             return user;
         }, ct);
 
-    /// <summary>Setzt ein neues Passwort (Admin-Reset); false, wenn nicht in der Org.</summary>
+    /// <summary>Setzt ein neues Passwort (Admin-Reset); false, wenn nicht in der Org.
+    /// Widerruft dabei ALLE offenen Sitzungen des Nutzers (Prüfbefund P-14).</summary>
     public Task<bool> SetPasswordAsync(Guid id, string password, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
             var user = await ctx.Users.SingleOrDefaultAsync(u => u.Id == id, ct);
             if (user is null) return false;
             user.PasswordHash = hasher.HashPassword(user, password);
+
+            // Prüfbefund P-14: Ohne diesen Widerruf blieb der wichtigste Anwendungsfall des
+            // Passwort-Resets wirkungslos. Wer ein Konto übernommen hat, besitzt einen
+            // Refresh-Token (30 Tage gültig) und kann sich damit trotz neuem Passwort
+            // unbegrenzt frische Access-Tokens holen. Das Passwort zu ändern ist die
+            // naheliegendste Reaktion auf eine Kontoübernahme — sie muss die Sitzungen beenden.
+            await ctx.RefreshTokens
+                .Where(t => t.UserId == id && t.RevokedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, DateTimeOffset.UtcNow), ct);
+
             await ctx.SaveChangesAsync(ct);
             return true;
         }, ct);

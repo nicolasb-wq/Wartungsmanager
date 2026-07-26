@@ -91,14 +91,20 @@ public static class UserEndpoints
         });
 
         api.MapPost("/{id:guid}/password", async (
-            Guid id, SetPasswordRequest req, UserService svc, CancellationToken ct) =>
+            Guid id, SetPasswordRequest req, UserService svc, AuditLogger audit,
+            HttpContext http, CancellationToken ct) =>
         {
             if (req.Password is not { Length: >= 10 })
                 return Validator.Single("password", "Das Passwort braucht mindestens 10 Zeichen.");
-            return await svc.SetPasswordAsync(id, req.Password, ct)
-                ? Results.NoContent()
-                : Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
+            if (!await svc.SetPasswordAsync(id, req.Password, ct))
+                return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden",
                     detail: "Benutzer nicht gefunden.");
+            // Prüfbefund P-14: Das Zurücksetzen eines Passworts war die EINZIGE der drei
+            // Benutzer-Mutationen ohne Audit-Eintrag (user.created/user.updated hatten einen).
+            // Genau dieser Vorgang gehört aber lückenlos protokolliert.
+            await audit.AppendAsync(http.ActorUserId(), "user.password_reset", "app_user", id.ToString(),
+                "Passwort zurückgesetzt; alle offenen Sitzungen des Benutzers widerrufen.", ct);
+            return Results.NoContent();
         });
     }
 
