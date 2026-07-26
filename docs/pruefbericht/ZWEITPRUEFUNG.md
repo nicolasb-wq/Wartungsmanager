@@ -6,8 +6,9 @@ Konfidenz-Marker wie in der Erstprüfung:
 **Bestätigt** = durch Test/Repro belegt · **Glaube ich** = Code gelesen, noch nicht ausgeführt ·
 **Unsicher** = Indiz, Gegenprüfung nötig · **Weiß ich nicht** = offen.
 
-> **Arbeitsstand:** Etappe 0 und 1 sind abgeschlossen. Etappen 2–6 folgen; diese Datei wird
-> fortgeschrieben.
+> **Arbeitsstand:** Etappen 0–6 sind abgeschlossen. Die Kurzfassung mit den drei Listen
+> (FERTIG mit Beleg · RESTLISTE · MAC-LISTE) steht in `RELEASE-STATUS.md`; die Testnachweise in
+> `TESTPROTOKOLL.md`; die Punkte, die nur auf echter Hardware gehen, in `GERAETE-CHECKLISTE.md`.
 
 ---
 
