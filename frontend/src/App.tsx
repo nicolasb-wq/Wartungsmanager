@@ -63,6 +63,47 @@ const NAV: NavEntry[] = [
   { to: '/einstellungen', label: 'Einstellungen' },
 ]
 
+
+/** Prüfbefund: Die Rollen wirkten bisher NUR auf die Sichtbarkeit der Menüpunkte. Wer eine
+ *  Büro-Route direkt aufrief (Lesezeichen, Tippfehler, geteilter Link), bekam die Seite gerendert
+ *  und lief dann in einen 403 der API — also eine technische Fehlermeldung statt einer klaren
+ *  Auskunft. Kein Datenleck (der Server hält dicht), aber unsauber. Hier die saubere Sperre.
+ *
+ *  Bewusst KEIN Redirect: eine stille Umleitung verschleiert, warum die Seite nicht kam. */
+function NurBuero({ children }: { children: React.ReactNode }) {
+  const { isOffice } = useAuth()
+  if (isOffice) return <>{children}</>
+  return (
+    <section aria-labelledby="kein-zugriff" className="mx-auto max-w-lg py-10 text-center">
+      <h1 id="kein-zugriff" className="text-lg font-semibold">Kein Zugriff auf diesen Bereich</h1>
+      <p className="mt-2 text-sm text-(--color-ink-muted)">
+        Dieser Bereich ist dem Büro vorbehalten. Als Techniker findest du deine Einsätze
+        unter „Heute" und „Aufgaben".
+      </p>
+      <NavLink to="/" className="mt-4 inline-block rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink)">
+        Zur Übersicht
+      </NavLink>
+    </section>
+  )
+}
+
+/** Auffangroute: ohne sie rendert ein Tippfehler in der URL eine leere Shell ohne Rückmeldung. */
+function SeiteNichtGefunden() {
+  const { pathname } = useLocation()
+  return (
+    <section aria-labelledby="nicht-gefunden" className="mx-auto max-w-lg py-10 text-center">
+      <h1 id="nicht-gefunden" className="text-lg font-semibold">Diese Seite gibt es nicht</h1>
+      <p className="mt-2 text-sm text-(--color-ink-muted)">
+        Unter <code className="font-mono">{pathname}</code> ist nichts hinterlegt.
+        Vielleicht hat sich die Adresse geändert.
+      </p>
+      <NavLink to="/" className="mt-4 inline-block rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink)">
+        Zur Übersicht
+      </NavLink>
+    </section>
+  )
+}
+
 export default function App() {
   const { status, logout, me, isOffice } = useAuth()
   const { pathname } = useLocation()
@@ -188,23 +229,26 @@ export default function App() {
           <Route path="kunden/:id" element={<KundenDetail />} />
           <Route path="aufgaben" element={<Aufgaben />} />
           <Route path="plan" element={<Plan />} />
-          <Route path="techniker" element={<Techniker />} />
-          <Route path="einsatzplan" element={<Einsatzplan />} />
-          <Route path="angebote" element={<Angebote />} />
-          <Route path="angebote/:id" element={<AngebotDetail />} />
-          <Route path="rechnungen" element={<Rechnungen />} />
-          <Route path="rechnungen/:id" element={<RechnungDetail />} />
-          <Route path="offene-posten" element={<OffenePosten />} />
-          <Route path="vertraege" element={<Vertraege />} />
-          <Route path="vertraege/:id" element={<VertragDetail />} />
-          <Route path="auswertungen" element={<Auswertungen />} />
-          <Route path="lager" element={<Lager />} />
-          <Route path="lager/:id" element={<LagerDetail />} />
+          <Route path="techniker" element={<NurBuero><Techniker /></NurBuero>} />
+          <Route path="einsatzplan" element={<NurBuero><Einsatzplan /></NurBuero>} />
+          <Route path="angebote" element={<NurBuero><Angebote /></NurBuero>} />
+          <Route path="angebote/:id" element={<NurBuero><AngebotDetail /></NurBuero>} />
+          <Route path="rechnungen" element={<NurBuero><Rechnungen /></NurBuero>} />
+          <Route path="rechnungen/:id" element={<NurBuero><RechnungDetail /></NurBuero>} />
+          <Route path="offene-posten" element={<NurBuero><OffenePosten /></NurBuero>} />
+          <Route path="vertraege" element={<NurBuero><Vertraege /></NurBuero>} />
+          <Route path="vertraege/:id" element={<NurBuero><VertragDetail /></NurBuero>} />
+          <Route path="auswertungen" element={<NurBuero><Auswertungen /></NurBuero>} />
+          <Route path="lager" element={<NurBuero><Lager /></NurBuero>} />
+          <Route path="lager/:id" element={<NurBuero><LagerDetail /></NurBuero>} />
           <Route path="nachrichten" element={<Nachrichten />} />
           <Route path="heute" element={<Heute />} />
           <Route path="protokoll/:protocolId" element={<Protokoll />} />
           <Route path="chancen" element={<Verkaufschancen />} />
           <Route path="einstellungen" element={<Einstellungen />} />
+          {/* Prüfbefund: Es gab KEINE Catch-all-Route — ein Tippfehler in der URL
+              rendert sonst eine leere Shell ohne jede Rückmeldung. */}
+          <Route path="*" element={<SeiteNichtGefunden />} />
         </Routes>
       </main>
 

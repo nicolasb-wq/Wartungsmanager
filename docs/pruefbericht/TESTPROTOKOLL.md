@@ -45,7 +45,19 @@ Gesamtlauf aber weiter als „grün". → Befund **P-06**.
 | `backend/tests/Wm.IntegrationTests/Api/PasswortResetTests.cs` | 5 | Der Admin-Reset **beendet die offenen Sitzungen** des Benutzers; danach gilt nur das neue Passwort; der Vorgang steht im Audit-Log; zu kurzes Passwort ⇒ 422; ein Techniker darf kein fremdes Passwort setzen ⇒ 403. | ❌ rot — gegengeprüft: mit temporär ausgebautem Sitzungswiderruf meldet der Lauf `Failed: 1` | ✅ grün (5/5) |
 | `frontend/e2e/passwort-reset-e2e.mjs` | 1 Durchstich | Admin öffnet Einstellungen → Benutzer → „Zurücksetzen", vergibt ein neues Passwort; danach **Serverwahrheit**: altes Passwort 401, neues 200. Prüft zusätzlich, dass der Speichern-Knopf unter 10 Zeichen gesperrt bleibt. | — (Oberfläche existierte nicht) | ✅ grün |
 
+| `frontend/e2e/rollen-routen-e2e.mjs` | 5 | Meldet sich **als Techniker** (nicht als Admin) an: `/lager` und `/auswertungen` zeigen die Zugriffssperre statt der Seite; `/aufgaben` bleibt offen (**Gegenprobe gegen Übersperrung**); eine unbekannte Adresse zeigt die 404-Seite. | — (Routen waren ungeschützt, 404-Route fehlte) | ✅ grün (5/5) |
+
 Beide folgen der Vorgabe „der Test weist den Fehler vorher nach und ist nachher grün".
+
+**Ehrliche Anmerkung zum Rollen-Test:** Der Routenwechsel läuft dort **client-seitig**
+(`pushState` + `popstate`), nicht als harter Reload je Prüfung. Grund: ein harter Reload lädt die
+Shell samt Sitzungswiederherstellung jedes Mal neu und erwies sich in dieser Umgebung als
+unzuverlässig — mehrere Läufe scheiterten am Anlauf, **nicht** am Wächter. Ein Zwischenlauf mit
+Bildschirmausgabe hat bewiesen, dass der Direktaufruf per URL funktioniert (die Sperre wurde
+gerendert). Geprüft wird ohnehin derselbe `<Routes>`-Baum, unabhängig davon, wie die Adresse
+zustande kam. **Nicht bewiesen und daher offen:** ob mehrere harte Reloads kurz hintereinander die
+Sitzung beenden (Verdacht: Refresh-Token-Rotation mit Wiederverwendungs-Erkennung). Ein 429 des
+Rate-Limits wurde als Ursache **ausgeschlossen** (0 Treffer im API-Log).
 
 ---
 
@@ -110,7 +122,7 @@ Kommando: `bash run-all-tests.sh` — **echtes Ergebnis, nicht vorweggenommen**:
 | .NET-Unit | ✅ grün — **275 bestanden, 0 fehlgeschlagen** |
 | Frontend-Typecheck | ✅ grün |
 | Vitest | ✅ grün — **224 bestanden**, 12 übersprungen |
-| Gesammelte Browser-E2E | ✅ grün — **29 von 29** (inkl. neuem `passwort-reset-e2e`) |
+| Gesammelte Browser-E2E | ✅ grün — **30 von 30** (inkl. `passwort-reset-e2e` und `rollen-routen-e2e`) |
 
 **GESAMT: GRÜN — alle Testebenen bestanden.**
 
