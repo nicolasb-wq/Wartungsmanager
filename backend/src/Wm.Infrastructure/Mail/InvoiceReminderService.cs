@@ -13,7 +13,8 @@ public enum ReminderStatus { Sent, RedirectedTestMode, NoRecipient, NotFound, No
 /// <summary>Mahn-Ergebnis inkl. der Stufe, auf die eskaliert wurde, der fälligen Mahngebühr und der
 /// Gesamtforderung (Rechnungsbetrag + Gebühr) — für Anzeige und Audit.</summary>
 public sealed record ReminderResult(
-    ReminderStatus Status, string? SentTo, int Level, string StageLabel, int FeeCents, long TotalCents);
+    ReminderStatus Status, string? SentTo, int Level, string StageLabel, int FeeCents, long TotalCents,
+    bool RealDelivery = true);
 
 /// <summary>Ergebnis einer Sammel-Mahnung (ADR-0075): wie viele überfällige Rechnungen mahnt/umgeleitet
 /// wurden, wie viele mangels Empfänger übersprungen und wie viele fehlschlugen.</summary>
@@ -170,6 +171,14 @@ public sealed class InvoiceReminderService(
 
         var status = sendResult.Status == DocumentMailStatus.RedirectedTestMode
             ? ReminderStatus.RedirectedTestMode : ReminderStatus.Sent;
-        return new ReminderResult(status, sendResult.SentTo, nextLevel, label, fee, total);
+        // Z-02: Ohne echten Versand ist der eskalierte Mahnstand samt Gebühr eine Buchung ohne Brief.
+        // In Produktion unmöglich (Startabbruch ohne Mail:Host); in Entwicklung/Test laut protokollieren,
+        // damit niemand einen Logging-Lauf für echten Versand hält.
+        if (!sendResult.RealDelivery)
+            logger.LogWarning(
+                "Mahnstufe {Level} und Mahngebühr für Rechnung {InvoiceId} wurden fortgeschrieben, "
+                + "OHNE dass eine Mail rausging (kein SMTP konfiguriert).", nextLevel, invoiceId);
+        return new ReminderResult(status, sendResult.SentTo, nextLevel, label, fee, total,
+            sendResult.RealDelivery);
     }
 }

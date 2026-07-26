@@ -14,6 +14,15 @@ public sealed record AssetMergeOutcome(Asset Asset, IReadOnlyList<string> Confli
 public enum AssetDeleteOutcome { Deleted, NotFound, Conflict }
 
 /// <summary>
+/// Zweitprüfung Etappe 1 (Z-01) — Ausgang eines Anlagen-Schreibwegs.
+/// <c>NotFound</c> = Objekt bzw. Anlage gibt es (für diesen Betrieb) nicht ⇒ 404.
+/// <c>UnknownRoom</c>/<c>UnknownCategory</c> = der mitgeschickte Verweis gehört nicht zu diesem
+/// Objekt bzw. zu diesem Betrieb ⇒ 422 mit Feldnamen. Beides bewusst UNTERSCHIEDEN, damit ein
+/// fremder Verweis nicht mehr geschrieben und ein erfundener nicht mehr als 500 ausgeworfen wird.
+/// </summary>
+public enum AssetWriteResult { Ok, NotFound, UnknownRoom, UnknownCategory }
+
+/// <summary>
 /// B6 — CRUD-Adapter für Objekte, Räume, Anlagen, Katalog (Vertrag §3). Alle
 /// Entities sind ITenantEntity ⇒ Tenant-QueryFilter + RLS greifen automatisch;
 /// FK-Parents werden vor dem Insert geprüft (existiert nicht/fremde Org ⇒ null
@@ -75,21 +84,57 @@ public sealed class AssetsRepository(WmDbContext ctx)
             .Where(a => a.PropertyId == propertyId && a.DeletedAt == null)
             .OrderBy(a => a.Label).ToListAsync(ct), ct);
 
-    public Task<Asset?> CreateAssetAsync(Guid propertyId, Asset entity, CancellationToken ct = default)
+    /// <summary>
+    /// Zweitprüfung Etappe 1 (Z-01) — löst die aus dem Request stammenden Verweise gegen den EIGENEN
+    /// Bestand auf, BEVOR sie geschrieben werden.
+    ///
+    /// Warum das nötig ist: Kein Fremdschlüssel im Schema ist zusammengesetzt (nirgends
+    /// FOREIGN KEY (organization_id, …)), und PostgreSQL prüft Fremdschlüssel als Tabellen-Eigentümer,
+    /// also UNTER Umgehung von RLS. Eine durchgereichte fremde room_id/asset_category_id landete
+    /// daher anstandslos in der Anlage: eine Anlage von Betrieb A verwies auf einen Raum von
+    /// Betrieb B (bewiesen in MandantenAngriffTests). Eine ERFUNDENE Id lief ins 23503 und kam als
+    /// nacktes 500 heraus — der Statusunterschied „500 = gibt es nirgends" gegen „201 = gibt es bei
+    /// jemand anderem" war zugleich ein Existenz-Orakel über fremde Datenbestände.
+    ///
+    /// Der Raum muss zum ZIEL-OBJEKT gehören (strenger als „gleiche Org" und fachlich richtig: ein
+    /// Raum eines anderen Gebäudes ist auch innerhalb des Betriebs falsch). Die Kategorie darf eine
+    /// System-Kategorie (organization_id IS NULL) oder eine eigene sein — genau das, was die
+    /// catalog_read-Policy sichtbar macht, weshalb die einfache Existenzabfrage hier korrekt ist.
+    /// </summary>
+    private async Task<AssetWriteResult> CheckRefsAsync(
+        Guid propertyId, Guid? roomId, Guid? categoryId, CancellationToken ct)
+    {
+        if (roomId is { } r && !await ctx.Rooms.AnyAsync(x => x.Id == r && x.PropertyId == propertyId, ct))
+            return AssetWriteResult.UnknownRoom;
+        if (categoryId is { } c && !await ctx.AssetCategories.AnyAsync(x => x.Id == c, ct))
+            return AssetWriteResult.UnknownCategory;
+        return AssetWriteResult.Ok;
+    }
+
+    public Task<(AssetWriteResult Result, Asset? Asset)> CreateAssetAsync(
+        Guid propertyId, Asset entity, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
             if (!await ctx.Properties.AnyAsync(p => p.Id == propertyId, ct))
-                return null;
+                return (AssetWriteResult.NotFound, (Asset?)null);
+            if (await CheckRefsAsync(propertyId, entity.RoomId, entity.AssetCategoryId, ct) is var bad
+                && bad != AssetWriteResult.Ok)
+                return (bad, null);
             ctx.Assets.Add(entity);
             await ctx.SaveChangesAsync(ct);
-            return (Asset?)entity;
+            return (AssetWriteResult.Ok, (Asset?)entity);
         }, ct);
 
-    public Task<Asset?> UpdateAssetAsync(Guid id, Asset values, CancellationToken ct = default)
+    public Task<(AssetWriteResult Result, Asset? Asset)> UpdateAssetAsync(
+        Guid id, Asset values, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
             var existing = await ctx.Assets.SingleOrDefaultAsync(a => a.Id == id && a.DeletedAt == null, ct);
-            if (existing is null) return null;
+            if (existing is null) return (AssetWriteResult.NotFound, (Asset?)null);
+            // Z-01: Verweise gegen das Objekt DIESER Anlage prüfen (das Objekt selbst wechselt hier nie).
+            if (await CheckRefsAsync(existing.PropertyId, values.RoomId, values.AssetCategoryId, ct) is var bad
+                && bad != AssetWriteResult.Ok)
+                return (bad, null);
             existing.RoomId = values.RoomId;
             existing.AssetCategoryId = values.AssetCategoryId;
             existing.Label = values.Label;
@@ -99,7 +144,7 @@ public sealed class AssetsRepository(WmDbContext ctx)
             existing.InstalledOn = values.InstalledOn;
             existing.UpdatedAt = DateTimeOffset.UtcNow;
             await ctx.SaveChangesAsync(ct);
-            return (Asset?)existing;
+            return (AssetWriteResult.Ok, (Asset?)existing);
         }, ct);
 
     // Feldweiser Merge (ADR-0023): NUR die in `changed` genannten Felder anwenden.
@@ -107,13 +152,22 @@ public sealed class AssetsRepository(WmDbContext ctx)
     // sauber übernehmen. Sonst echter Feldkonflikt ⇒ LWW (editedAt > updated_at ⇒
     // Client gewinnt, sonst Server) + Feld in `conflicts` melden. So mergen disjunkte
     // Edits konfliktfrei, und nur „beide ändern DASSELBE Feld" ist ein Konflikt.
-    public Task<AssetMergeOutcome?> UpdateAssetMergeAsync(
+    public Task<(AssetWriteResult Result, AssetMergeOutcome? Outcome)> UpdateAssetMergeAsync(
         Guid id, IReadOnlyCollection<string> changed, Asset baseV, Asset patchV,
         DateTimeOffset editedAt, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
             var e = await ctx.Assets.SingleOrDefaultAsync(a => a.Id == id && a.DeletedAt == null, ct);
-            if (e is null) return (AssetMergeOutcome?)null;
+            if (e is null) return (AssetWriteResult.NotFound, (AssetMergeOutcome?)null);
+
+            // Z-01: auch der Offline-Weg prüft seine Verweise — und zwar nur die, die er wirklich
+            // ändern will (ein Patch ohne roomId darf nicht am unveränderten Bestand scheitern).
+            if (await CheckRefsAsync(
+                    e.PropertyId,
+                    changed.Contains("roomId") ? patchV.RoomId : null,
+                    changed.Contains("categoryId") ? patchV.AssetCategoryId : null,
+                    ct) is var bad && bad != AssetWriteResult.Ok)
+                return (bad, null);
 
             var conflicts = new List<string>();
             var serverNewer = e.UpdatedAt > editedAt;   // Tiebreak bei Feldkonflikt
@@ -148,7 +202,7 @@ public sealed class AssetsRepository(WmDbContext ctx)
                 e.UpdatedAt = DateTimeOffset.UtcNow;
                 await ctx.SaveChangesAsync(ct);
             }
-            return (AssetMergeOutcome?)new AssetMergeOutcome(e, conflicts);
+            return (AssetWriteResult.Ok, (AssetMergeOutcome?)new AssetMergeOutcome(e, conflicts));
         }, ct);
 
     // Tombstone-Löschung (ADR-0023): wurde die Anlage seit baseUpdatedAt serverseitig

@@ -58,7 +58,8 @@ public static class AssetEndpoints
             Guid propertyId, AssetInput input, AssetsRepository repo, CancellationToken ct) =>
         {
             if (input.Validate() is { } problem) return problem;
-            var created = await repo.CreateAssetAsync(propertyId, input.ToEntity(propertyId), ct);
+            var (result, created) = await repo.CreateAssetAsync(propertyId, input.ToEntity(propertyId), ct);
+            if (VerweisFehler(result) is { } refProblem) return refProblem;
             return created is null
                 ? NotFound("Objekt nicht gefunden.")
                 : Results.Created($"/api/v1/assets/{created.Id}", AssetDto.From(created));
@@ -68,7 +69,8 @@ public static class AssetEndpoints
             Guid id, AssetInput input, AssetsRepository repo, CancellationToken ct) =>
         {
             if (input.Validate() is { } problem) return problem;
-            var updated = await repo.UpdateAssetAsync(id, input.ToEntity(Guid.Empty), ct);
+            var (result, updated) = await repo.UpdateAssetAsync(id, input.ToEntity(Guid.Empty), ct);
+            if (VerweisFehler(result) is { } refProblem) return refProblem;
             return updated is null ? NotFound("Anlage nicht gefunden.") : Results.Ok(AssetDto.From(updated));
         });   // Feldarbeit: Techniker korrigiert Anlagen-Stammdaten (z. B. Seriennummer) vor Ort (ADR-0014)
 
@@ -78,8 +80,9 @@ public static class AssetEndpoints
             Guid id, AssetMergePatch patch, AssetsRepository repo, CancellationToken ct) =>
         {
             if (patch.Validate() is { } problem) return problem;
-            var outcome = await repo.UpdateAssetMergeAsync(
+            var (result, outcome) = await repo.UpdateAssetMergeAsync(
                 id, patch.ChangedFields, patch.Base.ToCarrier(), patch.Patch.ToCarrier(), patch.EditedAt, ct);
+            if (VerweisFehler(result) is { } refProblem) return refProblem;
             return outcome is null
                 ? NotFound("Anlage nicht gefunden.")
                 : Results.Ok(new AssetMergeResult(AssetDto.From(outcome.Asset), outcome.Conflicts.ToArray()));
@@ -127,4 +130,19 @@ public static class AssetEndpoints
 
     private static IResult NotFound(string detail)
         => Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden", detail: detail);
+
+    /// <summary>
+    /// Zweitprüfung Etappe 1 (Z-01) — mitgeschickte Verweise, die es für diesen Betrieb nicht gibt,
+    /// als Feldfehler (422) melden. Vorher wurde eine FREMDE room_id/category_id anstandslos
+    /// geschrieben (mandantenübergreifende Referenz, weil die FK-Prüfung RLS umgeht) und eine
+    /// ERFUNDENE als 500 ausgeworfen. Beides ist hier zu Ende.
+    /// </summary>
+    private static IResult? VerweisFehler(AssetWriteResult result) => result switch
+    {
+        AssetWriteResult.UnknownRoom =>
+            Validator.Single("roomId", "Dieser Raum gehört nicht zu diesem Objekt."),
+        AssetWriteResult.UnknownCategory =>
+            Validator.Single("categoryId", "Diese Anlagenart gibt es nicht."),
+        _ => null,
+    };
 }

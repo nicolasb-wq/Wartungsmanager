@@ -9,8 +9,11 @@ public enum DocumentKind { Quote, Invoice }
 public enum DocumentMailStatus { Sent, RedirectedTestMode, NoRecipient, NotFound, RecipientNotAllowed }
 
 /// <summary>Ergebnis eines Beleg-Mailversands. <see cref="SentTo"/> = tatsächliche Empfängeradresse
-/// (im Testmodus die Betriebsadresse).</summary>
-public sealed record DocumentMailResult(DocumentMailStatus Status, string? SentTo);
+/// (im Testmodus die Betriebsadresse). <see cref="RealDelivery"/> = false heißt: der Logging-Fallback
+/// hat die Mail nur ins Log geschrieben (kein SMTP konfiguriert, nur Entwicklung/Test möglich —
+/// Program.cs bricht in Produktion ohne Mail:Host den Start ab, Z-02). Das Protokoll muss diesen
+/// Unterschied benennen, sonst behauptet es eine Zustellung, die es nie gab.</summary>
+public sealed record DocumentMailResult(DocumentMailStatus Status, string? SentTo, bool RealDelivery = true);
 
 /// <summary>
 /// A2 (ADR-0069) — verschickt einen Beleg (Angebot/Rechnung) als PDF im Anhang an die Kundschaft.
@@ -80,7 +83,8 @@ public sealed class DocumentMailService(
 
         await transport.SendAsync(new OutgoingMail(recipient, finalSubject, finalBody, pdf, fileName), ct);
         return new DocumentMailResult(
-            testMode ? DocumentMailStatus.RedirectedTestMode : DocumentMailStatus.Sent, recipient);
+            testMode ? DocumentMailStatus.RedirectedTestMode : DocumentMailStatus.Sent, recipient,
+            transport.IsRealDelivery);
     }
 
     private sealed record Head(string? CustomerEmail, string? OrgEmail, bool TestMode);

@@ -51,10 +51,13 @@ public static class DocumentEmail
                           + "eintragen und erneut senden.");
             default:
                 var testMode = r.Status == DocumentMailStatus.RedirectedTestMode;
+                // Z-02: Ohne SMTP schreibt der Fallback die Mail nur ins Log. Das Protokoll darf dann
+                // keine Zustellung behaupten — es benennt den Unterschied.
+                var vermerk = r.RealDelivery ? "" : " [nur protokolliert — kein SMTP konfiguriert]";
                 await audit.AppendAsync(http.ActorUserId(), $"{entity}.emailed", entity, id.ToString(),
-                    testMode
+                    (testMode
                         ? $"{label} per E-Mail (Testmodus → {r.SentTo})."
-                        : $"{label} per E-Mail an {r.SentTo}.", ct);
+                        : $"{label} per E-Mail an {r.SentTo}.") + vermerk, ct);
                 return Results.Ok(new { sentTo = r.SentTo, testMode });
         }
     }

@@ -60,12 +60,19 @@ case "$DOMAIN" in
       else ok "WM_ACME_EMAIL gesetzt"; fi ;;
 esac
 
-# --- Mail (optional): ohne Host ⇒ Logging-Fallback, das ist erlaubt. ---
+# --- Mail: PFLICHT (Zweitprüfung Z-02). Früher stand hier „ohne Host ⇒ Logging-Fallback, das ist
+# erlaubt" — und genau das war der Defekt: der Fallback schreibt die Mail ins Log und meldet Erfolg.
+# Die Mahnung eskalierte die Stufe, buchte die MAHNGEBÜHR und protokollierte „verschickt an kunde@…"
+# für ein Schreiben, das nie existierte. Die API bricht seit Etappe 1 ohne Mail:Host den Start ab
+# (außerhalb der Entwicklung), also muss der Preflight das ROT melden statt grün. ---
 if [ -n "$(get WM_MAIL_HOST)" ]; then
-  [ -n "$(get WM_MAIL_FROM)" ] || note "WM_MAIL_HOST gesetzt, aber WM_MAIL_FROM leer"
-  ok "Mail-Versand konfiguriert (Host gesetzt)"
+  if [ -n "$(get WM_MAIL_FROM)" ]; then
+    ok "Mail-Versand konfiguriert (Host + Absender gesetzt)"
+  else
+    note "WM_MAIL_FROM fehlt — ohne Absenderadresse lehnt jeder Mailserver den Versand ab"
+  fi
 else
-  ok "Mail ohne Host → Logging-Fallback (kein echter Kundenversand)"
+  note "WM_MAIL_HOST fehlt — die API startet ohne SMTP-Server nicht (sonst würde jede Mahnung nur ins Log geschrieben, aber als verschickt samt Gebühr verbucht)"
 fi
 
 echo

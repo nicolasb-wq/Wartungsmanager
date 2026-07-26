@@ -98,11 +98,17 @@ public static class InvoiceEndpoints
             if (v.ToResult() is { } problem) return problem;
 
             var mapped = (req.Lines ?? []).Select(l => new InvoiceLineInput(l.Description, l.Quantity, l.UnitPriceCents, l.SourceMaterialId)).ToList();
-            var ok = await repo.UpdateDraftAsync(id, req.Title, req.Notes, mapped, ct);
-            if (ok is null) return NotFound();
-            if (ok == false)
-                return Results.Problem(statusCode: 409, title: "Nicht mehr im Entwurf",
-                    detail: "Nur Rechnungen im Status Entwurf können bearbeitet werden.");
+            switch (await repo.UpdateDraftAsync(id, req.Title, req.Notes, mapped, ct))
+            {
+                case UpdateInvoiceDraftResult.NotFound:
+                    return NotFound();
+                case UpdateInvoiceDraftResult.NotDraft:
+                    return Results.Problem(statusCode: 409, title: "Nicht mehr im Entwurf",
+                        detail: "Nur Rechnungen im Status Entwurf können bearbeitet werden.");
+                case UpdateInvoiceDraftResult.UnknownMaterial:
+                    // Z-01: fremder oder erfundener Artikel — vorher stillschweigend geschrieben bzw. 500.
+                    return Validator.Single("lines", "Ein Artikel aus den Positionen gibt es nicht.");
+            }
             return Results.Ok(await repo.GetAsync(id, ct));
         });
 
@@ -130,9 +136,15 @@ public static class InvoiceEndpoints
             InvoiceReminderService reminder, AuditLogger audit, HttpContext http, CancellationToken ct) =>
         {
             var s = await reminder.RunOverdueRemindersAsync(ct);
+            // Zweitprüfung Etappe 1 (Z-03) — Regression MEINES Etappe-0-Fixes: seit der Sammellauf
+            // pro Rechnung abfängt, wird ein Totalausfall (Renderer/SMTP weg) nicht mehr als 500
+            // sichtbar, sondern als HTTP 200 mit {total: 12, sent: 0, failed: 12}. Das Feld `failed`
+            // stand aber weder im Protokolltext noch in der Oberfläche — aus einem lauten Fehler war
+            // ein grüner Erfolgskasten geworden. ADR-0075 nennt `failed` ausdrücklich als Teil der
+            // Zusammenfassung; hier war die Umsetzung schuldig geblieben.
             await audit.AppendAsync(http.ActorUserId(), "invoice.reminders_run", "invoice", "",
                 $"Sammel-Mahnung: {s.Total} überfällig, {s.Sent + s.RedirectedTestMode} verschickt, "
-                + $"{s.NoRecipient} ohne Empfänger.", ct);
+                + $"{s.NoRecipient} ohne Empfänger, {s.Failed} fehlgeschlagen.", ct);
             return Results.Ok(s);
         });
 

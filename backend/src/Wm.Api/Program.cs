@@ -138,6 +138,31 @@ var mailOptions = builder.Configuration.GetSection("Mail").Get<Wm.Infrastructure
 // Leer ⇒ die Mail enthält schlicht keinen Link (fail-safe, kein kaputter Link).
 var publicBaseUrl = builder.Configuration["App:PublicBaseUrl"]
     ?? (builder.Environment.IsDevelopment() ? "http://localhost:5173" : "");
+
+// Zweitprüfung Etappe 1 (Z-02) — OHNE Mail:Host greift der Logging-Fallback: er schreibt die Mail
+// ins Log und meldet Erfolg. Für Entwicklung und Tests ist das gewollt (nichts geht versehentlich
+// raus). In Produktion war es ein Geld- und Wahrheitsproblem: die Mahnung eskalierte die Stufe,
+// buchte die MAHNGEBÜHR, schrieb „1. Mahnung verschickt an kunde@…" ins Protokoll und antwortete
+// 200 — für ein Schreiben, das nie existierte. Der Kunde trug eine Gebühr für nichts, und das
+// Protokoll behauptete eine Zustellung. In compose.prod.yml ist Mail__Host per Default LEER, der
+// Zustand war also der Normalfall eines frischen Deployments.
+// Gleiche Haltung wie beim P-15-Guard: ein lauter Startfehler ist besser als ein System, das
+// scheinbar läuft. Entwicklung bleibt unberührt.
+if (!builder.Environment.IsDevelopment())
+{
+    if (string.IsNullOrWhiteSpace(mailOptions.Host))
+        throw new InvalidOperationException(
+            "Mail:Host fehlt (deploy/.env: WM_MAIL_HOST). Ohne SMTP-Server würde jede Erinnerung und "
+            + "jede Mahnung nur ins Log geschrieben, aber als verschickt verbucht — samt Mahngebühr und "
+            + "Protokolleintrag. Bitte den Mailserver eintragen und erneut starten.");
+    // compose.prod.yml setzt Mail__FromEmail: ${WM_MAIL_FROM:-} — ein leerer Wert ÜBERSCHREIBT den
+    // Code-Default. Ohne Absender lehnt jeder Mailserver ab, und zwar erst zur Versandzeit, mitten
+    // im Mahnlauf. Auch das gehört an den Start.
+    if (string.IsNullOrWhiteSpace(mailOptions.FromEmail))
+        throw new InvalidOperationException(
+            "Mail:FromEmail fehlt (deploy/.env: WM_MAIL_FROM). Ohne Absenderadresse lehnt der "
+            + "Mailserver jeden Versand ab. Bitte die Absenderadresse eintragen und erneut starten.");
+}
 builder.Services.AddWmMail(mailOptions, feedSecret, publicBaseUrl);
 
 // --- B7: Job-Orchestratoren (immer registriert/testbar) + Hangfire (gated) ---

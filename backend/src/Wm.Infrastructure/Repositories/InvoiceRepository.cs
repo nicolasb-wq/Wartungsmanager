@@ -58,6 +58,10 @@ public sealed record InvoiceLineInput(string Description, decimal Quantity, int 
 
 public enum CreateInvoiceError { None, NoCustomer, QuoteNotFound, QuoteNotAccepted, QuoteAlreadyInvoiced }
 
+/// <summary>Ausgang von „Entwurf bearbeiten". <c>UnknownMaterial</c> (Zweitprüfung Z-01) = mindestens
+/// eine Position verweist auf einen Artikel, den es für diesen Betrieb nicht gibt ⇒ 422.</summary>
+public enum UpdateInvoiceDraftResult { Ok, NotFound, NotDraft, UnknownMaterial }
+
 /// <summary>
 /// D2 (ADR-0063) — Rechnungen. Erstellen (aus einem angenommenen Angebot ODER frei für einen
 /// Kunden), Liste, Detail, Entwurf bearbeiten, Statuswechsel. Die fortlaufende Nummer +
@@ -307,13 +311,29 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
 
     /// <summary>Entwurf bearbeiten: Betreff/Notiz + Positionen ersetzen. Nur im Status
     /// „Entwurf" (sonst false ⇒ 409). Unbekannte Id ⇒ null.</summary>
-    public Task<bool?> UpdateDraftAsync(
+    public Task<UpdateInvoiceDraftResult> UpdateDraftAsync(
         Guid id, string? title, string? notes, IReadOnlyList<InvoiceLineInput> lines, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
             var inv = await ctx.Invoices.SingleOrDefaultAsync(x => x.Id == id, ct);
-            if (inv is null) return (bool?)null;
-            if (inv.Status != InvoiceStatus.Draft) return false;
+            if (inv is null) return UpdateInvoiceDraftResult.NotFound;
+            if (inv.Status != InvoiceStatus.Draft) return UpdateInvoiceDraftResult.NotDraft;
+
+            // Zweitprüfung Etappe 1 (Z-01): sourceMaterialId kommt aus dem Request und ist ein
+            // Fremdschlüssel auf material(id) — ein EINSPALTIGER, den PostgreSQL als Eigentümer und
+            // damit unter Umgehung von RLS prüft. Ungeprüft landete deshalb die Material-Id eines
+            // FREMDEN Betriebs in der eigenen Rechnungsposition (bewiesen in MandantenAngriffTests),
+            // und eine erfundene Id kam als nacktes 500 heraus. Beim Stellen der Rechnung wird auf
+            // diese Id ein Lagerabgang gebucht — ein Verweis ins Nichts ist also auch fachlich
+            // wertlos: die Position behauptet Materialverbrauch, der nie einem Artikel zugeht.
+            var materialIds = lines.Where(l => l.SourceMaterialId is not null)
+                .Select(l => l.SourceMaterialId!.Value).Distinct().ToList();
+            if (materialIds.Count > 0)
+            {
+                var vorhanden = await ctx.Materials.AsNoTracking()
+                    .Where(m => materialIds.Contains(m.Id)).CountAsync(ct);
+                if (vorhanden != materialIds.Count) return UpdateInvoiceDraftResult.UnknownMaterial;
+            }
 
             inv.Title = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
             inv.Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
@@ -326,7 +346,7 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
                     Quantity = l.Quantity, UnitPriceCents = l.UnitPriceCents, SourceMaterialId = l.SourceMaterialId,
                 });
             await ctx.SaveChangesAsync(ct);
-            return true;
+            return UpdateInvoiceDraftResult.Ok;
         }, ct);
 
     /// <summary>Statuswechsel (validiert). Beim Übergang Entwurf→Gestellt wird die fortlaufende

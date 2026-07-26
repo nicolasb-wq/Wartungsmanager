@@ -58,14 +58,30 @@ export default function OffenePosten() {
         Mahnen oder „Als bezahlt markieren" die Rechnung öffnen.
       </p>
 
-      {mahnlauf.isSuccess && (
-        <p role="status" data-testid="sammel-mahnung-ergebnis"
-          className="mt-3 rounded-lg border border-(--color-ok) bg-(--color-surface-raised) px-3 py-2 text-sm text-(--color-ok)">
-          Sammel-Mahnung: {mahnlauf.data.sent + mahnlauf.data.redirectedTestMode} von {mahnlauf.data.total} verschickt
-          {mahnlauf.data.redirectedTestMode > 0 && ' (Testmodus → Betriebsadresse)'}
-          {mahnlauf.data.noRecipient > 0 && ` · ${mahnlauf.data.noRecipient} ohne E-Mail übersprungen`}.
-        </p>
-      )}
+      {/* Z-03: `failed` MUSS sichtbar sein. Seit der Sammellauf serverseitig pro Rechnung abfängt,
+          endet ein Totalausfall (PDF-Erzeugung oder SMTP weg) nicht mehr in einem Fehler, sondern in
+          einem 200 mit sent: 0, failed: 12. Ohne diese Anzeige stand da ein grüner Kasten
+          „0 von 12 verschickt" — der Betrieb hätte geglaubt, gemahnt zu haben. Ging KEINE Mahnung
+          raus, obwohl Fehler auftraten, ist das kein Erfolg, sondern eine Warnung (role="alert"). */}
+      {mahnlauf.isSuccess && (() => {
+        const d = mahnlauf.data
+        const raus = d.sent + d.redirectedTestMode
+        const totalAusfall = raus === 0 && d.failed > 0
+        return (
+          <p role={totalAusfall ? 'alert' : 'status'} data-testid="sammel-mahnung-ergebnis"
+            className={`mt-3 rounded-lg border bg-(--color-surface-raised) px-3 py-2 text-sm ${
+              totalAusfall
+                ? 'border-(--color-overdue) text-(--color-overdue)'
+                : d.failed > 0
+                  ? 'border-(--color-due) text-(--color-due)'
+                  : 'border-(--color-ok) text-(--color-ok)'}`}>
+            Sammel-Mahnung: {raus} von {d.total} verschickt
+            {d.redirectedTestMode > 0 && ' (Testmodus → Betriebsadresse)'}
+            {d.noRecipient > 0 && ` · ${d.noRecipient} ohne E-Mail übersprungen`}
+            {d.failed > 0 && ` · ${d.failed} fehlgeschlagen — bitte erneut versuchen`}.
+          </p>
+        )
+      })()}
       {mahnlauf.isError && (
         <p role="alert" className="mt-3 text-sm text-(--color-overdue)">
           {mahnlauf.error instanceof ApiError ? mahnlauf.error.message : 'Sammel-Mahnung fehlgeschlagen.'}

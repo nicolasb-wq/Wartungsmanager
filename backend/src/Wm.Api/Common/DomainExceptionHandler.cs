@@ -60,6 +60,13 @@ public sealed class DomainExceptionHandler(
             // gerade nicht, ein späterer Versuch kann klappen.
             Wm.Infrastructure.Pdf.PdfRendererUnavailableException
                 => (StatusCodes.Status503ServiceUnavailable, ex.Message, "PDF-Erzeugung nicht verfügbar"),
+            // Zweitprüfung Etappe 1 (Z-04): die Zwillings-Abhängigkeit im selben Codepfad. MailKit-
+            // Ausnahmen (Verbindung, Anmeldung, abgelehnter Empfänger) schlugen als nacktes 500 durch,
+            // ohne Detail — vom Programmfehler nicht zu unterscheiden. Betroffen war JEDER Belegversand
+            // und JEDE Mahnung. 503 ist richtig: die Anfrage war in Ordnung, und weil der Mahnstand
+            // erst NACH erfolgreichem Versand fortgeschrieben wird, ist ein erneuter Versuch korrekt.
+            Wm.Infrastructure.Mail.MailUnavailableException
+                => (StatusCodes.Status503ServiceUnavailable, ex.Message, "E-Mail-Versand nicht verfügbar"),
             DuplicateEmailException
                 => (StatusCodes.Status409Conflict, ex.Message, "E-Mail bereits vergeben"),
             _ when ex.GetType().Name.EndsWith("NotFoundException", StringComparison.Ordinal)
@@ -70,6 +77,33 @@ public sealed class DomainExceptionHandler(
             _ when pg is { SqlState: PostgresErrorCodes.UniqueViolation }
                 => (StatusCodes.Status409Conflict,
                     "Der Datensatz verletzt eine Eindeutigkeitsregel.", "Konflikt"),
+            // Zweitprüfung Etappe 1 (Z-01) — Sicherheitsnetz für Fremdschlüssel. Die Schreibwege
+            // lösen ihre Verweise jetzt selbst gegen den eigenen Bestand auf; kommt trotzdem eine
+            // 23503 durch (Rennen: das Ziel wird zwischen Prüfung und INSERT gelöscht, oder ein
+            // künftiger Pfad vergisst die Prüfung), ist das ein EINGABEFEHLER und kein Serverfehler.
+            // Bewusst OHNE Nennung des Constraints/der Tabelle: eine 23503 unterscheidet „gibt es
+            // nirgends" von „gibt es bei einem anderen Betrieb" nicht, also darf die Antwort das
+            // auch nicht — sonst ist der Statuscode ein Existenz-Orakel über fremde Bestände.
+            _ when pg is { SqlState: PostgresErrorCodes.ForeignKeyViolation }
+                => (StatusCodes.Status422UnprocessableEntity,
+                    "Ein mitgeschickter Verweis zeigt auf einen Datensatz, den es hier nicht gibt.",
+                    "Verweis ungültig"),
+            // Abgebrochene Anfrage (Nutzer schließt den Tab, Client-Timeout). Das ist KEIN
+            // Programmfehler: als 500 landete jeder Abbruch mit „Unhandled Exception" im Fehlerlog
+            // und verwässerte die echten Fehler — bei PDF-Wartezeiten bis 60 s passiert das oft.
+            OperationCanceledException
+                => (499, "Die Anfrage wurde abgebrochen.", "Abgebrochen"),
+            // Vorübergehende DB-Zustände (Serialisierungsfehler, Deadlock, zu viele Verbindungen,
+            // Herunterfahren). Genau die Fälle, in denen ein späterer Versuch klappt — 503 sagt das,
+            // 500 behauptet einen Defekt.
+            _ when pg is { SqlState: PostgresErrorCodes.SerializationFailure
+                                     or PostgresErrorCodes.DeadlockDetected
+                                     or PostgresErrorCodes.TooManyConnections
+                                     or PostgresErrorCodes.CannotConnectNow
+                                     or PostgresErrorCodes.AdminShutdown }
+                => (StatusCodes.Status503ServiceUnavailable,
+                    "Die Datenbank ist gerade überlastet. Bitte in einem Moment erneut versuchen.",
+                    "Vorübergehend nicht verfügbar"),
             _ when pg is { SqlState: PostgresErrorCodes.ExclusionViolation }
                 // Techniker-Überlappung (Migration 017). Der Scheduling-Adapter fängt
                 // das normalerweise per-Position ab; hier als Sicherheitsnetz für
