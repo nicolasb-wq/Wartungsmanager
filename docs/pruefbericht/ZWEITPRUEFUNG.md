@@ -573,3 +573,35 @@ iOS betrifft.
 `npx cap add ios` ist nie gelaufen — Apple bindet iOS-Builds an macOS. Ob das Projekt baut, ob die
 CocoaPods-Versionen passen und ob die Safe-Area am echten Notch sitzt, ist damit **ungeprüft** und
 steht in der MAC-LISTE.
+
+---
+
+## Etappe 5 — Deployment-Reife und Generalprobe
+
+Ergebnis in `docs/pruefbericht/GO-LIVE.md`. Kein Docker-Daemon in dieser Umgebung, also war der
+Compose-Stapel nicht fahrbar. Alles, was ohne ihn geht, ist **echt gelaufen** — und dabei ist der
+Produktions-Guard aus Etappe 1 zum ersten Mal unter echten Bedingungen bestätigt worden:
+
+| Probe | Ergebnis |
+|---|---|
+| `preflight.sh` gegen die unveränderte Beispieldatei | rot, 8 Beanstandungen — darunter der neue Mail-Guard |
+| `preflight.sh` gegen eine ausgefüllte Wegwerf-Konfiguration | grün |
+| Frische DB + 51 Migrationen | 31 Tabellen |
+| **API-Start in `Production` OHNE `Mail:Host`** | **bricht ab** mit Klartext-Begründung — Z-02 damit nicht nur behauptet, sondern vorgeführt |
+| API-Start in `Production` mit vollständiger Konfiguration | `/health` ok, `/health/ready` 200, `/api/version` v1 |
+| `deploy/smoke-test.mjs` gegen diese Instanz | grün bis zum **gerenderten PDF (52 767 Bytes)** |
+| Rate-Limit `/auth/login`, Produktions-Defaults | 429 nach 9 Fehlversuchen |
+
+**Nicht belegt:** Zusammenspiel der Container, Caddy mit echtem TLS, Backup-Dienst als Dauerläufer,
+Off-Site-Spiegel. Steht so in GO-LIVE.md.
+
+### Zwei Härtungen bewusst NICHT ausgeliefert
+
+Caddy setzt `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` und bei TLS automatisch
+HSTS. Es fehlen **Content-Security-Policy** und **Permissions-Policy**. Beide wären sinnvoll — die
+App rendert vom Nutzer eingegebene Texte in HTML und PDF, das Escaping ist die erste, eine CSP wäre
+die zweite Reihe. Ich habe sie **nicht** gesetzt: eine falsche Richtlinie macht die App unbedienbar
+(Mangelfotos brauchen `blob:`, React/Tailwind brauchen Inline-Styles), und ohne Docker und echtes
+TLS kann ich hier nichts davon prüfen. In GO-LIVE.md steht stattdessen ein konkreter Vorschlag mit
+`Report-Only`-Zwischenschritt und der Liste dessen, was danach im Browser zu prüfen ist.
+Etwas ungeprüft scharfzuschalten wäre genau die Art Änderung, die dieser Auftrag ausschließt.
