@@ -162,7 +162,7 @@ export default function KundenDetail() {
                       </Link>
                     </td>
                     <td className="p-2 whitespace-nowrap">
-                      {r.issuedOn ? new Date(r.issuedOn).toLocaleDateString('de-DE') : '—'}
+                      {r.issuedOn ? new Date(r.issuedOn + 'T00:00:00Z').toLocaleDateString('de-DE', { timeZone: 'UTC' }) : '—'}
                     </td>
                     <td className="p-2"><StatusBadge tone={INVOICE_TONE[r.status]} label={INVOICE_STATUS_LABEL[r.status]} /></td>
                     <td className="p-2 text-right tabular-nums">{formatCents(r.grossCents)}</td>

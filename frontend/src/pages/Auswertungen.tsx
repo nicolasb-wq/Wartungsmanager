@@ -12,7 +12,9 @@ import { formatCents } from '../lib/money'
 const MONATE = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez']
 
 function formatDate(iso: string): string {
-  return new Date(iso + 'T00:00:00Z').toLocaleDateString('de-DE')
+  // Reiner Kalendertag: als UTC parsen UND als UTC anzeigen, damit der Tag für
+  // Betrachter westlich von Berlin nicht um einen Tag zurückrutscht.
+  return new Date(iso + 'T00:00:00Z').toLocaleDateString('de-DE', { timeZone: 'UTC' })
 }
 
 export default function Auswertungen() {
