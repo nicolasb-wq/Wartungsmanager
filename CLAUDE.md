@@ -1,3 +1,14 @@
+<!-- ================= MISSIONS-ANKER (Totalprüfung v4) ================= -->
+> **Laufender Auftrag: Totalprüfung – Null bekannte Fehler + Verbesserungen.**
+> Vollauftrag: **`AUFTRAG.md`** (Repo-Root). Stand: **`docs/pruefbericht/STATUS.md`**.
+> Bei JEDER Unsicherheit: erst `STATUS.md`, dann `AUFTRAG.md` lesen – NICHT den Nutzer fragen,
+> NICHT raten, NICHT abbrechen.
+>
+> Kurzregeln: vollständig autonom · nichts Lösbares offen lassen (nur 3 Endzustände:
+> behoben / blockiert-extern / entscheidung-nötig) · **3 Gesamtzyklen** · Tests nie aufweichen ·
+> Merge nur grün · in Arbeitspaketen (10–20 Dateien) mit Subagenten arbeiten, Zustand in Dateien.
+<!-- =================================================================== -->
+
 ---
 
 ## Design-System Wartungsmanager
