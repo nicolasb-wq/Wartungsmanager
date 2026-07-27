@@ -51,6 +51,16 @@ export async function gecachteCheckliste(taskId: string): Promise<ChecklistItemT
   }
 }
 
+// Sicherheit (Tenant-Isolation): Während eines Sitzungswechsels (Login/Logout/
+// abgelaufene Sitzung) darf der app-weite Auto-Sync KEINE Outbox leeren. Sonst
+// könnten in dem kurzen Fenster zwischen „neuer Token gesetzt" und „Identität
+// geprüft/verworfen" die ausstehenden Schreibvorgänge der VORIGEN Sitzung unter
+// der NEUEN Anmeldung an den Server gehen (Fremd-Betrieb). Der AuthContext hält
+// den Sync an, bis die Identität feststeht (und verwirft bei Wechsel die Outbox).
+let syncPaused = false
+export function pauseOfflineSync(): void { syncPaused = true }
+export function resumeOfflineSync(): void { syncPaused = false }
+
 let started = false
 /** Bei Reconnect + periodisch ausstehende Änderungen synchronisieren — app-weit,
  *  auch wenn der Nutzer die Protokoll-Seite verlassen hat. Deckt Protokolle UND
@@ -59,10 +69,12 @@ export function startProtocolAutoSync(): void {
   if (started || typeof window === 'undefined') return
   started = true
   const flushAll = () => {
+    if (syncPaused) return
     void offlineProtocols.flush(); void offlineAssets.flush(); void offlineTasks.flush()
   }
   window.addEventListener('online', flushAll)
   window.setInterval(() => {
+    if (syncPaused) return
     if (offlineProtocols.getStatus().pending > 0) void offlineProtocols.flush()
     if (offlineAssets.getStatus().pending > 0) void offlineAssets.flush()
     if (offlineTasks.getStatus().pending > 0) void offlineTasks.flush()

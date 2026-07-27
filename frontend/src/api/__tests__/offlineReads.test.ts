@@ -49,6 +49,7 @@ describe('createCachedRead', () => {
       set: () => Promise.resolve(),
       delete: () => Promise.resolve(),
       all: () => Promise.resolve([]),
+      clear: () => Promise.resolve(),
     }
     const read = createCachedRead('tasks', () => Promise.reject(netErr()), kaputt)
     await expect(read()).rejects.toBeInstanceOf(ApiError)
@@ -81,6 +82,7 @@ describe('createCachedRead — Schreibfehler des Caches (Z-33)', () => {
       set: () => Promise.reject(new Error('QuotaExceededError')),
       delete: () => Promise.resolve(),
       all: () => Promise.resolve([]),
+      clear: () => Promise.resolve(),
     }
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const read = createCachedRead('tasks', () => Promise.resolve([{ id: 'a' }]), kaputt)
