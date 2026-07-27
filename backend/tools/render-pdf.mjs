@@ -17,12 +17,17 @@ if (!htmlPath || !pdfPath) {
 }
 
 const html = readFileSync(htmlPath, 'utf8')
+// Zeitschranke: ein fehlerhaftes Dokument (z. B. eine nie ladende Ressource) darf
+// den PDF-Worker nicht unbegrenzt blockieren — sonst hängt der Abschluss-/Versand-
+// pfad, der auf das PDF wartet. WM_PDF_TIMEOUT_MS überschreibbar (Default 30 s).
+const timeoutMs = Number(process.env.WM_PDF_TIMEOUT_MS) || 30_000
 const browser = await pw.launch({ executablePath: chromium, args: ['--no-sandbox'] })
 try {
   const page = await browser.newPage()
+  page.setDefaultTimeout(timeoutMs)
   // Das HTML trägt sein print-CSS selbst (@page A4, Footer je Seite); wir geben
   // nur printBackground durch und lassen die Ränder aus dem @page greifen.
-  await page.setContent(html, { waitUntil: 'load' })
+  await page.setContent(html, { waitUntil: 'load', timeout: timeoutMs })
   const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true })
   writeFileSync(pdfPath, pdf)
 } finally {
