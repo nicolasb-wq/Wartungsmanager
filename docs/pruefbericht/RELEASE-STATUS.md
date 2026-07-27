@@ -1,10 +1,38 @@
 # RELEASE-STATUS
 
-Zweitprüfung Etappe 6. Stand: 26. Juli 2026 · Branch `release/plattform-final`.
+**Totalprüfung v2. Stand: 27. Juli 2026 · Branch `release/totalpruefung`.**
+(Frühere Fassung: Zweitprüfung Etappe 6, `release/plattform-final` — Inhalt unten weiter gültig,
+hier nur um die v2-Ergebnisse ergänzt.)
 
 Ziel des Auftrags war: **am Ende sollen nur noch Server, Domain und (für iOS) ein Mac mit Xcode
 fehlen.** Diese Datei sagt, wie weit das stimmt — in drei Listen, und „fertig" heißt hier belegt,
 nicht behauptet.
+
+---
+
+## 0. Totalprüfung v2 — was diese Runde ergab
+
+**Kurzfassung:** Der komplette Audit wurde neu gefahren. Etappe 0 (CI) war entgegen der
+Auftragsannahme bereits grün (die „7 Fehler" waren überholt). Die Tiefenprüfung fand **16 echte,
+belegte Funde** und behob sie alle grün — kein Beschönigen, jeder mit Repro/Test:
+
+| Bereich | Funde (alle behoben) |
+|---|---|
+| Backend Logik/Sicherheit/Daten (A) | V2-1…V2-11 — u. a. **V2-5** (Konto-/Betriebslöschung crashte für jeden Betrieb ≥2 Kunden ⇒ DSGVO/Store-Löschung lief NIE; auf Wegwerf-DB reproduziert) und **V2-1** (der als „behoben" geführte P-11-Fix war nie im Code) |
+| Frische-Augen-Regression (A, Pass 5) | V2-12 (UTC-statt-Berlin-Tag an 5 weiteren Backend-Stellen) |
+| Frontend (C) | FE-1 (Offline-Phantombuchungen, Z-34-Familie dateiübergreifend), FE-2 (UTC/Berlin im Frontend), FE-3 (farbloser Warnbanner), B7 (Dashboard „stilles 0") |
+| Deploy (F) | HSTS fehlte, „Mail optional"-Widerspruch (hätte die ganze Seite am ersten Deploy unten gehalten), preflight-Lücken |
+
+**Zusätzlich:** 3 Regressionswächter (CI-Zeitzonen-Gate, Vertrags-Zustandsautomat, Schema-Index-Test),
+die diese Fehler-*Familien* künftig fernhalten. Belege durchgängig grün auf echtem CI: Integration,
+SQL/RLS-Suite, Vitest 245, Unit 289, 0 Build-Warnungen; lokale Go-Live-Generalprobe (56 Migrationen
+empty→current, API startet, Health/Version/Register/Me grün).
+
+**Ehrlich offen (nicht datenkritisch):** Design-Politur (`GERAETE-CHECKLISTE.md`: Skelette, Retry,
+Filter-Reset, Formular-Schutz, Mandant-Sichtbarkeit) und die weiteren „leichten" Verbesserungen aus
+`VERBESSERUNGEN.md`. Frontend-Tiefe wurde in v2 auf Logik/Sicherheit/Design geprüft; eine
+vollständige Datei-für-Datei-Zeichnung des Frontends in `PRUEFABDECKUNG.md` steht als ehrliche
+Teilabdeckung aus (dort so ausgewiesen).
 
 ---
 
