@@ -28,6 +28,7 @@ Jede Zeile nennt, **womit** sie belegt ist. Nichts steht hier, weil es plausibel
 | Passwort-Reset durch den Admin inkl. Sitzungswiderruf | `PasswortResetTests` + `passwort-reset-e2e` |
 | Offline-Speicher übersteht eine gescheiterte oder geschlossene IndexedDB-Verbindung | 5 neue Vitest-Tests (Z-26); gegen den alten Code 4 davon rot |
 | Offline-Start nutzt die gecachte Vorlage, egal warum der Abruf scheiterte | 2 neue Komponententests (Z-29); gegen den alten Code 1 davon rot |
+| Keine zwei Knöpfe mit gleichem Namen auf einer Seite (Screenreader + Testbarkeit) | statische Prüfung über alle Seiten (Z-30); rot mit wieder eingebauter Dublette |
 
 ### Mandantentrennung
 
@@ -64,7 +65,8 @@ Jede Zeile nennt, **womit** sie belegt ist. Nichts steht hier, weil es plausibel
 
 ### Testabdeckung insgesamt
 
-321 Integration · 277 Unit · **232 Vitest** · 5 SQL-Suiten · **31 Browser-E2E** · 2 Disaster-Drills.
+321 Integration · 277 Unit · **239 Vitest** · 5 SQL-Suiten · **31 Browser-E2E** · 2 Disaster-Drills.
+**Abschluss: vier Vollläufe hintereinander grün**, alle sechs Ebenen, 31/31 E2E.
 
 **Zur Verlässlichkeit dieser Zahlen — das gehört dazu.** Der Gesamtlauf war in dieser Etappe
 mehrfach sporadisch rot, und die Suche danach hat drei echte Fehler gefunden (Z-26 und Z-29 im

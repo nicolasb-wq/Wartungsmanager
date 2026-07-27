@@ -393,3 +393,59 @@ im Test. Weiterhin: kein Retry, keine erhöhte Wartezeit, kein Skip.
 **Für den Betrieb festgehalten:** Während eines Testlaufs auf dieser Maschine nichts anderes
 rechnen lassen. Und wird die Suite rot, ist der erste Griff `pgrep -f vite` — ein verwaister
 Server aus einem früheren Lauf war hier real.
+
+---
+
+## 11. Abschluss-Serien (Etappe 6)
+
+Zwei Serien, jeweils **ohne** dass parallel etwas anderes gerechnet wurde.
+
+### Serie A — nach Z-26/Z-27, vor Z-30
+
+| Lauf | Ergebnis |
+|---|---|
+| 1 | grün, 31/31 E2E |
+| 2 | grün, 31/31 E2E |
+| 3 | grün, 31/31 E2E |
+| 4 | **rot** — `lager-e2e`, strict-mode-Verstoß: `getByRole('button', { name: 'Artikel anlegen' })` traf 2 Elemente |
+| 5 | grün, 31/31 E2E |
+
+Der rote Lauf hatte eine **echte Ursache**, keinen Umgebungseffekt: zwei Knöpfe mit identischer
+Beschriftung (Kopfzeile + Leerzustand). Ob beide gleichzeitig gerendert sind, hängt am
+Ladezeitpunkt — daher mal grün, mal rot. Das ist derselbe Fehler wie **P-06** aus der
+Erstprüfung. Befund **Z-30**: eigene Beschriftungen für die Leerzustands-Knöpfe in `Lager` und
+`Vertraege`, `data-testid` für den Lager-Knopf, und eine **statische Prüfung** über alle Seiten,
+damit es kein drittes Mal passiert (`EindeutigeKnopfnamen.test.ts` — rot mit wieder eingebauter
+Dublette, grün ohne).
+
+Wichtig für die Bewertung der früheren Fehlschläge: die drei **Zeitüberschreitungen**
+(`offline-start`, `kernpfad`, `offline-batch-schedule`) sind in **keinem** dieser fünf Läufe
+wieder aufgetreten.
+
+### Serie B — nach Z-30, der Abschlusslauf
+
+| Lauf | Ergebnis |
+|---|---|
+| 1 | **grün** — alle sechs Ebenen, 31/31 E2E |
+| 2 | **grün** — alle sechs Ebenen, 31/31 E2E |
+| 3 | **grün** — alle sechs Ebenen, 31/31 E2E |
+| 4 | **grün** — alle sechs Ebenen, 31/31 E2E |
+
+**4 von 4 grün.** Damit ist die Merge-Bedingung des Auftrags erfüllt.
+
+### Was davon bewiesen ist und was nicht
+
+- **Bestätigt:** Z-30 war eine echte Ursache für rote Läufe, ist behoben und durch eine Prüfung
+  abgesichert.
+- **Bestätigt:** Z-27 (verwaiste Server) war real und hat dazu geführt, dass Profil C gegen den
+  falschen Build getestet hat. Alle Ergebnisse sind danach neu erhoben.
+- **Bestätigt:** Z-26 und Z-29 sind echte Produktfehler mit rot-vorher/grün-nachher-Belegen.
+- **Glaube ich:** Die verbleibenden Zeitüberschreitungen gingen auf CPU-Konkurrenz durch meine
+  eigene Parallelarbeit zurück (4 Kerne). Dafür spricht, dass sie in neun aufeinanderfolgenden
+  Läufen ohne Parallellast kein einziges Mal auftraten. Kontrolliert erzwungen habe ich sie
+  **nicht** — das wäre der saubere Beweis gewesen.
+- **Weiß ich nicht:** ob es noch eine weitere, seltenere Ursache gibt. Der Diagnose-Block bleibt
+  deshalb in `offline-start-e2e` stehen.
+
+**Betriebsregel für diese Maschine:** während eines Testlaufs nichts anderes rechnen lassen. Wird
+die Suite rot, ist der erste Griff `pgrep -f vite` (verwaister Server) und danach `pg_isready`.

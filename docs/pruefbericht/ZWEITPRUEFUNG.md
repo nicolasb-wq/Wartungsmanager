@@ -730,20 +730,59 @@ an einer Stelle kann das nicht erklären; CPU-Konkurrenz kann es.
 | 1 | grün, 31/31 E2E |
 | 2 | grün, 31/31 E2E |
 | 3 | grün, 31/31 E2E |
-| 4 | siehe Testprotokoll |
-| 5 | siehe Testprotokoll |
+| 4 | **rot** — aber mit einer **echten** Ursache, siehe Z-30 |
+| 5 | grün, 31/31 E2E |
 
 **Einordnung: Glaube ich** — nicht „bestätigt". Ich habe die Konkurrenz nicht kontrolliert
-zugeschaltet und den Fehlschlag damit erzwungen; das wäre der saubere Beweis gewesen. Was ich habe,
-ist eine Erklärung, die zu allen Beobachtungen passt, und eine Serie sauberer Läufe. Der
-Diagnose-Block bleibt deshalb im Test stehen.
+zugeschaltet und den Fehlschlag damit erzwungen; das wäre der saubere Beweis gewesen. Was dafür
+spricht: die drei Zeitüberschreitungen sind in **neun** aufeinanderfolgenden Läufen ohne
+Parallellast kein einziges Mal wieder aufgetreten. Der Diagnose-Block bleibt trotzdem im Test.
 
 **Was ich daraus mitnehme:** Ein Flake ist nicht automatisch ein Produktfehler. Ich habe zweimal
 eine Ursache behauptet, die keine war — beide Male hat mich nur die eigene Konfidenz-Markierung
 davor bewahrt, es als erledigt zu verkaufen. Und ich habe die Messung selbst gestört, während ich
 sie durchführte.
 
-### Merge-Entscheidung
+### Z-30 — zwei Knöpfe mit demselben Namen · **behoben, mit Prüfung dagegen**
 
-Regel des Auftrags: **kein Merge von rotem Stand.** Entschieden wird nach der sauberen Serie, nicht
-nach einem einzelnen grünen Lauf.
+Der einzige rote Lauf der sauberen Serie hatte eine echte Ursache:
+
+```
+strict mode violation: getByRole('button', { name: 'Artikel anlegen' }) resolved to 2 elements
+```
+
+Kopfzeile und Leerzustand trugen dieselbe Beschriftung. Ob beide gleichzeitig gerendert sind,
+hängt am Ladezeitpunkt — daher mal grün, mal rot. **Das ist derselbe Fehler wie P-06 aus der
+Erstprüfung**, der den `material-rechnung-e2e` damals monatelang wirkungslos gemacht hatte, ohne
+dass es jemandem auffiel.
+
+Betroffen: `Lager.tsx` (zweifach) und `Vertraege.tsx` (dreifach — Kopfzeile, Leerzustand,
+Formular-Knopf). Korrigiert durch eigene Beschriftungen („Ersten Artikel anlegen", „Ersten Vertrag
+anlegen", Formular-Knopf „Anlegen") und eine `data-testid` nach der Projektregel
+`bereich-element-aktion`. `getByRole(name)` sucht per **Teilstring** — ohne die testid hätte der
+Test weiterhin beide getroffen.
+
+Zweimal derselbe Fehler heißt: eine Prüfung gehört her. `EindeutigeKnopfnamen.test.ts` prüft
+**statisch** über den Quelltext aller Seiten, ob eine Leerzustands-Beschriftung mit einem anderen
+Knopf derselben Seite kollidiert. Bewusst nicht im Browser: dort sind Dubletten oft legitim (jede
+Tabellenzeile hat ihr „Bearbeiten"), und eine Prüfung, die ständig falsch anschlägt, wird früher
+oder später aufgeweicht.
+
+*Nebenbemerkung zur Prüfung selbst:* ihr erster Anlauf war **wertlos** — der Regex zerbrach am
+`=>` im `onClick` und meldete grün, obwohl ich die Dublette zum Test wieder eingebaut hatte. Ein
+Test, den man nicht rot gesehen hat, ist kein Test. Ersetzt durch einen Scanner mit Klammer- und
+Anführungszeichen-Tiefe, danach rot/grün nachgewiesen.
+
+### Abschlussserie und Merge-Entscheidung
+
+Nach Z-30, **vier Vollläufe hintereinander ohne Parallellast**:
+
+| Lauf | Ergebnis |
+|---|---|
+| 1 | **grün** — alle sechs Ebenen, 31/31 E2E |
+| 2 | **grün** — alle sechs Ebenen, 31/31 E2E |
+| 3 | **grün** — alle sechs Ebenen, 31/31 E2E |
+| 4 | **grün** — alle sechs Ebenen, 31/31 E2E |
+
+Regel des Auftrags: **kein Merge von rotem Stand.** Die Bedingung ist erfüllt — gemerged wird
+nach `master`, als vorwärtsgerichteter Merge. Kein Force-Push, kein History-Rewrite.
