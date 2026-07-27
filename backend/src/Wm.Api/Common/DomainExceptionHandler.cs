@@ -69,6 +69,9 @@ public sealed class DomainExceptionHandler(
                 => (StatusCodes.Status503ServiceUnavailable, ex.Message, "E-Mail-Versand nicht verfügbar"),
             DuplicateEmailException
                 => (StatusCodes.Status409Conflict, ex.Message, "E-Mail bereits vergeben"),
+            // Letzter-Admin-Schutz (V2-B7): ein Betrieb darf nie ohne aktiven Admin dastehen.
+            Wm.Infrastructure.Auth.LastAdminException
+                => (StatusCodes.Status409Conflict, ex.Message, "Letzter Administrator"),
             _ when ex.GetType().Name.EndsWith("NotFoundException", StringComparison.Ordinal)
                 => (StatusCodes.Status404NotFound, ex.Message, "Nicht gefunden"),
             _ when pg is { SqlState: PostgresErrorCodes.RaiseException }

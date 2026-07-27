@@ -61,6 +61,20 @@ public sealed class UserService(WmDbContext ctx, IPasswordHasher<AppUser> hasher
         {
             var user = await ctx.Users.SingleOrDefaultAsync(u => u.Id == id, ct);
             if (user is null) return null;
+
+            // Letzter-Admin-Schutz (V2-B7/Z-13): ein Betrieb darf nie ohne aktiven Admin
+            // dastehen. Der Endpunkt verhindert bereits die SELBST-Aussperrung; hier wird der
+            // Invariant TRANSAKTIONAL abgesichert — das deckt auch „Admin degradiert den
+            // letzten ANDEREN Admin" und den Wettlauf zweier gleichzeitiger Degradierungen ab.
+            var wirdAktiverAdmin = role == UserRole.Admin && isActive;
+            var warAktiverAdmin = user.Role == UserRole.Admin && user.IsActive;
+            if (warAktiverAdmin && !wirdAktiverAdmin)
+            {
+                var andereAktiveAdmins = await ctx.Users
+                    .CountAsync(u => u.Id != id && u.Role == UserRole.Admin && u.IsActive, ct);
+                if (andereAktiveAdmins == 0) throw new LastAdminException();
+            }
+
             user.DisplayName = displayName;
             user.Role = role;
             user.IsActive = isActive;
@@ -91,3 +105,10 @@ public sealed class UserService(WmDbContext ctx, IPasswordHasher<AppUser> hasher
             return true;
         }, ct);
 }
+
+/// <summary>Der Vorgang würde den letzten aktiven Admin des Betriebs entfernen
+/// (Degradierung oder Deaktivierung). Vertrag: 409 Conflict.</summary>
+public sealed class LastAdminException()
+    : InvalidOperationException(
+        "Der letzte aktive Administrator kann nicht deaktiviert oder degradiert werden — "
+        + "ein Betrieb braucht immer mindestens einen aktiven Admin.");
