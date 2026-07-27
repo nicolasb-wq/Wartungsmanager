@@ -9,6 +9,7 @@ import { formatCents } from '../lib/money'
 import StatusBadge from '../components/StatusBadge'
 import { EmptyState, ListSkeleton, LoadError } from '../components/ListStates'
 import { INVOICE_TONE } from '../lib/statusBadge'
+import { localDay } from '../lib/plan'
 import type { InvoiceStatus } from '../api/types'
 
 export const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
@@ -22,7 +23,7 @@ function formatDate(iso: string | null): string {
 export default function Rechnungen() {
   const q = useQuery({ queryKey: ['invoices'], queryFn: () => invoicesApi.list(1, 50) })
   const [neu, setNeu] = useState(false)
-  const heute = new Date().toISOString().slice(0, 10)
+  const heute = localDay(new Date())   // FE-2: lokaler Tag, nicht UTC (Überfällig-Markierung)
 
   return (
     <section className="mx-auto max-w-4xl">

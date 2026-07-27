@@ -9,6 +9,7 @@ import { formatCents } from '../lib/money'
 import { dunningStageLabel } from '../lib/dunning'
 import StatusBadge from '../components/StatusBadge'
 import { EmptyState, ListSkeleton, LoadError } from '../components/ListStates'
+import { localDay } from '../lib/plan'
 
 function formatDate(iso: string | null): string {
   return iso ? new Date(iso).toLocaleDateString('de-DE') : '—'
@@ -24,7 +25,7 @@ function daysOverdue(dueOn: string | null, heute: string): number | null {
 export default function OffenePosten() {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['invoices', 'open'], queryFn: () => invoicesApi.openItems() })
-  const heute = new Date().toISOString().slice(0, 10)
+  const heute = localDay(new Date())   // FE-2: lokaler Tag, nicht UTC (Überfällig/Tage-überfällig)
 
   // Sammel-Mahnung (ADR-0075): alle überfälligen auf einmal mahnen.
   const mahnlauf = useMutation({
@@ -73,7 +74,7 @@ export default function OffenePosten() {
               totalAusfall
                 ? 'border-(--color-overdue) text-(--color-overdue)'
                 : d.failed > 0
-                  ? 'border-(--color-due) text-(--color-due)'
+                  ? 'border-(--color-warn) text-(--color-warn)'
                   : 'border-(--color-ok) text-(--color-ok)'}`}>
             Sammel-Mahnung: {raus} von {d.total} verschickt
             {d.redirectedTestMode > 0 && ' (Testmodus → Betriebsadresse)'}

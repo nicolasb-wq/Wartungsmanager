@@ -3,6 +3,7 @@
 // Gebühr, Gesamtforderung) und tatsächlicher Versand dieselbe Mathematik ergeben. Das Backend
 // bleibt die maßgebliche Quelle — hier nur die Anzeige/Vorbelegung.
 import { formatCents } from './money'
+import { localDay } from './plan'
 
 /** Höchste Mahnstufe (2. Mahnung). */
 export const MAX_DUNNING_LEVEL = 3
@@ -31,7 +32,10 @@ export function dunningStageLabel(level: number): string {
 /** Überfällig = gestellt und Fälligkeitsdatum liegt vor heute (Datum ohne Uhrzeit). */
 export function isOverdue(status: string, dueOn: string | null, today = new Date()): boolean {
   if (status !== 'issued' || !dueOn) return false
-  const heute = today.toISOString().slice(0, 10)
+  // FE-2 (v2, V2-3-Familie): lokaler (Berliner) Kalendertag, NICHT der UTC-Tag. Sonst gilt eine
+  // gestern fällige Rechnung im Fenster 00:00–02:00 Ortszeit fälschlich als nicht überfällig —
+  // und der „Mahnen"-Knopf verschwindet.
+  const heute = localDay(today)
   return dueOn < heute
 }
 

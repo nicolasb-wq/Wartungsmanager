@@ -558,3 +558,55 @@ Mustersuche nach denselben Fehlerklassen wie oben. Ergebnisse:
   sind FK-/Existenzprüfungen (Kunde/Techniker existiert) — ein Rennen ergibt dort nur eine gültige
   Id, keine Doppelanlage. Die beiden Eindeutigkeits-Rennen (Angebot→Rechnung, Plan je Anlage) sind
   mit 055 geschlossen.
+
+---
+
+## Etappe C — Frontend-Tiefenprüfung (Funde)
+
+### FE-1 · HOCH · Gleicher `['tasks']`-Schlüssel, andere Abruffunktion — DATEIÜBERGREIFEND (Z-34-Familie)
+- **Stelle:** `frontend/src/pages/Aufgaben.tsx:36-37` (Overlay) gegen `Dashboard/Plan/Heute/Einsatzplan` (roh).
+- **Befund (Bestätigt):** `Aufgaben` holte `['tasks']` mit `cachedTaskList().then(offlineTasks.overlay)`
+  (legt den Offline-Outbox-Overlay über die Liste), die vier anderen Seiten mit `cachedTaskList`
+  (roh). Gleicher React-Query-Schlüssel ⇒ wer zuerst lädt, bestimmt, was im geteilten Cache steht.
+  Der bestehende `GleicherQueryKey`-Wächter prüfte nur INNERHALB einer Datei UND übersah
+  Pfeilfunktions-`queryFn` komplett — deshalb blieb genau das unentdeckt.
+- **Fehlszenario:** Disponent verschiebt offline eine Aufgabe in „Aufgaben" (Overlay zeigt den neuen
+  Slot). Wechsel auf „Einsatzplan/Plan": die holen `['tasks']` roh und überschreiben den geteilten
+  Cache ⇒ die Verschiebung scheint verloren (ist nur in der Outbox). Andersherum zeigen die
+  Board-Seiten den noch nicht synchronisierten Overlay als echten Serverstand — bei späterer
+  Ablehnung (Terminkonflikt) eine Phantom-Buchung.
+- **Korrektur:** Eigener Schlüssel `['tasks','overlay', taskSync.pending]` für die Aufgaben-Seite
+  (bleibt Präfix `['tasks']` ⇒ `invalidateQueries(['tasks'])` frischt beides). Der geteilte
+  `['tasks']`-Cache bleibt roh und konsistent. **Zusätzlich** den statischen Wächter gehärtet:
+  Pfeilfunktions-`queryFn` bekommen einen eigenen Fingerabdruck, sodass Bezeichner-vs-Pfeil-Divergenz
+  auf gleichem Schlüssel auffällt.
+- **Status:** behoben.
+
+### FE-2 · MITTEL · V2-3-Familie im Frontend: „heute" als UTC-Tag statt lokalem Tag
+- **Stellen:** `lib/dunning.ts` (`isOverdue`), `pages/Rechnungen.tsx`, `pages/OffenePosten.tsx`,
+  `components/ZahlungenSektion.tsx` (Zahldatum-Vorbelegung), `pages/VertragDetail.tsx` (StartOn-Vorbelegung).
+- **Befund (Bestätigt):** `new Date().toISOString().slice(0,10)` liefert im Fenster 00:00–02:00
+  Ortszeit den VORTAG. Folge: eine gestern fällige Rechnung gilt nicht als überfällig (der
+  „Mahnen"-Knopf verschwindet), Zahl-/Vertragsdaten werden auf den Vortag vorbelegt. Der Helfer
+  `localDay()` (lokaler Tag) existierte längst und wurde hier nicht genutzt.
+- **Korrektur:** alle fünf auf `localDay(new Date())` bzw. `localDay(today)` umgestellt. (Die
+  verbleibenden `toISOString().slice(0,10)` stehen nur in `mock*.ts` — Testdaten, bewusst so.)
+- **Status:** behoben.
+
+### FE-3 (Design B1) · MITTEL · Undefiniertes Farbtoken ⇒ farbloser Warnbanner
+- **Stelle:** `pages/OffenePosten.tsx` (Sammel-Mahnung-Teilausfall-Banner).
+- **Befund (Bestätigt):** `border-(--color-due) text-(--color-due)` — `--color-due` ist NIRGENDS
+  definiert (die Alias-Ebene kennt nur `--color-warn = --status-due`). Bei teilweisem Mahn-Fehlschlag
+  (`failed>0`, nicht total) rendert der Banner rahmen-/farblos — ausgerechnet der Zustand „einige
+  Mahnungen fehlgeschlagen", der auffallen MUSS.
+- **Korrektur:** `--color-warn` (amber) verwenden.
+- **Status:** behoben.
+
+### Design/UX/A11y-Funde (Etappe C, Bericht) — noch offen, in GERAETE-CHECKLISTE nachgetragen
+Der Design-Durchgang gegen die projekteigenen UI-Regeln fand weitere ECHTE, aber nicht
+datenkritische Punkte (Ladeskelett statt Text auf Aufgaben/Einsatzplan/Auswertungen; „Erneut
+versuchen" fehlt auf Einsatzplan/Auswertungen; „Filter zurücksetzen" fehlt auf Aufgaben;
+Dashboard zeigt beim Laden/Fehler stilles „0"; schmutziges Formular geht bei Klick außerhalb
+verloren in Kunden/Vertrag-Dialogen; Mandant nicht in der App-Hülle sichtbar; diverse
+Politur). Diese sind in `GERAETE-CHECKLISTE.md` als Zustandsmatrix + Restliste festgehalten und
+werden in Etappe B/C-Politur abgearbeitet.

@@ -32,8 +32,15 @@ export default function Aufgaben() {
   const taskSync = useTaskSync()
   // Offline-fähig (ADR-0033): Liste aus dem Read-Cache + ausstehende Umterminierungen
   // als Overlay, damit die Aufgaben im Funkloch sichtbar UND umterminierbar sind.
+  // FE-1 (v2, Z-34-Familie, dateiübergreifend): Diese Seite legt den Offline-Outbox-Overlay
+  // über die Liste — die anderen Seiten (Dashboard/Plan/Heute/Einsatzplan) holen ['tasks'] ROH.
+  // Bei GLEICHEM Schlüssel entschied früher die Reihenfolge der Seitenaufrufe, ob der Overlay im
+  // geteilten Cache landete: entweder sahen die Board-Seiten noch nicht synchronisierte
+  // Phantom-Buchungen, oder diese Seite verlor ihren Overlay bis zum nächsten Refetch. Deshalb
+  // ein EIGENER Schlüssel (mit `pending`, damit der Overlay bei Outbox-Änderung neu rechnet).
+  // `['tasks', …]` bleibt Präfix ⇒ `invalidateQueries(['tasks'])` frischt beides.
   const aufgabenQ = useQuery({
-    queryKey: ['tasks'], networkMode: 'always',
+    queryKey: ['tasks', 'overlay', taskSync.pending], networkMode: 'always',
     queryFn: () => cachedTaskList().then(offlineTasks.overlay),
   })
   const tasks = aufgabenQ.data

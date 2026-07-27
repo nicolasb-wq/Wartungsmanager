@@ -89,3 +89,50 @@ Ehrlich benannt, statt als „erledigt" geführt:
   schlechtesten abgedeckte.
 - **Drucken.** Die Druckansicht ist per CSS vorbereitet und im Code geprüft, aber nie auf Papier
   gelegt worden.
+
+---
+
+# Totalprüfung v2 — Design/UX/A11y-Durchgang (Etappe C, 2026-07-27)
+
+Geprüft gegen die projekteigenen Regeln (`.claude/rules/ui-design.md`, `docs/design/SPEC.md`).
+Kein Browser-Lauf möglich (Quellen-Review); die Zustandsmatrix ist best-effort aus dem Code.
+
+## Bereits behoben (datenkritisch, Etappe C)
+- **FE-3/B1:** farbloser Teilausfall-Banner (`--color-due` undefiniert) → `--color-warn`. ✅
+- **FE-1:** geteilter `['tasks']`-Schlüssel mit Overlay-Divergenz (Offline-Phantombuchungen). ✅
+- **FE-2:** „heute" als UTC- statt Berlin-Tag (Überfällig/Mahnen/Vorbelegungen). ✅
+
+## Zustandsmatrix (L=Ladeskelett · E=Leer+Aktion · F=Filter-Leer+Reset · Err=Fehler-im-Bereich+Retry)
+| Ansicht | L | E | F | Err |
+|---|:--:|:--:|:--:|:--:|
+| Übersicht/Dashboard | ✗ (rohe 0, kein Skelett) | ⚠ nur /health | – | ✗ stilles „0" (B7) |
+| Aufgaben | ⚠ Text statt Skelett (B2) | ✓ | ⚠ ohne Reset (B4) | ✓ |
+| Heute | ✓ | ✓ | – | ✓ |
+| Kunden | ✓ | ✓ | ✓ | ✓ | ← Referenz („best-in-class") |
+| Rechnungen | ✓ | ✓ | – | ✓ |
+| Offene Posten | ✓ | ✓ | – | ✓ |
+| Verträge | ✓ | ✓ | – | ✓ |
+| Einsatzplan | ⚠ Text (B2) | ✓ | – | ⚠ ohne Retry (B3) |
+| Plan | ✓ | ✓ | – | ✓ | ← Referenz |
+| Auswertungen | ⚠ Text (B2) | ✓ | – | ⚠ ohne Retry (B3) |
+| Angebote | ✓ | ✓ | – | ✓ |
+| Verkaufschancen | ✓ | ✓ | – | ✓ |
+| Lager | ✓ | ✓ | – | ✓ |
+| Nachrichten | ⚠ Text | ✓ | – | ✗ keiner (C8) |
+
+## Restliste Design (echt, nicht datenkritisch — Politur/Regelkonformität)
+- **B2** Ladeskelett (`ListSkeleton`) statt Text auf Aufgaben/Einsatzplan/Auswertungen/Nachrichten.
+- **B3** „Erneut versuchen" (`LoadError`) auf Einsatzplan/Auswertungen ergänzen.
+- **B4** „Filter zurücksetzen" auf Aufgaben (wie Kunden).
+- **B5** Schmutziges Formular NICHT bei Klick außerhalb verwerfen + Escape/Fokusfalle
+  (Kunden-/Vertrag-Dialog → `useModalA11y`).
+- **B6** Mandant (`orgName`) dauerhaft in der App-Hülle sichtbar.
+- **B7** Dashboard: Lade-/Fehlerzustand statt stillem „0 überfällig / €0,00".
+- **C1** Knopf-Ladezustand mit unveränderter Breite + Spinner erst nach 400 ms (`--spinner-delay`).
+- **C2** Formulare einspaltig (SPEC §8) — mehrere `grid-cols-2` in Formularen.
+- **C3** Monospace für Nummern/Datum in Tabellen konsistent.
+- **C4** Aufgabenstatus im „Auftrag"-Farbvokabular (`StatusBadge`).
+- **C5**–**C8**, **D** Nav-Aktivzustand, Touch-Ziele Tabellen-Aktionen, Label statt Placeholder,
+  Nachrichten-Fehlerzustand, Token statt `text-white`, globale Tastaturschicht (⌘Enter/„/"/„g a").
+
+Diese werden in Etappe B/C-Politur bzw. F abgearbeitet; keine blockiert den Go-Live datenkritisch.

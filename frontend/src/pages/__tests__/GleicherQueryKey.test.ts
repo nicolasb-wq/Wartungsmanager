@@ -27,7 +27,15 @@ function abfragen(quelle: string): { key: string; fn: string }[] {
   for (const m of quelle.matchAll(/useQuery\(\{([\s\S]{0,400}?)\}\)/g)) {
     const block = m[1]
     const key = /queryKey:\s*(\[[^\]]*\])/.exec(block)?.[1]
-    const fn = /queryFn:\s*([A-Za-z0-9_.]+)/.exec(block)?.[1]
+    // Früher fing das nur einen NACKTEN Bezeichner (`queryFn: cachedTaskList`). Eine
+    // Pfeilfunktion (`queryFn: () => cachedTaskList().then(overlay)`) wurde übersprungen — genau
+    // dadurch blieb FE-1 (dateiübergreifende Divergenz auf ['tasks']) unentdeckt. Jetzt: entweder
+    // der Bezeichner ODER ein eigener Fingerabdruck `<arrow-fn>`. Teilen sich zwei Seiten einen
+    // KONSTANTEN Schlüssel, aber die eine nutzt `cachedTaskList` und die andere eine Pfeilfunktion,
+    // fällt das jetzt auf.
+    const id = /queryFn:\s*([A-Za-z0-9_.]+)\s*[,}]/.exec(block)?.[1]
+    const arrow = /queryFn:\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>/.test(block)
+    const fn = id ?? (arrow ? '<arrow-fn>' : undefined)
     if (key && fn) treffer.push({ key: key.replace(/\s+/g, ''), fn })
   }
   return treffer

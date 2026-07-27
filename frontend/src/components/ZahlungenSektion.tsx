@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { invoicesApi } from '../api'
 import { ApiError } from '../api/http/client'
 import { formatCents, parseEuroToCents } from '../lib/money'
+import { localDay } from '../lib/plan'
 import type { InvoiceDetail } from '../api/types'
 
 function formatDate(iso: string | null): string {
@@ -18,7 +19,7 @@ export default function ZahlungenSektion({ d }: { d: InvoiceDetail }) {
     qc.invalidateQueries({ queryKey: ['invoice', d.id] })
     qc.invalidateQueries({ queryKey: ['invoices'] })
   }
-  const heute = new Date().toISOString().slice(0, 10)
+  const heute = localDay(new Date())   // FE-2: lokaler Tag, nicht UTC (Vorbelegung Zahldatum)
   const forderung = d.grossCents + d.reminderFeeCents
 
   const [betrag, setBetrag] = useState('')

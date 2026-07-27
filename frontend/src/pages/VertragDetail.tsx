@@ -10,6 +10,7 @@ import ObjektKopf from '../components/ObjektKopf'
 import StatusBadge from '../components/StatusBadge'
 import { CONTRACT_STATUS_LABEL, CONTRACT_STATUS_TONE, INTERVAL_LABEL, termLabel } from '../lib/contracts'
 import { VertragForm } from './Vertraege'
+import { localDay } from '../lib/plan'
 
 function formatDate(iso: string | null): string {
   return iso ? new Date(iso).toLocaleDateString('de-DE') : '—'
@@ -20,7 +21,7 @@ export default function VertragDetail() {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['contract', id], queryFn: () => contractsApi.get(id) })
   const [bearbeiten, setBearbeiten] = useState(false)
-  const [startOn, setStartOn] = useState(new Date().toISOString().slice(0, 10))
+  const [startOn, setStartOn] = useState(localDay(new Date()))   // FE-2: lokaler Tag, nicht UTC
   const [kuendigenOffen, setKuendigenOffen] = useState(false)
   const [kuendigungsnotiz, setKuendigungsnotiz] = useState('')
   const [pdfBusy, setPdfBusy] = useState(false)
