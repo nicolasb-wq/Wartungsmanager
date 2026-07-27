@@ -13,6 +13,18 @@ export function localDay(d: Date): string {
   return `${y}-${m}-${day}`
 }
 
+/** Kalendertag (YYYY-MM-DD) FEST in Europe/Berlin — für PERSISTIERTE Geschäftstage,
+ *  die unabhängig von der Geräte-Zeitzone stimmen müssen (z. B. das Abschlussdatum
+ *  eines Protokolls, das die Basis der Folge-Fälligkeit bildet). Anders als
+ *  `localDay` (bewusst Gerätezeit für die Techniker-Tagesansicht) pinnt dies auf
+ *  Berlin — ein Gerät mit abweichender Zeitzone schriebe sonst den falschen Tag. */
+export function berlinDay(d: Date = new Date()): string {
+  // en-CA liefert YYYY-MM-DD; timeZone erzwingt Berlin statt Gerätezeit.
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(d)
+}
+
 /** Verschiebt einen YYYY-MM-DD-Tag um n Tage (für den Vor/Zurück-Stepper). */
 export function shiftDay(dayIso: string, delta: number): string {
   const [y, m, d] = dayIso.split('-').map(Number)

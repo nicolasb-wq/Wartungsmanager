@@ -10,7 +10,7 @@
 // echten Browsern vorkommen: Öffnen scheitert, Öffnen ist blockiert, Verbindung wird
 // nachträglich geschlossen.
 import { describe, expect, it, afterEach } from 'vitest'
-import { createKvStore } from '../idb'
+import { MemoryStore, clearAllOfflineData, createKvStore } from '../idb'
 
 type Handler = (() => void) | null
 
@@ -146,5 +146,40 @@ describe('IdbStore', () => {
 
     expect(await store.get('reads', 'checklist:7')).toEqual(['punkt'])
     expect(fake.oeffnungen).toBe(vorher + 1)
+  })
+})
+
+// Tenant-Isolation (Frontend-Audit v4, KRITISCH): beim Identitätswechsel müssen ALLE
+// Offline-Daten der Vorsitzung verschwinden (Read-Caches, Entwürfe, Fotos, Outboxen);
+// nur der extern verwaltete 'session'-Store (Token DIESER Anmeldung) darf bleiben.
+describe('clearAllOfflineData', () => {
+  async function seed(store: MemoryStore) {
+    await store.set('reads', 'me', { role: 'admin', orgName: 'Betrieb A' })
+    await store.set('reads', 'tasks', [{ id: 't1' }])
+    await store.set('assets', 'obj:1', [{ id: 'a1' }])
+    await store.set('protocols', 'p1', { draft: true })
+    await store.set('photos', 'ph1', { blob: 'x' })
+    await store.set('outbox', 'o1', { op: 'complete' })
+    await store.set('assetOutbox', 'ao1', { op: 'create' })
+    await store.set('taskOutbox', 'to1', { op: 'reschedule' })
+    await store.set('session', 'wm.session.web', { access: 'neuer-token' })
+  }
+
+  it('verwirft alle Vorsitzungs-Stores, behält aber die aktuelle Session', async () => {
+    const store = new MemoryStore()
+    await seed(store)
+    await clearAllOfflineData({ store, keep: ['session'] })
+    for (const s of ['reads', 'assets', 'protocols', 'photos', 'outbox', 'assetOutbox', 'taskOutbox']) {
+      expect(await store.all(s), `${s} muss leer sein`).toEqual([])
+    }
+    expect(await store.get('session', 'wm.session.web')).toEqual({ access: 'neuer-token' })
+  })
+
+  it('leert ohne keep wirklich alles (voller Wipe)', async () => {
+    const store = new MemoryStore()
+    await seed(store)
+    await clearAllOfflineData({ store })
+    expect(await store.all('session')).toEqual([])
+    expect(await store.all('reads')).toEqual([])
   })
 })

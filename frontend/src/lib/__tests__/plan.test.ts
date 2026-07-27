@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MaintenanceTask } from '../../api/types'
 import {
-  bookedMinutes, durationMinutes, formatHours, localDay, localTime, shiftDay, slotIso,
+  berlinDay, bookedMinutes, durationMinutes, formatHours, localDay, localTime, shiftDay, slotIso,
   termineFor, utilizationPct, weekDays, weekStart, weekdayLabel, type Termin,
 } from '../plan'
 import type { TaskStatus } from '../ampel'
@@ -116,5 +116,14 @@ describe('plan: Auslastung', () => {
     expect(utilizationPct(240)).toBe(50)
     expect(utilizationPct(480)).toBe(100)
     expect(utilizationPct(600)).toBe(125)
+  })
+
+  it('berlinDay pinnt den Kalendertag auf Europe/Berlin (nicht Gerätezeit/UTC)', () => {
+    // 2026-06-15 21:30 UTC = 15.06. 23:30 Berlin (Sommerzeit +02:00) ⇒ noch der 15.
+    expect(berlinDay(new Date('2026-06-15T21:30:00Z'))).toBe('2026-06-15')
+    // 2026-06-15 22:30 UTC = 16.06. 00:30 Berlin ⇒ schon der 16. (UTC läge noch beim 15.).
+    expect(berlinDay(new Date('2026-06-15T22:30:00Z'))).toBe('2026-06-16')
+    // Winter (+01:00): 2026-01-15 23:30 UTC = 16.01. 00:30 Berlin ⇒ der 16.
+    expect(berlinDay(new Date('2026-01-15T23:30:00Z'))).toBe('2026-01-16')
   })
 })
