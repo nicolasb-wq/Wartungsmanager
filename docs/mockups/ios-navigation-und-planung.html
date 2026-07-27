@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>iOS-Mockups — Navigation & Planung</title>
+<style>
+  :root{
+    --accent:#0d9488; --accent-weak:#ccfbf1; --ink:#0f172a; --muted:#64748b;
+    --line:#e2e8f0; --bg:#f1f5f9; --card:#ffffff;
+    --ok:#15803d; --ok-bg:#dcfce7; --due:#b45309; --due-bg:#fef3c7; --over:#b91c1c; --over-bg:#fee2e2;
+    --info:#1d4ed8; --info-bg:#dbeafe;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#e5e9f0;color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:28px}
+  h1{font-size:22px;margin:0 0 4px}
+  h2{font-size:17px;margin:34px 0 4px;padding-top:16px;border-top:2px solid #cbd5e1}
+  .sub{color:var(--muted);font-size:13px;margin:0 0 14px;max-width:900px;line-height:1.5}
+  .row{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
+  .frame-cap{font-size:12px;font-weight:600;color:var(--muted);margin:0 0 6px}
+
+  /* Phone frame */
+  .phone{background:#0f172a;border-radius:26px;padding:8px;box-shadow:0 10px 30px rgba(15,23,42,.18)}
+  .screen{position:relative;background:var(--bg);border-radius:18px;overflow:hidden;display:flex;flex-direction:column}
+  .p-portrait .screen{width:290px;height:600px}
+  .p-land .screen{width:600px;height:300px}
+  .notch{position:absolute;top:0;left:50%;transform:translateX(-50%);width:110px;height:18px;background:#0f172a;border-radius:0 0 12px 12px;z-index:5}
+
+  .statusbar{height:22px;flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;
+    padding:0 16px;font-size:11px;font-weight:600;color:var(--ink)}
+  .topbar{flex:0 0 auto;padding:6px 14px 8px;border-bottom:1px solid var(--line);background:var(--card)}
+  .topbar .mandant{font-size:10px;color:var(--muted)}
+  .topbar .title{font-size:16px;font-weight:700}
+  .content{flex:1 1 auto;overflow:hidden;padding:10px 12px;position:relative}
+
+  /* bottom tab bar */
+  .tabs{flex:0 0 auto;display:flex;background:var(--card);border-top:1px solid var(--line)}
+  .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 2px 9px;
+    font-size:10px;color:var(--muted);text-decoration:none}
+  .tab .ic{font-size:18px;line-height:1}
+  .tab.on{color:var(--accent);font-weight:600}
+  .tab.on .ic{filter:none}
+
+  /* sample list rows */
+  .lrow{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:7px}
+  .lrow .l1{font-weight:600;font-size:12px}
+  .lrow .l2{font-size:10px;color:var(--muted);margin-top:2px}
+  .pill{display:inline-block;font-size:9px;font-weight:700;border-radius:999px;padding:1px 7px}
+  .pill.ok{background:var(--ok-bg);color:var(--ok)} .pill.due{background:var(--due-bg);color:var(--due)}
+  .pill.over{background:var(--over-bg);color:var(--over)} .pill.info{background:var(--info-bg);color:var(--info)}
+
+  /* "Mehr" sheet */
+  .sheet{position:absolute;left:8px;right:8px;bottom:8px;background:var(--card);border:1px solid var(--line);
+    border-radius:14px;box-shadow:0 -6px 20px rgba(15,23,42,.15);padding:8px;z-index:6}
+  .sheet .sh-h{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:2px 6px 6px}
+  .sheet a{display:flex;align-items:center;gap:8px;padding:8px 8px;border-radius:8px;font-size:12px;color:var(--ink);text-decoration:none}
+  .sheet a .ic{width:20px;text-align:center}
+  .sheet a.danger{color:var(--over)}
+
+  /* planning cards */
+  .filterbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+  .chip{font-size:10px;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:4px 8px;color:var(--muted)}
+  .chip.act{border-color:var(--accent);color:var(--accent);font-weight:600}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}
+  .card .ch{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+  .card .anlage{font-weight:700;font-size:12px}
+  .card .kunde{font-size:10px;color:var(--muted)}
+  .card .meta{font-size:10px;color:var(--muted);margin-top:6px;font-family:ui-monospace,Menlo,monospace}
+  .card .statusline{margin-top:6px}
+  .card .acts{display:flex;gap:6px;margin-top:9px}
+  .btn{font-size:10px;font-weight:600;border-radius:8px;padding:6px 9px;border:1px solid var(--accent);
+    color:#fff;background:var(--accent);text-decoration:none;min-height:30px;display:inline-flex;align-items:center}
+  .btn.ghost{background:var(--card);color:var(--accent)}
+  .btn.icon{padding:6px 8px;color:var(--muted);border-color:var(--line);background:var(--card)}
+
+  /* planning table (wide) */
+  table{width:100%;border-collapse:collapse;font-size:10px;background:var(--card)}
+  th{ text-align:left;color:var(--muted);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
+  td{padding:6px 8px;border-bottom:1px solid var(--line)}
+  td.mono{font-family:ui-monospace,Menlo,monospace}
+  .legend{font-size:12px;color:var(--muted);background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;max-width:900px;margin-top:8px;line-height:1.5}
+</style>
+</head>
+<body>
+  <h1>iOS-Mockups — Navigation &amp; Planung</h1>
+  <p class="sub">Entwurf zur Beurteilung, noch kein Produktivcode. Icons sind Platzhalter (im Code: Lucide, 20&nbsp;px);
+  Farben indikativ (im Code: <code>tokens.css</code>). Die untere Leiste bleibt fixiert, der Inhalt scrollt darunter;
+  der Home-Indicator-Abstand (Safe-Area) ist im echten Build berücksichtigt.</p>
+
+  <!-- ============ AUFGABE 1: NAVIGATION ============ -->
+  <h2>Aufgabe&nbsp;1 — Untere Tab-Bar (dauerhaft sichtbar)</h2>
+  <p class="sub"><b>Variante&nbsp;A – 5 feste Tabs für alle:</b> Start · Kunden · Planung · Verkauf · Mehr.
+  „Mehr" öffnet ein Blatt mit den selteneren Punkten (Lager, Auswertungen, Einstellungen) und den Aktionen
+  Dunkles Design / Abmelden. Rollenabhängig ausgeblendet (Techniker sieht kein „Auswertungen").</p>
+  <div class="row">
+    <div>
+      <p class="frame-cap">Variante A · Hochformat</p>
+      <div class="phone p-portrait"><div class="screen"><div class="notch"></div>
+        <div class="statusbar"><span>9:41</span><span>􀙇 􀛨 100%</span></div>
+        <div class="topbar"><div class="mandant">Mustermann GmbH</div><div class="title">Planung</div></div>
+        <div class="content">
+          <div class="lrow"><div class="l1">Heizungsanlage · Familie Weber</div><div class="l2">Fällig 13.07. · 40477 Düsseldorf · <span class="pill over">Überfällig</span></div></div>
+          <div class="lrow"><div class="l1">Aufzug A · Stadtwerke</div><div class="l2">Fällig 20.07. · 50667 Köln · <span class="pill due">Fällig</span></div></div>
+          <div class="lrow"><div class="l1">Lüftung 2.OG · Praxis Dr. Ott</div><div class="l2">Fällig 28.07. · 40210 Düsseldorf · <span class="pill ok">Im Plan</span></div></div>
+        </div>
+        <div class="tabs">
+          <a class="tab"><span class="ic">🏠</span>Start</a>
+          <a class="tab"><span class="ic">👥</span>Kunden</a>
+          <a class="tab on"><span class="ic">🗓️</span>Planung</a>
+          <a class="tab"><span class="ic">💼</span>Verkauf</a>
+          <a class="tab"><span class="ic">•••</span>Mehr</a>
+        </div>
+      </div></div>
+    </div>
+
+    <div>
+      <p class="frame-cap">Variante A · „Mehr"-Blatt geöffnet</p>
+      <div class="phone p-portrait"><div class="screen"><div class="notch"></div>
+        <div class="statusbar"><span>9:41</span><span>􀙇 􀛨 100%</span></div>
+        <div class="topbar"><div class="mandant">Mustermann GmbH</div><div class="title">Übersicht</div></div>
+        <div class="content" style="filter:brightness(.97)">
+          <div class="lrow"><div class="l1">Offene Aufgaben: 7</div><div class="l2">2 überfällig · 3 fällig</div></div>
+          <div class="sheet">
+            <div class="sh-h">Mehr</div>
+            <a><span class="ic">📦</span>Lager</a>
+            <a><span class="ic">📊</span>Auswertungen</a>
+            <a><span class="ic">⚙️</span>Einstellungen</a>
+            <hr style="border:none;border-top:1px solid var(--line);margin:4px 6px">
+            <a><span class="ic">🌙</span>Dunkles Design</a>
+            <a class="danger"><span class="ic">↩︎</span>Abmelden</a>
+          </div>
+        </div>
+        <div class="tabs">
+          <a class="tab"><span class="ic">🏠</span>Start</a>
+          <a class="tab"><span class="ic">👥</span>Kunden</a>
+          <a class="tab"><span class="ic">🗓️</span>Planung</a>
+          <a class="tab"><span class="ic">💼</span>Verkauf</a>
+          <a class="tab on"><span class="ic">•••</span>Mehr</a>
+        </div>
+      </div></div>
+    </div>
+
+    <div>
+      <p class="frame-cap">Variante A · Querformat</p>
+      <div class="phone p-land"><div class="screen">
+        <div class="statusbar"><span>9:41</span><span>Mustermann GmbH · Planung</span><span>􀛨 100%</span></div>
+        <div class="content" style="padding:8px 12px">
+          <div style="display:flex;gap:8px">
+            <div class="lrow" style="flex:1"><div class="l1">Heizungsanlage · Weber</div><div class="l2">13.07. · 40477 · <span class="pill over">Überfällig</span></div></div>
+            <div class="lrow" style="flex:1"><div class="l1">Aufzug A · Stadtwerke</div><div class="l2">20.07. · 50667 · <span class="pill due">Fällig</span></div></div>
+          </div>
+        </div>
+        <div class="tabs">
+          <a class="tab"><span class="ic">🏠</span>Start</a>
+          <a class="tab"><span class="ic">👥</span>Kunden</a>
+          <a class="tab on"><span class="ic">🗓️</span>Planung</a>
+          <a class="tab"><span class="ic">💼</span>Verkauf</a>
+          <a class="tab"><span class="ic">•••</span>Mehr</a>
+        </div>
+      </div></div>
+    </div>
+  </div>
+
+  <p class="sub" style="margin-top:22px"><b>Variante&nbsp;B – rollenabhängige Tabs:</b> Der Techniker bekommt die
+  für den Außendienst wichtigen Tabs (Heute · Aufgaben · Kunden · Verkauf · Mehr), Büro/Admin die dispositiven
+  (Start · Kunden · Planung · Verkauf · Mehr). Weniger „Mehr"-Klicks für den, der das Feature oft braucht.</p>
+  <div class="row">
+    <div>
+      <p class="frame-cap">Variante B · Techniker (Hochformat)</p>
+      <div class="phone p-portrait"><div class="screen"><div class="notch"></div>
+        <div class="statusbar"><span>9:41</span><span>􀙇 􀛨 100%</span></div>
+        <div class="topbar"><div class="mandant">Mustermann GmbH · Techniker</div><div class="title">Heute</div></div>
+        <div class="content">
+          <div class="lrow"><div class="l1">08:30 · Heizung Weber</div><div class="l2">40477 Düsseldorf · <span class="pill due">Fällig</span></div></div>
+          <div class="lrow"><div class="l1">11:00 · Aufzug Stadtwerke</div><div class="l2">50667 Köln · <span class="pill info">Offen</span></div></div>
+        </div>
+        <div class="tabs">
+          <a class="tab on"><span class="ic">📅</span>Heute</a>
+          <a class="tab"><span class="ic">✅</span>Aufgaben</a>
+          <a class="tab"><span class="ic">👥</span>Kunden</a>
+          <a class="tab"><span class="ic">💼</span>Verkauf</a>
+          <a class="tab"><span class="ic">•••</span>Mehr</a>
+        </div>
+      </div></div>
+    </div>
+    <div>
+      <p class="frame-cap">Variante B · Büro/Admin (Hochformat)</p>
+      <div class="phone p-portrait"><div class="screen"><div class="notch"></div>
+        <div class="statusbar"><span>9:41</span><span>􀙇 􀛨 100%</span></div>
+        <div class="topbar"><div class="mandant">Mustermann GmbH · Büro</div><div class="title">Start</div></div>
+        <div class="content">
+          <div class="lrow"><div class="l1">Offene Posten: 4.280,00 €</div><div class="l2">3 überfällige Rechnungen</div></div>
+          <div class="lrow"><div class="l1">7 Aufgaben diese Woche</div><div class="l2">2 überfällig</div></div>
+        </div>
+        <div class="tabs">
+          <a class="tab on"><span class="ic">🏠</span>Start</a>
+          <a class="tab"><span class="ic">👥</span>Kunden</a>
+          <a class="tab"><span class="ic">🗓️</span>Planung</a>
+          <a class="tab"><span class="ic">💼</span>Verkauf</a>
+          <a class="tab"><span class="ic">•••</span>Mehr</a>
+        </div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- ============ AUFGABE 2: PLANUNG ============ -->
+  <h2>Aufgabe&nbsp;2 — Planung ohne Quer-Scroll (Karten statt Tabelle bei schmal)</h2>
+  <p class="sub">Bei schmaler Breite wird jede Aufgabe eine <b>Karte</b> — alle Infos und alle Aktionen bleiben erhalten,
+  nichts wird weggelassen. Ab Tablet-/Querformat-Breite bleibt die vertraute Tabelle. Die Filterzeile bleibt in beiden
+  Fällen oben bedienbar.</p>
+  <div class="row">
+    <div>
+      <p class="frame-cap">Hochformat · Karten</p>
+      <div class="phone p-portrait"><div class="screen"><div class="notch"></div>
+        <div class="statusbar"><span>9:41</span><span>􀙇 􀛨 100%</span></div>
+        <div class="topbar"><div class="mandant">Mustermann GmbH</div><div class="title">Aufgaben</div></div>
+        <div class="content">
+          <div class="filterbar"><span class="chip act">Offen</span><span class="chip">Juli</span><span class="chip">PLZ…</span></div>
+          <div class="card">
+            <div class="ch"><div><div class="anlage">Heizungsanlage</div><div class="kunde">Familie Weber</div></div><span class="pill over">Überfällig</span></div>
+            <div class="meta">Fällig 13.07.2026 · 40477 Düsseldorf</div>
+            <div class="statusline"><span class="pill info">Nicht terminiert</span></div>
+            <div class="acts"><a class="btn">Terminieren</a><a class="btn ghost">Zuweisen</a><a class="btn icon">•••</a></div>
+          </div>
+          <div class="card">
+            <div class="ch"><div><div class="anlage">Aufzug A</div><div class="kunde">Stadtwerke Köln</div></div><span class="pill due">Fällig</span></div>
+            <div class="meta">Fällig 20.07.2026 · 50667 Köln · Mesut Y.</div>
+            <div class="statusline"><span class="pill info">Terminiert 18.07.</span></div>
+            <div class="acts"><a class="btn">Umterminieren</a><a class="btn icon">•••</a></div>
+          </div>
+        </div>
+        <div class="tabs">
+          <a class="tab"><span class="ic">🏠</span>Start</a>
+          <a class="tab"><span class="ic">👥</span>Kunden</a>
+          <a class="tab on"><span class="ic">🗓️</span>Planung</a>
+          <a class="tab"><span class="ic">💼</span>Verkauf</a>
+          <a class="tab"><span class="ic">•••</span>Mehr</a>
+        </div>
+      </div></div>
+    </div>
+    <div>
+      <p class="frame-cap">Querformat / breit · Tabelle bleibt</p>
+      <div class="phone p-land"><div class="screen">
+        <div class="statusbar"><span>9:41</span><span>Mustermann GmbH · Aufgaben</span><span>􀛨 100%</span></div>
+        <div class="content" style="padding:8px 10px">
+          <div class="filterbar"><span class="chip act">Offen</span><span class="chip">Juli</span><span class="chip">PLZ…</span></div>
+          <table>
+            <thead><tr><th>Anlage / Kunde</th><th>Fällig</th><th>PLZ / Ort</th><th>Status</th><th>Techniker / Termin</th><th></th></tr></thead>
+            <tbody>
+              <tr><td>Heizungsanlage · Weber</td><td class="mono">13.07.</td><td class="mono">40477 Düsseldorf</td><td><span class="pill over">Überfällig</span></td><td>—</td><td><a class="btn" style="padding:3px 7px">Terminieren</a></td></tr>
+              <tr><td>Aufzug A · Stadtwerke</td><td class="mono">20.07.</td><td class="mono">50667 Köln</td><td><span class="pill due">Fällig</span></td><td>Mesut Y. · 18.07.</td><td><a class="btn ghost" style="padding:3px 7px">Umtermin.</a></td></tr>
+              <tr><td>Lüftung · Praxis Ott</td><td class="mono">28.07.</td><td class="mono">40210 Düsseldorf</td><td><span class="pill ok">Im Plan</span></td><td>Anna K. · 25.07.</td><td><a class="btn icon" style="padding:3px 7px">•••</a></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="tabs">
+          <a class="tab"><span class="ic">🏠</span>Start</a>
+          <a class="tab"><span class="ic">👥</span>Kunden</a>
+          <a class="tab on"><span class="ic">🗓️</span>Planung</a>
+          <a class="tab"><span class="ic">💼</span>Verkauf</a>
+          <a class="tab"><span class="ic">•••</span>Mehr</a>
+        </div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <b>Hinweise:</b> Die Umschaltung Karten↔Tabelle erfolgt nach <b>verfügbarer Breite</b> (nicht nach Gerät),
+    damit iPad-Splitview und schmale Fenster ebenfalls korrekt umbrechen. „Dunkles Design" und „Abmelden" liegen
+    bewusst NICHT in der Tab-Bar, sondern im „Mehr"/Profil-Bereich. Der Techniker sieht künftig auch Angebote,
+    Verträge und Lager — aber nur lesend (bestätigt).
+  </div>
+</body>
+</html>

@@ -31,6 +31,12 @@ import Auswertungen from './pages/Auswertungen'
 import Lager from './pages/Lager'
 import LagerDetail from './pages/LagerDetail'
 import Nachrichten from './pages/Nachrichten'
+import {
+  Home, CalendarDays, CalendarRange, ClipboardList, Users, Briefcase, FileText,
+  Receipt, Wallet, FileSignature, MessageSquare, Package, BarChart3, Settings,
+  Moon, Sun, LogOut, MoreHorizontal, type LucideIcon,
+} from 'lucide-react'
+import { useModalA11y } from './lib/useModalA11y'
 
 // `office` ⇒ nur Büro/Admin, `tech` ⇒ nur Techniker (ADR-0051/0052).
 type NavLeaf = { to: string; label: string; office?: boolean; tech?: boolean }
@@ -62,6 +68,87 @@ const NAV: NavEntry[] = [
   { to: '/auswertungen', label: 'Auswertungen', office: true },
   { to: '/einstellungen', label: 'Einstellungen' },
 ]
+
+// Icon je Zielpfad (Lucide, 20 px, Strichstärke 1.5 — Design-Regel). Reine Anzeige neben dem
+// Textlabel; „nie Icon ohne Text" bleibt gewahrt.
+const ICON: Record<string, LucideIcon> = {
+  '/': Home, '/heute': CalendarDays, '/kunden': Users, '/aufgaben': ClipboardList,
+  '/plan': CalendarRange, '/einsatzplan': CalendarRange, '/chancen': Briefcase,
+  '/angebote': FileText, '/rechnungen': Receipt, '/offene-posten': Wallet,
+  '/vertraege': FileSignature, '/nachrichten': MessageSquare, '/lager': Package,
+  '/auswertungen': BarChart3, '/einstellungen': Settings,
+}
+
+// Untere Tab-Leiste (Mobil) — bewusst ROLLENABHÄNGIG (Variante B): der Techniker bekommt die
+// Außendienst-Tabs (Heute/Aufgaben/Kunden/Verkauf), Büro/Admin die dispositiven
+// (Start/Kunden/Planung/Verkauf) — je 4 + „Mehr" (iOS-HIG: max. 5 Tabs). Selten genutzte Bereiche
+// und Dunkelmodus/Abmelden liegen im „Mehr"-Blatt. `match` = Pfad-Präfixe für die Aktiv-Färbung
+// (deckt die Gruppen Planung/Verkauf mit ab). Der Server bleibt die Wahrheit — das hier ist nur die
+// Sichtbarkeit; ein Techniker, der eine Büro-Route direkt aufruft, wird weiter von `NurBuero`/403 gestoppt.
+type Tab = { to: string; label: string; Icon: LucideIcon; end?: boolean; match: string[] }
+function primaryTabs(isTech: boolean): Tab[] {
+  return isTech
+    ? [
+        { to: '/heute', label: 'Heute', Icon: CalendarDays, match: ['/heute'] },
+        { to: '/aufgaben', label: 'Aufgaben', Icon: ClipboardList, match: ['/aufgaben'] },
+        { to: '/kunden', label: 'Kunden', Icon: Users, match: ['/kunden'] },
+        { to: '/chancen', label: 'Verkauf', Icon: Briefcase, match: ['/chancen', '/angebote', '/vertraege'] },
+      ]
+    : [
+        { to: '/', label: 'Start', Icon: Home, end: true, match: [] },
+        { to: '/kunden', label: 'Kunden', Icon: Users, match: ['/kunden'] },
+        { to: '/aufgaben', label: 'Planung', Icon: CalendarDays, match: ['/aufgaben', '/plan', '/einsatzplan'] },
+        { to: '/chancen', label: 'Verkauf', Icon: Briefcase, match: ['/chancen', '/angebote', '/rechnungen', '/offene-posten', '/vertraege'] },
+      ]
+}
+const tabCls = (active: boolean) =>
+  `flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-1.5 text-center text-xs ${
+    active ? 'font-semibold text-(--color-accent)' : 'text-(--color-ink-muted)'}`
+
+// „Mehr"-Blatt (Bottom-Sheet): die nicht als Tab gezeigten Bereiche + Dunkelmodus + Abmelden.
+// Modal mit Fokus-Falle/Escape/Fokus-Rückgabe (useModalA11y); Safe-Area unten berücksichtigt.
+function MehrBlatt({ items, dark, onDark, onLogout, onClose }: {
+  items: { to: string; label: string }[]; dark: boolean
+  onDark: () => void; onLogout: () => void; onClose: () => void
+}) {
+  const ref = useModalA11y<HTMLDivElement>(onClose)
+  const row = 'flex w-full min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-(--color-surface)'
+  return (
+    <div className="fixed inset-0 z-40 md:hidden">
+      <button type="button" aria-label="Menü schließen" onClick={onClose} className="absolute inset-0 bg-black/40" />
+      <div ref={ref} role="dialog" aria-modal="true" aria-label="Weitere Bereiche"
+        className="absolute inset-x-0 bottom-0 rounded-t-2xl border-t border-(--color-line) bg-(--color-surface-raised) p-2"
+        style={{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom))' }}>
+        <div className="mx-auto mt-1 mb-2 h-1 w-10 rounded-full bg-(--color-line)" aria-hidden="true" />
+        <ul className="space-y-0.5">
+          {items.map((it) => {
+            const Icon = ICON[it.to] ?? MoreHorizontal
+            return (
+              <li key={it.to}>
+                <NavLink to={it.to} end={it.to === '/'} onClick={onClose}
+                  data-testid={`nav-mehr-${it.label.toLowerCase()}`} className={`${row} text-(--color-ink)`}>
+                  <Icon size={20} strokeWidth={1.5} aria-hidden="true" />{it.label}
+                </NavLink>
+              </li>
+            )
+          })}
+          <li aria-hidden="true"><hr className="my-1 border-(--color-line)" /></li>
+          <li>
+            <button type="button" onClick={onDark} aria-pressed={dark} className={`${row} text-(--color-ink)`}>
+              {dark ? <Sun size={20} strokeWidth={1.5} aria-hidden="true" /> : <Moon size={20} strokeWidth={1.5} aria-hidden="true" />}
+              {dark ? 'Helles Design' : 'Dunkles Design'}
+            </button>
+          </li>
+          <li>
+            <button type="button" onClick={onLogout} data-testid="nav-mehr-abmelden" className={`${row} text-(--color-warn)`}>
+              <LogOut size={20} strokeWidth={1.5} aria-hidden="true" />Abmelden
+            </button>
+          </li>
+        </ul>
+      </div>
+    </div>
+  )
+}
 
 
 /** Prüfbefund: Die Rollen wirkten bisher NUR auf die Sichtbarkeit der Menüpunkte. Wer eine
@@ -110,6 +197,7 @@ export default function App() {
   const [dark, setDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
   )
+  const [mehrOffen, setMehrOffen] = useState(false)
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
   }, [dark])
@@ -146,6 +234,16 @@ export default function App() {
   const activeCls = 'bg-(--color-accent) text-(--color-accent-ink) font-medium'
   const idleCls = 'text-(--color-ink-muted) hover:text-(--color-ink)'
   const leafStyle = ({ isActive }: { isActive: boolean }) => `${base} ${isActive ? activeCls : idleCls}`
+
+  // Untere Tab-Leiste (Mobil): rollenabhängige Primärtabs + „Mehr". Die restlichen sichtbaren
+  // Bereiche (die kein Primärtab abdeckt) landen im „Mehr"-Blatt — automatisch rollen-konsistent,
+  // weil sie aus den bereits rollen-gefilterten `entries` abgeleitet werden.
+  const tabs = primaryTabs(isTech)
+  const coveredByPrimary = (to: string) =>
+    tabs.some((t) => t.to === to || t.match.some((m) => to === m || to.startsWith(m + '/')))
+  const mehrItems = entries
+    .map((e) => ({ to: isGroup(e) ? e.children[0].to : e.to, label: e.label }))
+    .filter((it) => !coveredByPrimary(it.to))
 
   return (
     // Zweitprüfung Etappe 2 (Z-20): `1fr` hat implizit `min-width: auto` — die Spalte wächst also
@@ -261,30 +359,36 @@ export default function App() {
         </Routes>
       </main>
 
-      {/* Bottom-Tabs (Mobil) — Bereiche wie in der Sidebar; Unterseiten über die Tab-Leiste oben. */}
+      {/* Bottom-Tabs (Mobil) — rollenabhängige Primärtabs (Icon + Text) + „Mehr". Bleibt fixiert;
+          Unterseiten einer Gruppe (Planung/Verkauf) erreichbar über die Tab-Leiste oben.
+          Touch-Ziel min-h-11 = 44 px (Apple HIG / Android), min-w-0 erlaubt schmales Umbrechen. */}
       <nav aria-label="Hauptnavigation (mobil)"
-        className="shell-tabs fixed inset-x-0 bottom-0 flex border-t border-(--color-line) bg-(--color-surface-raised) md:hidden">
-        {entries.map((e) => {
-          // min-w-0: Tabs dürfen unter ihre Wortbreite schrumpfen (Text bricht um),
-          // sonst überliefe die Leiste bei vielen Einträgen horizontal (ADR-0051).
-          // Zweitprüfung Etappe 2 (Z-19): Die Tabs waren gemessen 56×40 px — unter den 44 px, die
-          // Apple HIG und Android (48 dp) als Mindestgröße für Touch-Ziele nennen. Das ist die
-          // Leiste, die der Monteur mit dem Daumen bedient, oft im Handschuh und auf der Leiter.
-          // min-h-11 = 44 px, flex/items-center hält den umbrechenden Text dabei mittig.
-          const cls = (active: boolean) =>
-            `flex min-h-11 min-w-0 flex-1 items-center justify-center px-0.5 py-2 text-center text-xs ${
-              active ? 'font-semibold text-(--color-accent)' : 'text-(--color-ink-muted)'}`
-          return isGroup(e) ? (
-            <NavLink key={e.label} to={e.children[0].to} className={cls(activeGroup === e)}>
-              {e.label}
-            </NavLink>
-          ) : (
-            <NavLink key={e.to} to={e.to} end className={({ isActive }) => cls(isActive)}>
-              {e.label}
+        className="shell-tabs fixed inset-x-0 bottom-0 z-30 flex border-t border-(--color-line) bg-(--color-surface-raised) md:hidden">
+        {tabs.map((t) => {
+          const active = t.end ? pathname === '/' : t.match.some((m) => pathname === m || pathname.startsWith(m + '/'))
+          const Icon = t.Icon
+          return (
+            <NavLink key={t.to} to={t.to} end={t.end} data-testid={`nav-tab-${t.label.toLowerCase()}`}
+              aria-current={active ? 'page' : undefined} className={tabCls(active)}>
+              <Icon size={20} strokeWidth={1.5} aria-hidden="true" />
+              <span>{t.label}</span>
             </NavLink>
           )
         })}
+        <button type="button" onClick={() => setMehrOffen(true)}
+          aria-haspopup="dialog" aria-expanded={mehrOffen} data-testid="nav-tab-mehr"
+          className={tabCls(false)}>
+          <MoreHorizontal size={20} strokeWidth={1.5} aria-hidden="true" />
+          <span>Mehr</span>
+        </button>
       </nav>
+
+      {mehrOffen && (
+        <MehrBlatt items={mehrItems} dark={dark}
+          onDark={() => setDark(!dark)}
+          onLogout={() => { setMehrOffen(false); void logout() }}
+          onClose={() => setMehrOffen(false)} />
+      )}
     </div>
   )
 }
