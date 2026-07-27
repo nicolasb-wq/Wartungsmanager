@@ -161,4 +161,16 @@ public static class ContractStateMachine
 
     public static bool CanTransition(ContractStatus from, ContractStatus to)
         => Allowed.TryGetValue(from, out var targets) && Array.IndexOf(targets, to) >= 0;
+
+    // VERBESSERUNG V2-B2: werfende Variante wie bei Invoice/Quote/Defect/Task. Bisher hatte allein
+    // der Vertrag KEINE — jeder Aufrufer musste selbst an `CanTransition` denken. Ein Aufrufer, der
+    // es vergisst, schriebe einen illegalen Wechsel (z. B. Gekündigt → Aktiv) stillschweigend fest.
+    public static void EnsureTransition(ContractStatus from, ContractStatus to)
+    {
+        if (from != to && !CanTransition(from, to))
+            throw new InvalidContractTransitionException(from, to);
+    }
 }
+
+public sealed class InvalidContractTransitionException(ContractStatus from, ContractStatus to)
+    : Exception($"Statuswechsel von {from} nach {to} ist nicht erlaubt.");

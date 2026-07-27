@@ -12,6 +12,18 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet restore backend/Wartungsmanager.slnx
+      # Muster-Wächter (Totalprüfung v2, VERBESSERUNG V2-B1): hält zwei Fehler-FAMILIEN fern,
+      # die die Prüfung an mehreren Stellen gefunden hat, damit sie nicht stillschweigend
+      # zurückkehren. (1) Kalendertag NUR über WmZone.LocalDate, nie DateOnly.FromDateTime(...
+      # UtcDateTime) — sonst UTC-vs-Berlin-Tagesdrift (P-01/V2-3/V2-12).
+      - name: Muster-Wächter (Zeitzone)
+        run: |
+          HITS=$(grep -rnE 'FromDateTime\([^)]*UtcDateTime' backend/src --include=*.cs | grep -v '//' || true)
+          if [ -n "$HITS" ]; then
+            echo "$HITS"
+            echo "::error::UTC-statt-Berlin-Kalendertag gefunden — WmZone.LocalDate(...) verwenden (V2-3/V2-12)."
+            exit 1
+          fi
       - name: NuGet-Schwachstellen-Scan (Gate)
         run: |
           OUT=$(dotnet list backend/Wartungsmanager.slnx package --vulnerable --include-transitive 2>&1)

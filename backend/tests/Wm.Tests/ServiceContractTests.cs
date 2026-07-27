@@ -133,5 +133,19 @@ public static class ServiceContractTests
             Assert.False(ContractStateMachine.CanTransition(ContractStatus.Cancelled, ContractStatus.Active));
             Assert.False(ContractStateMachine.CanTransition(ContractStatus.Expired, ContractStatus.Active));
         }),
+
+        ("ContractStateMachine.EnsureTransition: wirft bei illegalem Wechsel, schweigt bei legalem/gleichem (V2-B2)", () =>
+        {
+            // Legaler Wechsel + Selbst-Wechsel: kein Wurf.
+            ContractStateMachine.EnsureTransition(ContractStatus.Draft, ContractStatus.Active);
+            ContractStateMachine.EnsureTransition(ContractStatus.Active, ContractStatus.Active);
+
+            // Illegaler Wechsel (Gekündigt → Aktiv): muss werfen. Das ist der Sinn der Ergänzung —
+            // ein Aufrufer, der nur EnsureTransition ruft, kann keinen illegalen Wechsel schreiben.
+            var geworfen = false;
+            try { ContractStateMachine.EnsureTransition(ContractStatus.Cancelled, ContractStatus.Active); }
+            catch (InvalidContractTransitionException) { geworfen = true; }
+            Assert.True(geworfen);
+        }),
     };
 }

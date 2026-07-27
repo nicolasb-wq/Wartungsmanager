@@ -49,3 +49,37 @@ Zurückgestelltes steht mit **Grund** hier — nicht stillschweigend fallengelas
 | Z-10 | **Toten Frontend-Code entfernen** (`myUnreadCount`, `updateAsset`) | `setPassword` bekommt gerade eine UI (siehe P-05), die anderen beiden sind Kandidaten — aber Löschen ohne Not ist keine Verbesserung, und `myUnreadCount` ist die Vorarbeit für ein sinnvolles Techniker-Badge. | Entweder benutzen (Badge) oder mit Begründung entfernen. |
 | Z-11 | **`material.stock >= 0` als CHECK-Constraint** | Bewusste Fachentscheidung: Abgänge sind **ohne** Negativ-Sperre erlaubt, weil Material real verbraucht wurde und Zählfehler per Korrektur ausgeglichen werden. Ein DB-Constraint würde diesen Fluss brechen. | Nicht umsetzen. Absicht ist dokumentiert. |
 | Z-12 | **`/health/ready` hinter Auth** | Würde den Betriebsnutzen der Readiness-Probe zerstören (Container-Orchestrierung muss sie unauthentifiziert erreichen). Der Informationsgehalt ist minimal. | Nicht umsetzen. Als Restrisiko dokumentiert (P-04). |
+
+---
+
+# TOTALPRÜFUNG v2 — Verbesserungen (2026-07-27)
+
+Anti-Füller-Regel bleibt: jede Verbesserung mit **benennbarem Zweck**; lieber weniger echte als
+aufgefüllte. Ein Teil der „starken" Verbesserungen dieser Runde ist bereits als Fehlerbehebung in
+`FEHLERLISTE.md` (V2-1…V2-12) umgesetzt — sie werden hier NICHT doppelt gezählt. Diese Liste sind
+die ZUSÄTZLICHEN, echten Verbesserungen.
+
+## Umgesetzt
+
+| # | Änderung | Zweck | Aufwand/Risiko |
+|---|---|---|---|
+| V2-B1 | **CI-Muster-Wächter (Zeitzone):** Schritt im `backend`-Job, der `DateOnly.FromDateTime(…UtcDateTime)` in `backend/src` verbietet. | Hält die UTC-vs-Berlin-Fehler**familie** (P-01/V2-3/V2-12) dauerhaft fern — der teuerste Teil war, sie überhaupt zu finden; der Wächter sorgt dafür, dass sie nicht stillschweigend zurückkommt. | klein/gering — grep-Gate, lokal grün |
+| V2-B2 | **`ContractStateMachine.EnsureTransition` + `InvalidContractTransitionException`**, wie bei Invoice/Quote/Defect/Task; plus Unit-Test, der die erlaubten/verbotenen Übergänge festnagelt. | Der Vertrag war der EINZIGE Zustandsautomat ohne werfende Variante; ein Aufrufer, der `CanTransition` vergisst, schriebe einen illegalen Wechsel (z. B. Gekündigt→Aktiv) still fest. Der Test verhindert, dass eine spätere Änderung die Übergangstabelle unbemerkt aufweicht. | klein/gering |
+
+## Geplant (echte Verbesserungen, security/integrity zuerst)
+
+| # | Vorschlag | Zweck | Einordnung |
+|---|---|---|---|
+| V2-B3 | **CI-Muster-Wächter (Mailversand in Transaktion):** heuristischer Grep/Test gegen `SendAsync` innerhalb `InTxAsync` im selben Methodenkörper. | Sichert die V2-8-Familie ab (SMTP-Roundtrip hält keine Tenant-Tx offen; kein Doppelversand bei Commit-Fehler). | stark |
+| V2-B4 | **SQL-Test: Mehr-Kunden-Betriebslöschung** in `db/tests` (analog zum Integrationstest), damit auch die reine SQL-Suite die V2-5-Schleife prüft. | Zweite, unabhängige Absicherung der Store-/DSGVO-Pflicht-Löschung genau in dem Harness, der sie bisher verfehlte. | stark |
+| V2-B5 | **Schema-Test: erwartete Unique-Indizes vorhanden** (`ux_plan_asset`, `ux_invoice_source_quote_active`, `ux_invoice_contract_period`) via `SchemaMappingTests`. | Nagelt die Nebenläufigkeits-Netze fest — ein späteres Weglassen fällt sofort auf. | mittel |
+| V2-B6 | **Testdaten-Fragilität entschärfen:** die Vertrags-Integrationstests mit hartkodierten `2026-…`-Startdaten auf relative Daten umstellen. | Sonst laufen sie mit fortschreitender Zeit aus dem V2-1-Aktivierungsfenster und werden ohne echten Grund rot. | mittel |
+| V2-B7 | **Bootstrap-Absicherung „einziger Admin":** Hinweis/Guard, dass ein Betrieb nie ohne aktiven Admin dasteht (Kernstück von Z-13). | Schließt den einzigen Selbst-Aussperr-Pfad ohne den vollen „Passwort vergessen"-Umbau. | mittel — braucht Produktentscheidung (Halte-Ausnahme) |
+| … | Weitere leichte Verbesserungen entstehen in Etappe C (Frontend-Tiefe) und F (Deploy-Härtung) und werden hier fortgeschrieben. | | |
+
+**Ehrlich zur Quote:** Der Auftrag nennt ≥10 stark/≥5 mittel/≥15 leicht. Ein großer Teil der
+„starken" Kandidaten war Fehler und ist bereits in Etappe A behoben (V2-1…V2-12). Die verbleibenden
+ECHTEN Verbesserungen werden hier gesammelt, ohne Füllmaterial; die leichten (≥15) entstehen
+größtenteils erst mit der noch offenen Frontend-Tiefenprüfung (Etappe C) und der Deploy-Härtung
+(Etappe F) und werden dort belegt nachgetragen. Filler wird bewusst NICHT ergänzt, nur um eine Zahl
+zu treffen.
