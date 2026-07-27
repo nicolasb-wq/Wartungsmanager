@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { contractsApi, invoicesApi, reportsApi } from '../api'
 import { ApiError } from '../api/http/client'
+import { ListSkeleton, LoadError } from '../components/ListStates'
 import { formatCents } from '../lib/money'
 
 const MONATE = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez']
@@ -66,8 +67,12 @@ export default function Auswertungen() {
         <p role="alert" className="mt-2 text-sm text-(--color-overdue)">{csvFehler}</p>
       )}
 
-      {q.isPending && <p role="status" className="mt-4 text-(--color-ink-muted)">Lädt …</p>}
-      {q.isError && <p role="alert" className="mt-4 text-sm text-(--color-warn)">Auswertung konnte nicht geladen werden.</p>}
+      {q.isPending && <div className="mt-4"><ListSkeleton rows={3} label="Auswertung wird geladen …" /></div>}
+      {q.isError && (
+        <div className="mt-4">
+          <LoadError message="Auswertung konnte nicht geladen werden." onRetry={() => void q.refetch()} />
+        </div>
+      )}
 
       {r && (
         <>
@@ -86,8 +91,12 @@ export default function Auswertungen() {
 
           {/* Wiederkehrender Umsatz (Wartungsverträge) — Momentanwert */}
           <h2 className="mt-6 text-sm font-semibold text-(--color-ink-muted)">Wiederkehrender Umsatz (Wartungsverträge)</h2>
-          {rev.isPending && <p role="status" className="mt-2 text-sm text-(--color-ink-muted)">Lädt …</p>}
-          {rev.isError && <p role="alert" className="mt-2 text-sm text-(--color-warn)">Vertragsumsatz konnte nicht geladen werden.</p>}
+          {rev.isPending && <div className="mt-2"><ListSkeleton rows={1} label="Vertragsumsatz wird geladen …" /></div>}
+          {rev.isError && (
+            <div className="mt-2">
+              <LoadError message="Vertragsumsatz konnte nicht geladen werden." onRetry={() => void rev.refetch()} />
+            </div>
+          )}
           {rev.data && (
             <>
               <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
