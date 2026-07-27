@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Offline-Härtung — Read-Through-Cache: online spiegeln, offline den letzten
 // Stand liefern, ohne Cache offline sauber durchreichen, echte Fehler werfen.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { cachedRead, createCachedRead } from '../offlineReads'
 import { MemoryStore } from '../../lib/idb'
 import { ApiError } from '../http/client'
@@ -67,5 +67,26 @@ describe('cachedRead (generisch, je Schlüssel memoisiert)', () => {
     // Zweiter Aufruf desselben Schlüssels offline (Fetcher wirft Netzfehler) ⇒ Cache.
     const again = await cachedRead('kunde:1', () => Promise.reject(netErr()))
     expect(again).toEqual({ id: '1', name: 'A' })
+  })
+})
+
+describe('createCachedRead — Schreibfehler des Caches (Z-33)', () => {
+  it('ein gescheitertes Speichern darf den ERFOLGREICHEN Abruf nicht kippen', async () => {
+    // Der Server hat sauber geantwortet. Ob das Spiegeln in den Offline-Cache klappt
+    // (IndexedDB voll, Verbindung weg, Speicher-Richtlinie), geht den Aufrufer nichts an —
+    // vorher sah der Nutzer einen Ladefehler, obwohl die Daten längst da waren.
+    const kaputt = {
+      ...new MemoryStore(),
+      get: () => Promise.resolve(undefined),
+      set: () => Promise.reject(new Error('QuotaExceededError')),
+      delete: () => Promise.resolve(),
+      all: () => Promise.resolve([]),
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const read = createCachedRead('tasks', () => Promise.resolve([{ id: 'a' }]), kaputt)
+
+    expect(await read()).toEqual([{ id: 'a' }])   // Daten kommen an
+    expect(warn).toHaveBeenCalled()               // …und der Fehlschlag bleibt sichtbar
+    warn.mockRestore()
   })
 })

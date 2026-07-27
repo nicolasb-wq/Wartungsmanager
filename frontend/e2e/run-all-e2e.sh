@@ -125,7 +125,11 @@ start_server() {   # start_server <port> <cmd...> ; setzt SRV_PID und SRV_PORT
     echo "   Ein fremder Server würde die Ergebnisse verfälschen — Abbruch."
     exit 1
   fi
-  ( cd "$FRONTEND" && exec "$@" >"$LOG_DIR/server.log" 2>&1 ) &
+  # Z-32: je Profil ein EIGENES Log. Vorher schrieben Dev- und beide Preview-Server in
+  # dieselbe Datei — der letzte gewann, und das Log des Dev-Servers (unter dem die meisten
+  # Tests laufen) war am Ende des Laufs immer weg. Genau das hat die Suche nach dem
+  # offline-browse-Fehlschlag unnötig verlängert.
+  ( cd "$FRONTEND" && exec "$@" >"$LOG_DIR/server-$SRV_PORT.log" 2>&1 ) &
   SRV_PID=$!
 }
 stop_server() {
@@ -168,7 +172,7 @@ wait_for "http://localhost:5000/health" "API" 90 || { tail -40 "$LOG_DIR/api.log
 
 echo "== (3) Profil A: Vite-Dev :5173 (real-Modus) =="
 start_server 5173 env VITE_API_MODE=real "$FRONTEND/node_modules/.bin/vite" --port 5173 --strictPort
-wait_for "http://localhost:5173/" "Vite-Dev" 60 || { tail -40 "$LOG_DIR/server.log"; exit 1; }
+wait_for "http://localhost:5173/" "Vite-Dev" 60 || { tail -40 "$LOG_DIR/server-5173.log"; exit 1; }
 for s in "${GROUP_DEV[@]}"; do run_script "$s" "http://localhost:5173"; done
 stop_server
 
@@ -176,7 +180,7 @@ echo "== (4) Profil B: Vite-Preview :4173 (real-Build + Service Worker) =="
 ( cd "$FRONTEND" && VITE_API_MODE=real npm run build ) >"$LOG_DIR/build-real.log" 2>&1 \
   || { echo "!! Real-Build fehlgeschlagen"; tail -20 "$LOG_DIR/build-real.log"; exit 1; }
 start_server 4173 "$FRONTEND/node_modules/.bin/vite" preview --port 4173 --strictPort
-wait_for "http://localhost:4173/" "Vite-Preview(real)" 60 || { tail -40 "$LOG_DIR/server.log"; exit 1; }
+wait_for "http://localhost:4173/" "Vite-Preview(real)" 60 || { tail -40 "$LOG_DIR/server-4173.log"; exit 1; }
 for s in "${GROUP_PREVIEW_REAL[@]}"; do run_script "$s" "http://localhost:4173"; done
 stop_server
 
@@ -184,7 +188,7 @@ echo "== (5) Profil C: Vite-Preview :4173 (Mock-Build, axe-core) =="
 ( cd "$FRONTEND" && npm run build ) >"$LOG_DIR/build-mock.log" 2>&1 \
   || { echo "!! Mock-Build fehlgeschlagen"; tail -20 "$LOG_DIR/build-mock.log"; exit 1; }
 start_server 4173 "$FRONTEND/node_modules/.bin/vite" preview --port 4173 --strictPort
-wait_for "http://localhost:4173/" "Vite-Preview(mock)" 60 || { tail -40 "$LOG_DIR/server.log"; exit 1; }
+wait_for "http://localhost:4173/" "Vite-Preview(mock)" 60 || { tail -40 "$LOG_DIR/server-4173.log"; exit 1; }
 for s in "${GROUP_PREVIEW_MOCK[@]}"; do run_script "$s" "http://localhost:4173"; done
 stop_server
 

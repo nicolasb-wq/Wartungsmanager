@@ -25,7 +25,18 @@ export function createCachedRead<T>(
   return async () => {
     try {
       const data = await base()
-      await store.set('reads', key, data)
+      // Zweitprüfung Etappe 6 (Z-33): Der Abruf hat GEKLAPPT — die Daten gehören dem
+      // Aufrufer, egal ob das Spiegeln in den Offline-Cache gelingt. Vorher stand hier ein
+      // ungeschütztes `await store.set(...)`: scheiterte das Schreiben (IndexedDB voll,
+      // Verbindung weg, Speicher-Richtlinie des Browsers), riss es den ganzen Lesevorgang
+      // mit — der Nutzer sah einen Ladefehler, OBWOHL der Server sauber geantwortet hatte.
+      // Der Cache ist ein Zugewinn, keine Vorbedingung.
+      try {
+        await store.set('reads', key, data)
+      } catch (schreibfehler) {
+        console.warn(`Offline-Cache: „${key}" ließ sich nicht speichern — `
+          + 'die Anzeige funktioniert, offline fehlt dieser Stand aber.', schreibfehler)
+      }
       return data
     } catch (e) {
       if (!isNetworkError(e)) throw e
