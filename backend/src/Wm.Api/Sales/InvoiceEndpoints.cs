@@ -191,12 +191,15 @@ public static class InvoiceEndpoints
             Guid id, AddPaymentRequest req, InvoiceRepository repo, AuditLogger audit, HttpContext http,
             CancellationToken ct) =>
         {
+            var today = Wm.Infrastructure.Common.WmTime.Today();
             var v = new Validator();
             v.Check(req.AmountCents > 0, "amountCents", "Der Betrag muss größer als 0 sein.");
             v.Check(req.AmountCents <= 100_000_000, "amountCents", "Der Betrag ist unplausibel hoch.");
+            // v2-Fund V2-4: `paidOn` wanderte ungeprüft in den Buchungssatz und den CSV-Export.
+            // Ein Zahlungsdatum in der Zukunft ist fachlich unmöglich — abweisen.
+            v.Check(req.PaidOn is null || req.PaidOn <= today, "paidOn",
+                "Das Zahlungsdatum darf nicht in der Zukunft liegen.");
             if (v.ToResult() is { } problem) return problem;
-
-            var today = Wm.Infrastructure.Common.WmTime.Today();
             var ok = await repo.AddPaymentAsync(id, req.AmountCents, req.PaidOn ?? today, req.Note, ct);
             if (ok is null) return NotFound();
             if (ok == false)

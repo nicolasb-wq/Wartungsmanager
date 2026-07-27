@@ -12,9 +12,15 @@ INSERT INTO app_user (id, organization_id, email, display_name, role) VALUES
  ('bbbbbbbb-0000-0000-0000-0000000000e2','11111111-1111-1111-1111-111111111111',
   'overlap-t2@test.de','Techniker Zwei','technician');
 
+-- Eigene Anlage unter dem (committeten) Objekt aus dem Dedup-Test. Früher nutzte dieser Test
+-- direkt Anlage a1 und legte einen ZWEITEN Plan darauf an — seit ux_plan_asset (v2-Fund V2-9:
+-- höchstens ein Plan je Anlage) ist das verboten. a1 trägt bereits den committeten Plan b1.
+INSERT INTO asset (id, organization_id, property_id, label) VALUES
+ ('bbbbbbbb-0000-0000-0000-0000000000a9','11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-0000-0000-0000-00000000000f','Overlap-Anlage');
 INSERT INTO maintenance_plan (id, organization_id, asset_id, interval_months) VALUES
  ('bbbbbbbb-0000-0000-0000-0000000000b9','11111111-1111-1111-1111-111111111111',
-  'aaaaaaaa-0000-0000-0000-0000000000a1', 12);
+  'bbbbbbbb-0000-0000-0000-0000000000a9', 12);
 
 -- Drei Aufgaben — verschiedene due_from wegen ux_task_plan_duefrom_open (004).
 INSERT INTO maintenance_task (id, organization_id, plan_id, due_from, due_until, status) VALUES

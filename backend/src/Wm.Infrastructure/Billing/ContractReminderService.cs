@@ -23,49 +23,64 @@ public sealed record ContractReminderRunSummary(int Due, bool Mailed);
 public sealed class ContractReminderService(
     WmDbContext ctx, ITenantContext tenant, IInternalMailSender mail, ILogger<ContractReminderService> logger)
 {
-    public Task<ContractReminderRunSummary> RunDueAsync(DateOnly today, CancellationToken ct = default)
-        => ctx.InTxAsync(async () =>
+    // v2-Fund V2-8: Früher lief ALLES — auch mail.SendAsync — in EINER Transaktion. Das hielt die
+    // Tenant-Tx (und Zeilensperren auf den Verträgen) über den ganzen SMTP-Roundtrip offen und, schlimmer,
+    // ein Commit-Fehler NACH erfolgreichem Versand rollte die „erinnert"-Markierung zurück ⇒ nächster
+    // Lauf schickt dieselbe Mail erneut. Jetzt in drei Schritten (wie InvoiceReminderService): lesen (Tx),
+    // senden (OHNE Tx), markieren (zweite kurze Tx). Der Versand ist damit at-least-once entkoppelt.
+    public async Task<ContractReminderRunSummary> RunDueAsync(DateOnly today, CancellationToken ct = default)
+    {
+        // 1. Lesen: fällige Verträge + Org-Adresse + Kundennamen — alles in EINER Tx, ohne Versand.
+        var gelesen = await ctx.InTxAsync(async () =>
         {
-            // Aktive Verträge mit Ende, noch nicht erinnert, deren Kündigungsfrist begonnen hat.
             // Grobfilter in SQL (indexnutzbar über ix_service_contract_expiry): die Kündigungsfrist ist
             // auf 0..365 Tage begrenzt, also gilt „Ende − Frist ≤ heute" nur, wenn „Ende ≤ heute + 365".
             // Die exakte, zeilenabhängige Prüfung folgt clientseitig auf der kleinen Kandidatenmenge.
             var maxWindow = today.AddDays(365);
-            var candidates = await ctx.ServiceContracts
+            var candidates = await ctx.ServiceContracts.AsNoTracking()
                 .Where(c => c.Status == ContractStatus.Active && c.RenewalRemindedOn == null
                     && c.EndOn != null && c.EndOn <= maxWindow)
                 .ToListAsync(ct);
             var due = candidates.Where(c => c.EndOn!.Value.AddDays(-c.NoticePeriodDays) <= today).ToList();
-            if (due.Count == 0) return new ContractReminderRunSummary(0, false);
+            if (due.Count == 0) return (Due: due, Email: (string?)null, OrgName: "", Names: null!);
 
             var org = await ctx.Organizations.AsNoTracking()
                 .Where(o => o.Id == tenant.RequiredOrganizationId)
                 .Select(o => new { o.Name, o.Email }).SingleAsync(ct);
-
-            // Kundennamen für die Übersicht.
             var custIds = due.Select(c => c.CustomerId).Distinct().ToList();
             var names = await ctx.Customers.AsNoTracking()
                 .Where(c => custIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.DisplayName, ct);
-
-            // Ohne hinterlegte Org-Adresse kann NICHT versendet werden. Dann die Verträge NICHT als
-            // erinnert markieren (Review-Fix F4) — sonst ginge die Erinnerung still verloren und bliebe
-            // auch nach späterem Eintragen einer Adresse für immer unterdrückt. Stattdessen warnen und
-            // beim nächsten Lauf erneut versuchen.
-            if (string.IsNullOrWhiteSpace(org.Email))
-            {
-                logger.LogWarning(
-                    "Vertrags-Ablauferinnerung: {Count} Vertrag/Verträge in der Kündigungsfrist, aber keine "
-                    + "Org-Adresse hinterlegt — nichts versendet, wird beim nächsten Lauf erneut versucht.",
-                    due.Count);
-                return new ContractReminderRunSummary(due.Count, false);
-            }
-
-            var body = BuildBody(due, names, org.Name);
-            await mail.SendAsync(org.Email!, $"Wartungsverträge: {due.Count} in der Kündigungsfrist", body, ct);
-            foreach (var c in due) c.RenewalRemindedOn = today;   // nur markieren, wenn wirklich versendet
-            await ctx.SaveChangesAsync(ct);
-            return new ContractReminderRunSummary(due.Count, true);
+            return (Due: due, Email: org.Email, OrgName: org.Name, Names: (IReadOnlyDictionary<Guid, string>)names);
         }, ct);
+
+        var due = gelesen.Due;
+        if (due.Count == 0) return new ContractReminderRunSummary(0, false);
+
+        // Ohne hinterlegte Org-Adresse kann NICHT versendet werden. Dann die Verträge NICHT als
+        // erinnert markieren (Review-Fix F4) — sonst ginge die Erinnerung still verloren und bliebe
+        // auch nach späterem Eintragen einer Adresse für immer unterdrückt.
+        if (string.IsNullOrWhiteSpace(gelesen.Email))
+        {
+            logger.LogWarning(
+                "Vertrags-Ablauferinnerung: {Count} Vertrag/Verträge in der Kündigungsfrist, aber keine "
+                + "Org-Adresse hinterlegt — nichts versendet, wird beim nächsten Lauf erneut versucht.",
+                due.Count);
+            return new ContractReminderRunSummary(due.Count, false);
+        }
+
+        // 2. Senden AUSSERHALB jeder Transaktion — keine offene Tenant-Tx über den SMTP-Roundtrip.
+        var body = BuildBody(due, gelesen.Names, gelesen.OrgName);
+        await mail.SendAsync(gelesen.Email!, $"Wartungsverträge: {due.Count} in der Kündigungsfrist", body, ct);
+
+        // 3. In einer zweiten, kurzen Tx markieren. `RenewalRemindedOn == null` macht es idempotent —
+        //    hätte ein paralleler Lauf schon markiert, passiert hier nichts Doppeltes.
+        var ids = due.Select(c => c.Id).ToList();
+        await ctx.InTxAsync(async () => await ctx.ServiceContracts
+            .Where(c => ids.Contains(c.Id) && c.RenewalRemindedOn == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.RenewalRemindedOn, today), ct), ct);
+
+        return new ContractReminderRunSummary(due.Count, true);
+    }
 
     private static string BuildBody(
         IReadOnlyList<ServiceContract> due, IReadOnlyDictionary<Guid, string> names, string orgName)

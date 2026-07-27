@@ -42,6 +42,7 @@ public sealed class PlanRepository(WmDbContext ctx)
                 return null;
 
             var plan = await ctx.MaintenancePlans.SingleOrDefaultAsync(p => p.AssetId == assetId, ct);
+            var neu = plan is null;
             if (plan is null)
             {
                 plan = new MaintenancePlan { AssetId = assetId };
@@ -51,7 +52,20 @@ public sealed class PlanRepository(WmDbContext ctx)
             plan.PreferredMonth = preferredMonth;
             plan.LastCompletedOn = lastCompletedOn;
             plan.IsActive = true;
-            await ctx.SaveChangesAsync(ct);
+            try
+            {
+                await ctx.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (
+                neu && ex.InnerException is Npgsql.PostgresException { SqlState: "23505" } pg
+                && pg.ConstraintName == "ux_plan_asset")
+            {
+                // V2-9: Ein gleichzeitiger Upsert war schneller und hat den Plan dieser Anlage
+                // bereits angelegt (ux_plan_asset). Kein Fehler — den bestehenden Plan laden und
+                // zurückgeben, statt mit einem 500 abzubrechen. Der andere Aufruf hat gewonnen.
+                ctx.Entry(plan).State = EntityState.Detached;
+                return await ctx.MaintenancePlans.SingleOrDefaultAsync(p => p.AssetId == assetId, ct);
+            }
             return (MaintenancePlan?)plan;
         }, ct);
 

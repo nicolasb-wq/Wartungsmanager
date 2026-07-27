@@ -127,7 +127,21 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
             }
 
             ctx.Invoices.Add(invoice);
-            await ctx.SaveChangesAsync(ct);
+            try
+            {
+                await ctx.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (
+                sourceQuoteId is not null
+                && ex.InnerException is Npgsql.PostgresException { SqlState: "23505" } pg
+                && pg.ConstraintName == "ux_invoice_source_quote_active")
+            {
+                // V2-10: Ein gleichzeitiger Aufruf hat aus GENAU diesem Angebot bereits eine
+                // (nicht stornierte) Rechnung erzeugt. Der Check oben sah sie unter READ COMMITTED
+                // noch nicht; der Unique-Index fängt das Rennen ab. Fachlich derselbe Ausgang wie
+                // die App-Prüfung: „Angebot bereits berechnet".
+                return (CreateInvoiceError.QuoteAlreadyInvoiced, (Guid?)null);
+            }
             return (CreateInvoiceError.None, (Guid?)invoice.Id);
         }, ct);
 

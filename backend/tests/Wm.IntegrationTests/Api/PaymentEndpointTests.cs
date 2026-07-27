@@ -95,4 +95,24 @@ public sealed class PaymentEndpointTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal(HttpStatusCode.UnprocessableEntity,
             (await client.PostAsJsonAsync($"/api/v1/invoices/{inv}/payments", new { amountCents = -5 })).StatusCode);
     }
+
+    [Fact]
+    public async Task Zahlungsdatum_in_der_Zukunft_ist_422()
+    {
+        // v2-Fund V2-4: `paidOn` wanderte ungeprüft in den Buchungssatz und CSV-Export.
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var inv = await IssueInvoice(client, customerId);
+        var morgen = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(2));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await client.PostAsJsonAsync($"/api/v1/invoices/{inv}/payments",
+                new { amountCents = 1000, paidOn = morgen })).StatusCode);
+
+        // Gegenprobe: ein vergangenes Zahlungsdatum wird angenommen.
+        var gestern = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-2));
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PostAsJsonAsync($"/api/v1/invoices/{inv}/payments",
+                new { amountCents = 1000, paidOn = gestern })).StatusCode);
+    }
 }

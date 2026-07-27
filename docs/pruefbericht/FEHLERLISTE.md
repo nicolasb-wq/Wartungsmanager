@@ -511,3 +511,18 @@ Abrechnung/PDF) **42/0**; Unit-Runner **288/0**; Build **0 Warnungen**.
 **Noch offen (nächste Batches):** V2-4 (Zahlung `paidOn`), V2-7 (Foto-Freeze `FOR SHARE`),
 V2-8 (Vertrags-Erinnerung SMTP in Tx), V2-9 (Unique `maintenance_plan(asset_id)`),
 V2-10 (Unique `invoice(source_quote_id)`).
+
+---
+
+## Umsetzungsstand — Batch 2 (restliche v2-Funde)
+
+| Fund | Schwere | Status | Beleg |
+|---|---|---|---|
+| V2-9 · kein Unique `maintenance_plan(asset_id)` | MITTEL | **behoben** | Migration 055; auf Wegwerf-DB: zweiter Plan ⇒ `duplicate key … ux_plan_asset`; `UpsertAsync` fängt 23505 ab und lädt den bestehenden Plan |
+| V2-10 · kein Unique `invoice(source_quote_id)` | MITTEL | **behoben** | Migration 055 (Teilindex, `status<>'cancelled'`); `CreateAsync` fängt 23505 als „Angebot bereits berechnet"; App-Weg bereits durch `InvoiceEndpointsTests` gedeckt |
+| V2-7 · Foto-Freeze-Trigger ohne `FOR SHARE` | MITTEL | **behoben** | Migration 056 (`FOR SHARE`, wie 009 für Prüfpunkte); Einzelfall durch `protocol_freeze`-SQL-Test gedeckt |
+| V2-8 · Vertrags-Erinnerung SMTP in der Tx | MITTEL | **behoben** | `ContractReminderService` in 3 Schritte zerlegt: lesen (Tx) → senden (ohne Tx) → markieren (2. Tx, `ExecuteUpdate`, idempotent) |
+| V2-4 · Zahlung `paidOn` ohne Schranke | NIEDRIG | **behoben** | Validator `paidOn <= heute`; `PaymentEndpointTests` (Ablehnung + Gegenprobe) |
+
+Damit sind **alle 11 v2-Funde** aus Etappe A (Pässe 1–3) behoben. Migrationskette 054–056 wendet
+sauber empty→current an (auf Wegwerf-DB verifiziert).
