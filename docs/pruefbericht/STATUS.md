@@ -48,11 +48,10 @@ der 3 Endzustände (behoben / blockiert-extern / entscheidung-nötig) UND alle M
   paketweise; dann **Etappe D** (Android — Build versuchen, Egress-Blocker dokumentieren) und
   **Etappe E** (iOS Store-Anforderungen recherchieren). Danach Zyklus 2 (alles erneut, inkl.
   eigener Fixes) und Zyklus 3 (Regression/Familien).
-- **Offene Fragen an den Nutzer (entscheidung-nötig):**
-  1. Android-Signing-Key erzeugen? (Name + Passwort-Verwahrung) — Schlüsselverlust unumkehrbar.
-  2. Zweiter Admin / „Passwort vergessen"-Selbstbedienung: Produktentscheidung gegen Selbst-Aussperren.
-  3. **Client-Fehler-Telemetrie (FE-L15):** Soll ein `/client-errors`-Endpoint gebaut werden, damit
-     Render-Abstürze auf Feldgeräten diagnostizierbar sind? (Selbstgehostet, kein Telemetrie-Dienst.)
+- **Ehemals offene Fragen — vom Nutzer freigegeben („ja") und umgesetzt:**
+  1. ✅ Android-Signing-Key erzeugt, signierter Release belegt, Keystore+Passwort separat übergeben.
+  2. ✅ Letzter-Admin-Schutz (transaktionaler Invariant + Test) — kein Selbst-Aussperren mehr möglich.
+  3. ✅ Client-Fehler-Telemetrie: anonymer, rate-limitierter `/client-errors`-Endpoint (loggt, keine DB).
 
 ## Arbeitspaket-Fortschritt (Zyklus 1)
 Wird in PRUEFABDECKUNG.md paketweise geführt; hier nur der Zeiger auf das aktuelle Paket.
