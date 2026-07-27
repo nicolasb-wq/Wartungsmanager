@@ -301,7 +301,11 @@ builder.Services.AddRateLimiter(limiter =>
 // der HttpOnly-Cookie-Weg wird durch das Fehlen von Credentials NICHT geöffnet.
 builder.Services.AddCors(o => o.AddPolicy("app", p => p
     .WithOrigins("https://localhost", "capacitor://localhost")
-    .WithMethods("GET", "POST", "PUT", "DELETE")
+    // PATCH gehört DAZU: die native App ruft die beiden offline-kritischen PATCH-Endpunkte
+    // (PATCH /assets/{id} Merge, PATCH /protocols/{id}/items/{itemId} Autosave) cross-origin auf.
+    // Ohne PATCH scheitert der WKWebView/Android-WebView-Preflight — der Web-Client (same-origin
+    // hinter Caddy) ist unberührt, weshalb der Defekt in Web-Tests unsichtbar bleibt (Z2-8).
+    .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
     .WithHeaders("Authorization", "Content-Type", "X-Auth-Transport", "X-Client-Version", "Idempotency-Key")));
 
 var app = builder.Build();

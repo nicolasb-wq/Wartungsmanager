@@ -196,8 +196,11 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
                     var net = QuoteMath.SubtotalCents(r.Lines.Select(l => (l.Quantity, l.UnitPriceCents)));
                     var tax = QuoteMath.TaxCents(net, r.TaxRatePercent, r.SmallBusiness);
                     var gross = QuoteMath.GrossCents(net, r.TaxRatePercent, r.SmallBusiness);
-                    // Bei Storno keine offene Forderung ausweisen.
-                    var open = r.Status == InvoiceStatus.Cancelled
+                    // Z2-7: Bei Storno UND bei Status „bezahlt" keine offene Forderung ausweisen.
+                    // Eine über „als bezahlt markieren" (SetStatus Issued→Paid) gesetzte Rechnung hat
+                    // KEINEN Zahlungsdatensatz (Paid=0); ohne diese Schranke stünde dieselbe Zeile
+                    // zugleich als „bezahlt" UND voll offen — eine Scheinforderung in OP-Liste/Export.
+                    var open = r.Status is InvoiceStatus.Cancelled or InvoiceStatus.Paid
                         ? 0 : InvoicePayments.OpenCents(gross + r.ReminderFeeCents, r.Paid);
                     return new Wm.Domain.Sales.Export.InvoiceExportRow(
                         r.Number, r.IssuedOn, r.DueOn, names.GetValueOrDefault(r.CustomerId, "—"),

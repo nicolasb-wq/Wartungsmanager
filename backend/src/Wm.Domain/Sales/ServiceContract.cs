@@ -106,7 +106,14 @@ public static class ContractMath
     /// <summary>Preis nach jährlicher Indexierung (P10): Preis + Preis × Index% / 100, kaufmännisch
     /// gerundet. Greift bei automatischer Verlängerung auf den Preis der neuen Laufzeit.</summary>
     public static int IndexedPriceCents(int priceCents, int indexPercent)
-        => priceCents + (int)(((long)priceCents * indexPercent + 50) / 100);
+    {
+        // Z2-9: durchgehend in long rechnen und sättigend auf int begrenzen. Bei automatischer
+        // Verlängerung überschreibt das Ergebnis den Preis und wird NICHT erneut gegen die
+        // Eingabegrenze (≤ 100 Mio Cent) validiert; ohne Deckel könnte wiederholte Indexierung
+        // int.MaxValue überschreiten und ins Negative kippen (negative Vertragsposition).
+        long indexed = priceCents + (priceCents * (long)indexPercent + 50) / 100;
+        return indexed > int.MaxValue ? int.MaxValue : (int)indexed;
+    }
 
     /// <summary>Monatlich wiederkehrender Umsatz (MRR) aus einem Jahreswert: Jahreswert/12,
     /// kaufmännisch gerundet. Aus der Summe der Jahreswerte ableiten, nicht je Vertrag runden.</summary>

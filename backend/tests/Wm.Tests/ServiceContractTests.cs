@@ -112,6 +112,11 @@ public static class ServiceContractTests
             Assert.Equal(30900, ContractMath.IndexedPriceCents(30000, 3));   // +3 % von 300 € ⇒ 309 €
             Assert.Equal(30000, ContractMath.IndexedPriceCents(30000, 0));   // 0 % ⇒ unverändert
             Assert.Equal(10100, ContractMath.IndexedPriceCents(10000, 1));   // +1 % von 100 € ⇒ 101 €
+            // Z2-9: Bei wiederholter Verlängerung wird der Preis überschrieben und NICHT neu
+            // validiert; ein extremer Zwischenwert nahe int.MaxValue darf NICHT ins Negative kippen,
+            // sondern sättigt. (Realistische Preise bleiben davon unberührt.)
+            Assert.Equal(int.MaxValue, ContractMath.IndexedPriceCents(int.MaxValue, 100));
+            Assert.True(ContractMath.IndexedPriceCents(2_000_000_000, 50) >= 0, "kein Vorzeichenüberlauf");
         }),
 
         ("ContractMath.MonthlyFromAnnual: Jahreswert/12, kaufmännisch gerundet", () =>

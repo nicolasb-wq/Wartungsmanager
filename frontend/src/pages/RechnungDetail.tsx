@@ -134,10 +134,13 @@ export default function RechnungDetail() {
   const overdue = isOverdue(d.status, d.dueOn)
   const nextLevel = nextDunningLevel(d.reminderLevel)
   const nextFee = dunningFeeCents(nextLevel, d.orgReminderFeeCents)
-  const nextTotal = d.grossCents + nextFee
+  // Z2-6: Gemahnt wird die OFFENE Forderung (Rechnung + neue Mahngebühr − bereits gezahlt), nicht
+  // der volle Bruttobetrag. paidCents (Roh-Summe) statt d.openCents, weil openCents die AKTUELLE
+  // Gebühr enthält, hier aber schon auf die nächste Stufe (nextFee) eskaliert wird.
+  const nextTotal = Math.max(0, d.grossCents + nextFee - d.paidCents)
   const mahnDefault = defaultReminderEmail({
     orgName: me?.orgName ?? '', number: d.number, level: nextLevel,
-    grossCents: d.grossCents, feeCents: nextFee, totalCents: nextTotal, dueOn: d.dueOn,
+    grossCents: d.grossCents, feeCents: nextFee, paidCents: d.paidCents, dueOn: d.dueOn,
   })
 
   return (

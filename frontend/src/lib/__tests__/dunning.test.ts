@@ -54,20 +54,33 @@ describe('defaultReminderEmail', () => {
   it('setzt Stufe, Beträge und Gesamtforderung in Betreff/Text ein', () => {
     const { subject, body } = defaultReminderEmail({
       orgName: 'Muster GmbH', number: 7, level: 2,
-      grossCents: 47600, feeCents: 500, totalCents: 48100, dueOn: '2026-07-10',
+      grossCents: 47600, feeCents: 500, paidCents: 0, dueOn: '2026-07-10',
     })
     expect(subject).toContain('1. Mahnung')
     expect(subject).toContain('Nr. 7')
     expect(body).toContain('476,00')      // Rechnungsbetrag
     expect(body).toContain('5,00')        // Mahngebühr
-    expect(body).toContain('481,00')      // Gesamt
+    expect(body).toContain('481,00')      // Gesamt (ohne Teilzahlung)
     expect(body).toContain('Muster GmbH')
+    expect(body).not.toContain('Bereits gezahlt')
+  })
+
+  it('Z2-6: Teilzahlung wird abgezogen — nicht der volle Bruttobetrag gemahnt', () => {
+    // 1.190,00 € + 5,00 € Gebühr, 1.000,00 € Anzahlung ⇒ OFFEN 195,00 €.
+    const { body } = defaultReminderEmail({
+      orgName: 'Muster GmbH', number: 8, level: 2,
+      grossCents: 119000, feeCents: 500, paidCents: 100000, dueOn: '2026-07-10',
+    })
+    expect(body).toContain('1.190,00')                          // Rechnungsbetrag = voller Brutto
+    expect(body).toContain('Bereits gezahlt: −1.000,00')        // Teilzahlung sichtbar abgezogen
+    expect(body).toContain('Zu zahlender Gesamtbetrag: 195,00') // offener Rest
+    expect(body).not.toContain('1.195,00')                      // NICHT der volle Betrag
   })
 
   it('Zahlungserinnerung nennt keine Mahngebühr', () => {
     const { body } = defaultReminderEmail({
       orgName: '', number: 3, level: 1,
-      grossCents: 10000, feeCents: 0, totalCents: 10000, dueOn: null,
+      grossCents: 10000, feeCents: 0, paidCents: 0, dueOn: null,
     })
     expect(body).not.toContain('Mahngebühr')
     expect(body).toContain('100,00')

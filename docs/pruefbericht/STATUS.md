@@ -24,7 +24,7 @@ Legende: ☐ offen · ▶ teilweise · ✅ fertig+belegt
 | Etappe | Z1 | Z2 | Z3 | Kurzstand |
 |---|:--:|:--:|:--:|---|
 | **0** CI reparieren | ✅ | ☐ | ☐ | CI grün belegt (Run #83). Z2/Z3: erneut prüfen. |
-| **A** 5 Brillen, ganze Codebasis, Arbeitspakete, PRUEFABDECKUNG | ✅ | ☐ | ☐ | Backend/Migrationen + **Frontend (43 Funde)** + **CI/Root-Skripte** + **Deploy/Ops (7 Funde)** + Container/Root-Config tief geprüft, alle mit Endzustand. Nur `docs/`-Prosa (ADRs/Runbooks) nicht zeilenweise — kein Code. |
+| **A** 5 Brillen, ganze Codebasis, Arbeitspakete, PRUEFABDECKUNG | ✅ | ▶ | ☐ | Z1: Backend/Migrationen + **Frontend (43 Funde)** + CI/Root + **Deploy/Ops (7)** tief geprüft. **Z2: (a) adversarische Re-Review der 48 eigenen Runde-1-Dateien (5 Funde Z2-1..5, behoben); (b) Frische-Augen-Tiefensweep über den UNVERÄNDERTEN Kern (Geld · Schreibwege-Isolation · Auth/RLS/Rate-Limit) → 4 Funde Z2-6..9 (1 kritisch/1 hoch/1 mittel/1 leicht), alle behoben.** Offen Z2: `docs/`-Prosa. |
 | **B** Verbesserungen ≥10/≥5/≥15 umgesetzt | ✅ | ☐ | ☐ | **Quoten erfüllt** (12 stark / 6 mittel / >15 leicht) — VERBESSERUNGEN.md „Zyklus 1", ohne Füller, jede mit Beleg. |
 | **C** Design PC/Smartphone/Tablet, 4 Zustände, Touch, A11y, Formulare | ▶ | ☐ | ☐ | **Vier-Zustände auf 14 Ansichten umgesetzt** (Skelett+Retry), Fokus-Falle + Signatur-Rotation gefixt. Offen: manuelle Geräte-/Orientierungs-Sichtprüfung (Halte-Grenze ohne echtes Gerät). |
 | **D** Android baubar inkl. Tablet | ✅ | ☐ | ☐ | **`:app:assembleDebug` BUILD SUCCESSFUL belegt** (app-debug.apk 4,4 MB). Bug in build.gradle:36 behoben (AND-1). Egress-Annahme überholt (SDK 36+JDK 21 lokal). Tablet über responsive WebView. Signing: Konzept steht, Key = Halte-Ausnahme. |
@@ -44,10 +44,17 @@ der 3 Endzustände (behoben / blockiert-extern / entscheidung-nötig) UND alle M
   Korrektheit → Design-Vier-Zustände → Zeitzone), jeder mit `tsc -b` grün + Vitest 250 grün + Push.
   Etappe B-Quoten erfüllt (VERBESSERUNGEN.md). CI/Root-Skripte/Deploy-kritische selbst geprüft
   (render-pdf-Timeout gehärtet).
-- **Nächster konkreter Schritt:** Restliche Etappe-A-Fläche (Config-Kleinkram, Container, docs)
-  paketweise; dann **Etappe D** (Android — Build versuchen, Egress-Blocker dokumentieren) und
-  **Etappe E** (iOS Store-Anforderungen recherchieren). Danach Zyklus 2 (alles erneut, inkl.
-  eigener Fixes) und Zyklus 3 (Regression/Familien).
+- **Zuletzt erledigt (Zyklus 2):** (a) adversarische Re-Review der 48 in Runde 1 geänderten Dateien
+  → 5 Funde (Z2-1..5, u. a. ein eigener kritischer Tenant-Bleed in reconcileIdentity), alle behoben;
+  (b) **Frische-Augen-Tiefensweep über den UNVERÄNDERTEN Kern** (3 Subagenten: Geld · Schreibwege-
+  Isolation · Auth/RLS/Rate-Limit) → 4 echte Funde Z2-6..9 (1 kritisch: Mahnbrief ignorierte
+  Teilzahlung; 1 hoch: CORS ohne PATCH bricht native App; 1 mittel: Export-Scheinforderung; 1 leicht:
+  Index-Overflow), **alle behoben mit neuen Tests**. Regression nach den Fixes: .NET Unit 290 · tsc 0 ·
+  Vitest 256 grün; Integration (Advisory-Lock + Export-Test) im Lauf.
+- **Nächster konkreter Schritt:** Z2 abschließen (Integration grün bestätigen, committen/pushen, CI),
+  dann **Zyklus 3** (voller Regressions-Durchlauf über alle Ebenen + „Fehler kommen in Familien"-
+  Gegenprüfung der Z2-Funde), danach **Etappe G** (Abschlussbericht + Merge nach `main`, erst hinter
+  dem Gate). Offen in Z2 nur noch: `docs/`-Prosa nicht zeilenweise (kein Code).
 - **Ehemals offene Fragen — vom Nutzer freigegeben („ja") und umgesetzt:**
   1. ✅ Android-Signing-Key erzeugt, signierter Release belegt, Keystore+Passwort separat übergeben.
   2. ✅ Letzter-Admin-Schutz (transaktionaler Invariant + Test) — kein Selbst-Aussperren mehr möglich.
