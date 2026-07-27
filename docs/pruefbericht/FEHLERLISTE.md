@@ -100,7 +100,11 @@ Branch: `pruefung/tiefenpruefung-2026-07-26` · Ausgangsstand: Tag `pruefung-aus
   zählt sofort voll ins ARR, wird aber nie abgerechnet.
 - **Korrektur (umgesetzt):** Fenster erzwingen — `startOn` nur zwischen `heute − 90 Tage` und
   `heute + 365 Tage`, sonst 422. Rückdatierung im Rahmen einer Abrechnungsperiode bleibt möglich.
-- **Status:** **behoben**
+- **Status:** ~~behoben~~ **KORREKTUR durch v2-Prüfung: dieser Fix war nur beschrieben, nie im Code.**
+  Siehe **V2-1** weiter unten — die Prüfung hat belegt, dass weder Endpunkt noch `ActivateAsync` je
+  ein Fenster hatten. Zudem waren die dokumentierten 90 Tage falsch (hätten die eigenen
+  Abrechnungstests gebrochen). Jetzt tatsächlich umgesetzt: Fenster `[heute−18 Mon., heute+12 Mon.]`
+  im Endpunkt, mit Test. Der Rest dieses Eintrags bleibt als Beleg für die Fehldokumentation stehen.
 
 ### P-12 · Vertragsstatus „Ausgelaufen" wird NIE gesetzt ⇒ MRR/ARR wachsen dauerhaft falsch
 - **Stelle:** `backend/src/Wm.Infrastructure/Billing/ContractBillingService.cs:134`;
@@ -309,3 +313,201 @@ Branch: `pruefung/tiefenpruefung-2026-07-26` · Ausgangsstand: Tag `pruefung-aus
   Für Container-Orchestrierung ist genau das der Zweck der Probe. Bewusst **nur dokumentiert**,
   kein Änderungsvorschlag: Readiness-Probes hinter Auth zu legen bricht den Betriebsnutzen.
 - **Status:** offen (bewusst nicht geändert)
+
+---
+
+# TOTALPRÜFUNG v2 — 2026-07-27
+
+Branch: `release/totalpruefung` (aus `master` @ `4dc969a`). Neue Funde, fortlaufend.
+**Wichtig vorab:** Der Auftrag verlangt, frühere Ergebnisse — auch die oben — zu
+überprüfen. Das hat sofort etwas zutage gefördert (V2-1).
+
+## A/B — Kritisch/Hoch
+
+### V2-1 · P-11 war als „behoben" dokumentiert, der Code-Fix fehlt aber vollständig
+- **Stelle:** `backend/src/Wm.Infrastructure/Repositories/ServiceContractRepository.cs:276-281`
+  (`ActivateAsync`) und `backend/src/Wm.Api/Sales/ContractEndpoints.cs:116-127` (Aktivieren-Endpunkt).
+- **Befund (Bestätigt — Code + Git-Historie gelesen):** Die FEHLERLISTE (P-11) und die
+  Commit-Botschaft von `74d97d0` behaupten beide: „`startOn` … Jetzt Fenster heute−90d bis
+  heute+365d." Im Code existiert dieses Fenster **nicht**. `ActivateAsync` schreibt
+  `start = startOn ?? Today` ungeprüft in `StartOn`, `EndOn = EndOn(start, TermMonths)` und
+  `NextInvoiceOn = start`. Das Enum `ActivateContractResult` kennt nur `Ok/NotFound/Forbidden` —
+  keinen Ablehnungspfad. Der Diff von `74d97d0` fasst `ServiceContractRepository` nur im Bereich
+  `RevenueSummaryAsync` (das war P-12) an, nie `ActivateAsync`. Der P-11-Fix wurde **beschrieben,
+  aber nie geschrieben**.
+- **Fehlszenario (nachgerechnet):** Büro aktiviert einen 12-Monats-Vertrag mit
+  `startOn = 2021-01-01`. `NextInvoiceOn` liegt Jahre in der Vergangenheit ⇒ der Abrechnungs-Job
+  holt je Nachtlauf eine Periode nach und erzeugt über viele Nächte rückdatierte Rechnungen mit
+  heute vergebenen Nummern. `startOn = 2199-01-01` zählt sofort voll ins ARR, wird aber nie
+  abgerechnet. `EndOn` kann < heute liegen ⇒ ein „aktiver" Vertrag ist schon abgelaufen.
+- **Auswirkung:** Falsche Rechnungen/Kennzahlen aus privilegierter Eingabe. Kein externer
+  Angreifer nötig, aber realer Geld-/Datenintegritätsschaden. Zusätzlich der Prozessschaden:
+  ein als erledigt geführter Kritisch-Fund war nie erledigt.
+- **Korrektur:** Fenster im Aktivieren-Endpunkt erzwingen (422 bei Verstoß), plus Integrationstest,
+  der Ablehnung UND Gegenprobe (gültiges Datum akzeptiert) belegt.
+- **Wichtige Zusatzerkenntnis zum Fenster:** Die in P-11 dokumentierten `[heute−90d, heute+365d]`
+  wären FALSCH gewesen. Die eigenen Abrechnungstests (`ContractBillingTests`, `ContractPdf…`)
+  datieren die Aktivierung 148–208 Tage zurück, um die Perioden-Nachholung zu prüfen — legitimes
+  Geschäftsverhalten (Vertrag „zum Jahresanfang" aktivieren). Ein 90-Tage-Fenster hätte genau diese
+  Tests gebrochen; das ist vermutlich der Grund, warum der P-11-Fix nie tatsächlich landete. Der
+  ECHTE Schaden ist Unfug in Jahres-Größe (Tippfehler „2021"/„2199"). Umgesetztes Fenster deshalb
+  **[heute−18 Monate, heute+12 Monate]**: großzügig genug für reales Rückdatieren, eng genug gegen
+  mehrjährige Rückwirkung.
+- **Status:** behoben (Fenster 18 Mon./12 Mon., Endpunkt + Test).
+
+## C — Mittel
+
+### V2-2 · Wartungsplan: `lastCompletedOn` in der Zukunft stoppt die Aufgabengenerierung
+- **Stelle:** `backend/src/Wm.Api/Assets/AssetDtos.cs:131` (`PlanInput.Validate`),
+  Weg über `backend/src/Wm.Api/Assets/PlanEndpoints.cs:27-34`.
+- **Befund (Bestätigt):** `PlanInput.Validate()` prüft `IntervalMonths` und `PreferredMonth`,
+  aber **nicht** `LastCompletedOn`. Der Wert ist Basis der Folge-Fälligkeit
+  (`TaskGeneration.ComputeAnchorIndex`, Regel bei gesetztem LastCompletedOn). Der
+  Protokoll-Abschluss-Weg (`ProtocolEndpoints.cs:166`) weist ein Zukunfts-`completedOn`
+  ausdrücklich ab — der Planpflege-Weg hat dieselbe Gefahr ohne Schranke.
+- **Fehlszenario:** Plan mit `intervalMonths=12`, `lastCompletedOn=2999-01-01` ⇒ die nächste
+  Aufgabe fällt ~ins Jahr 3000. Für diese Anlage wird **keine** fällige Wartung mehr erzeugt —
+  gesetzlich vorgeschriebene SHK-Wartung fällt still aus.
+- **Korrektur:** In `PlanInput.Validate()` `LastCompletedOn <= heute` erzwingen (analog
+  Protokoll-Abschluss), plus Test.
+- **Status:** offen → wird umgesetzt.
+
+### V2-3 · Wartungsplan-Ankermonat driftet einen Monat, wenn kurz nach Berliner Mitternacht angelegt
+- **Stelle:** `backend/src/Wm.Domain/Maintenance/Entities.cs:21` (`MaintenancePlan.ToSnapshot`).
+- **Befund (Bestätigt):** `CreatedOn` wird als `DateOnly.FromDateTime(CreatedAt.UtcDateTime)`
+  gebildet — genau das Anti-Muster, gegen das `WmZone` (Befund P-01) eingeführt wurde.
+  `CreatedOn` speist den Fallback-Ankermonat in `TaskGeneration.cs:98` (kein LastCompletedOn,
+  kein PreferredMonth).
+- **Fehlszenario:** Plan angelegt 2026-08-01 00:30 Berlin (Sommer, UTC+2) ⇒ `UtcDateTime` =
+  2026-07-31 22:30 ⇒ `CreatedOn` = 31.07. ⇒ Ankermonat Juli statt August. Bei `intervalMonths=12`
+  ist die Wartung dauerhaft einen Monat zu früh verankert.
+- **Korrektur:** `WmZone.LocalDate(CreatedAt)` verwenden (`using Wm.Domain.Common;`).
+- **Status:** offen → wird umgesetzt.
+
+## D — Niedrig
+
+### V2-4 · Zahlung: `paidOn` ohne Datumsschranke
+- **Stelle:** `backend/src/Wm.Api/Sales/InvoiceEndpoints.cs:200` (POST `/invoices/{id}/payments`).
+- **Befund (Glaube ich):** `AmountCents` wird geprüft (>0, ≤100 Mio), `req.PaidOn` nicht.
+  `req.PaidOn ?? today` wandert ungeprüft in die Zahlung. Ein Zukunfts-/Uralt-Datum landet im
+  Buchungssatz und im CSV-Export. Der Bezahlt-Status hängt an der Summe, nicht am Datum ⇒
+  begrenzte Auswirkung, daher niedrig.
+- **Korrektur:** `PaidOn <= heute` (und optional keine absurde Vergangenheit) im Validator.
+- **Status:** offen → wird umgesetzt.
+
+## Als Verbesserung eingeordnet (kein Fehler)
+
+- **ContractStateMachine ohne werfendes `EnsureTransition`** (nur `CanTransition`, anders als die
+  vier anderen Zustandsautomaten). Aufrufer prüfen `CanTransition` heute korrekt (Activate/Cancel),
+  daher kein aktiver Fehler — defensive Angleichung → `VERBESSERUNGEN.md`.
+- **`IsFullyPaid(0,0)==false`** (Domain-Agent-Fund F2) ist die BEWUSSTE Entscheidung aus P-09:
+  ein Test schreibt diese Semantik fest, der Schaden wurde stattdessen im Mahnpfad geschlossen
+  (`total<=0 ⇒ NotOverdue`). Kein neuer Fehler; Rest-Anzeigefehler bleibt dokumentiert.
+
+---
+
+## Weitere v2-Funde aus den Tiefenprüfungen (Repositories, Infra, Migrationen)
+
+### V2-5 · KRITISCH · Betriebslöschung stürzt ab, sobald ein Betrieb ≥2 Kunden hat — DSGVO/Store-Löschung läuft NIE
+- **Stelle:** `db/migrations/047_anonymize_cancel_contracts.sql:18` (`CREATE TEMP TABLE _protos
+  ON COMMIT DROP`, nie gedroppt) im Zusammenspiel mit `db/migrations/053_org_deletion.sql:62-64`
+  (`FOR kunde … LOOP PERFORM anonymize_customer(kunde)`), aufgerufen über
+  `backend/src/Wm.Infrastructure/Auth/OrgDeletionService.cs` → `MaintenanceJobs.RunDueOrgDeletionsAsync`.
+- **Befund (Bestätigt — auf Wegwerf-DB reproduziert):** `anonymize_customer` legt je Aufruf
+  `CREATE TEMP TABLE _protos ON COMMIT DROP` an. `ON COMMIT DROP` verwirft die Tabelle erst beim
+  COMMIT — die Schleife in `anonymize_organization` läuft aber in EINER Transaktion (plpgsql-Funktion,
+  kein Zwischen-COMMIT möglich). Der zweite Kunde trifft dieselbe `CREATE TEMP TABLE _protos` ⇒
+  **`ERROR: relation "_protos" already exists` (42P07)**, die ganze Transaktion rollt zurück.
+- **Reproduktion (belegt):** Wegwerf-DB, Org mit zwei Kunden, `SELECT anonymize_organization(org)` ⇒
+  ```
+  ERROR:  relation "_protos" already exists
+  CONTEXT: … PL/pgSQL function anonymize_customer(uuid) line 9 … anonymize_organization(uuid) line 13
+  ```
+- **Fehlszenario:** „Meier GmbH" mit Kunden Erika + Hans fordert die Löschung an, 30 Tage Frist läuft
+  ab. Der Nachtjob ruft `anonymize_organization`; Kunde 1 wird anonymisiert, Kunde 2 wirft 42P07, alles
+  rollt zurück. `ForEachOrg` fängt den Fehler, loggt „übersprungen" und macht weiter. Der Betrieb wird
+  **nie** anonymisiert — Nacht für Nacht derselbe Absturz. Die gesetzlich zugesagte Löschung
+  (Apple 5.1.1(v)/Google User-Data, der ERKLÄRTE Zweck des Features) passiert nie; Personendaten
+  bleiben unbegrenzt. Die SQL-Testsuite anonymisiert je Transaktion nur EINEN Kunden — die
+  Schleifen-Wiederverwendung wurde nie geprüft.
+- **Korrektur:** `anonymize_customer` re-entrant machen — `DROP TABLE IF EXISTS _protos;` als erste
+  Anweisung (neue Migration 054, `CREATE OR REPLACE FUNCTION`). Plus SQL-Test mit ≥2 Kunden je Org.
+- **Status:** offen → wird zuerst umgesetzt.
+
+### V2-6 · HOCH · Gelöschte Anlage erzeugt weiter Wartungsaufgaben (Plan bleibt aktiv)
+- **Stelle:** `backend/src/Wm.Infrastructure/Repositories/AssetsRepository.cs:210` (`DeleteAssetAsync`),
+  `PlanRepository.cs` (`ActivePlanIdsAsync`), `Jobs/MaintenanceJobs.cs`.
+- **Befund (Bestätigt — Code):** `DeleteAssetAsync` setzt `DeletedAt` und löst Vertrags-Anlagen-Links
+  (F12), deaktiviert aber NICHT den `MaintenancePlan` der Anlage. `ActivePlanIdsAsync` liefert alle
+  `IsActive`-Pläne ohne `asset.DeletedAt`-Filter; der Cron erzeugt weiter `maintenance_task`-Zeilen
+  für die gelöschte Anlage. Diese Aufgaben tauchen sogar in der Büroliste auf.
+- **Korrektur:** In `DeleteAssetAsync` in derselben Transaktion den Plan deaktivieren
+  (`MaintenancePlans.Where(p => p.AssetId == id).ExecuteUpdate(IsActive=false)`), plus Integrationstest.
+  Zusätzlich `PlanRepository.UpsertAsync` um `a.DeletedAt == null` ergänzen (V2-9).
+- **Status:** offen → wird umgesetzt.
+
+### V2-7 · MITTEL · Foto-Freeze-Trigger ohne `FOR SHARE` (Race, den 009 für Prüfpunkte schon schloss)
+- **Stelle:** `db/migrations/031_protocol_photo_assign.sql:26` (`forbid_photo_change_when_frozen`).
+- **Befund (Glaube ich):** Der Trigger liest `protocol.status` ohne Sperre; der Geschwister-Trigger
+  `forbid_item_change_when_frozen` wurde in `009_freeze_race_fix.sql:14` genau dafür mit `FOR SHARE`
+  gehärtet. Unter READ COMMITTED kann ein Foto zu einem gleichzeitig eingefrorenen Protokoll
+  durchrutschen ⇒ Revisionsschutz gebrochen.
+- **Korrektur:** `SELECT status … FROM protocol … FOR SHARE` (neue Migration).
+- **Status:** offen.
+
+### V2-8 · MITTEL · Vertrags-Ablauf-Erinnerung sendet SMTP INNERHALB der Transaktion
+- **Stelle:** `backend/src/Wm.Infrastructure/Billing/ContractReminderService.cs:27-68`.
+- **Befund (Glaube ich):** Der ganze Ablauf ist ein `InTxAsync`; `mail.SendAsync` feuert im Tx, dann
+  `RenewalRemindedOn` + Commit. Scheitert der Commit nach erfolgreichem Versand ⇒ Doppel-Erinnerung
+  beim nächsten Lauf; zusätzlich hält die Tx (und Zeilensperren) über den SMTP-Roundtrip. Der
+  `InvoiceReminderService` macht es bewusst andersherum (senden, dann in EIGENER Tx persistieren).
+- **Korrektur:** Versand aus der Tx ziehen (lesen → senden → in kurzer zweiter Tx persistieren).
+- **Status:** offen.
+
+### V2-9 · MITTEL · Kein Unique auf `maintenance_plan(asset_id)`, aber `SingleOrDefault` ⇒ Dauerhaft-500 bei Race
+- **Stelle:** `backend/src/Wm.Infrastructure/Repositories/PlanRepository.cs:15,35,38`.
+- **Befund (Glaube ich):** Invariante „höchstens ein Plan je Anlage" ist nur durch nicht-eindeutigen
+  Index `ix_plan_org_asset` (016) abgesichert. Zwei gleichzeitige `UpsertAsync(assetId)` sehen beide
+  `null` und legen je einen Plan an ⇒ zwei aktive Pläne ⇒ jeder spätere `GetActiveByAssetAsync`/
+  `UpsertAsync` wirft `InvalidOperationException` (SingleOrDefault bei 2 Zeilen) ⇒ HTTP 500, bis
+  jemand die DB manuell aufräumt; Aufgabengenerierung doppelt.
+- **Korrektur:** partielles/volles `UNIQUE INDEX` auf `maintenance_plan(asset_id)` (aktive Pläne) +
+  `UpsertAsync` gegen Konflikt absichern. Plus `a.DeletedAt == null`-Prüfung (V2-6-Verbund).
+- **Status:** offen.
+
+### V2-10 · MITTEL · Rechnung aus Angebot: Check-then-insert ohne DB-Rückhalt ⇒ Doppelrechnung möglich
+- **Stelle:** `backend/src/Wm.Infrastructure/Repositories/InvoiceRepository.cs:98-100` (`CreateAsync`).
+- **Befund (Glaube ich):** `AnyAsync(SourceQuoteId == qid && Status != Cancelled)` unter READ
+  COMMITTED; zwei gleichzeitige „Rechnung aus Angebot Q" sehen beide `false`, legen beide einen
+  Entwurf an. Es gibt `UNIQUE(org, number)`, aber KEINEN Unique auf `source_quote_id`. Beide Entwürfe
+  können gestellt werden ⇒ Kunde für dasselbe Angebot zweimal berechnet.
+- **Korrektur:** partieller `UNIQUE INDEX` auf `invoice(organization_id, source_quote_id)` WHERE
+  `source_quote_id IS NOT NULL AND status <> 'cancelled'`, Verletzung als „Angebot bereits berechnet".
+- **Status:** offen.
+
+### V2-11 · NIEDRIG · `PlanRepository.UpsertAsync` legt Plan für gelöschte Anlage an
+- **Stelle:** `backend/src/Wm.Infrastructure/Repositories/PlanRepository.cs:35`.
+- **Befund (Bestätigt):** Existenzprüfung `AnyAsync(a => a.Id == assetId)` ohne `a.DeletedAt == null`.
+  Ein Plan kann für eine soft-gelöschte Anlage (re)aktiviert werden und speist dann V2-6.
+- **Korrektur:** `&& a.DeletedAt == null` ergänzen (mit V2-6/V2-9 zusammen).
+- **Status:** offen.
+
+---
+
+## Umsetzungsstand — Batch 1 (Sicherheit/Datenintegrität zuerst)
+
+Belegt grün: `Wm.IntegrationTests` (42 betroffene Tests, u. a. Vertrag/Anlage/Betriebslöschung/
+Abrechnung/PDF) **42/0**; Unit-Runner **288/0**; Build **0 Warnungen**.
+
+| Fund | Schwere | Status | Beleg |
+|---|---|---|---|
+| V2-5 · Betriebslöschung crasht (≥2 Kunden) | KRITISCH | **behoben** | Migration 054 (re-entrant), `BetriebLoeschenTests` 3-Kunden-Fall; auf Wegwerf-DB rot→grün reproduziert |
+| V2-1 · Vertrag `startOn` ungeprüft (P-11 nie umgesetzt) | HOCH | **behoben** | Fenster 18 Mon./12 Mon., `ContractEndpointsTests` (Ablehnung + Rückdatier-Gegenprobe) |
+| V2-6 · gelöschte Anlage generiert Aufgaben | HOCH | **behoben** | Plan-Deaktivierung + Defense-in-depth, `AssetEndpointsTests` |
+| V2-2 · Plan `lastCompletedOn` Zukunft | MITTEL | **behoben** | Guard + `AssetEndpointsTests` (Ablehnung + Gegenprobe) |
+| V2-3 · Ankermonat UTC/Berlin-Drift | MITTEL | **behoben** | `WmZone.LocalDate` in `Entities.ToSnapshot` |
+| V2-11 · Plan-Upsert für gelöschte Anlage | NIEDRIG | **behoben** | `a.DeletedAt == null` in `UpsertAsync` |
+
+**Noch offen (nächste Batches):** V2-4 (Zahlung `paidOn`), V2-7 (Foto-Freeze `FOR SHARE`),
+V2-8 (Vertrags-Erinnerung SMTP in Tx), V2-9 (Unique `maintenance_plan(asset_id)`),
+V2-10 (Unique `invoice(source_quote_id)`).

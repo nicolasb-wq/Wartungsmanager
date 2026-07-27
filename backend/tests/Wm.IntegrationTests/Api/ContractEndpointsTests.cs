@@ -181,4 +181,33 @@ public sealed class ContractEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         var resp = await client.PostAsJsonAsync($"/api/v1/contracts/{id}/activate", new { });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);   // Validator.Single ⇒ 422
     }
+
+    [Fact]
+    public async Task Aktivieren_mit_absurdem_Startdatum_wird_abgewiesen_massvolles_Rueckdatieren_bleibt_erlaubt()
+    {
+        // v2-Fund V2-1 (= P-11, dessen Fix nur dokumentiert war): `startOn` steuert EndOn und
+        // NextInvoiceOn. Ein Datum Jahre in der Vergangenheit erzeugte rückwirkende Abrechnung
+        // und einen bereits abgelaufenen „aktiven" Vertrag, eines Jahre voraus bläht das ARR auf.
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var heute = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        async Task<HttpStatusCode> Aktiviere(DateOnly start)
+        {
+            var id = (await (await client.PostAsJsonAsync("/api/v1/contracts", DraftBody(customerId)))
+                .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            return (await client.PostAsJsonAsync($"/api/v1/contracts/{id}/activate",
+                new { startOn = start })).StatusCode;
+        }
+
+        // Unfug: 3 Jahre zurück, 3 Jahre voraus ⇒ beide abgewiesen.
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, await Aktiviere(heute.AddYears(-3)));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, await Aktiviere(heute.AddYears(3)));
+
+        // Gegenprobe: 6 Monate zurück (Vertrag „zum Jahresanfang" aktiviert) ⇒ akzeptiert.
+        // Ohne diese wäre nicht belegt, dass die Ablehnung am ABSURDEN Datum liegt und nicht
+        // daran, dass Rückdatieren generell scheitert (das MUSS möglich bleiben, sonst brächen
+        // die Abrechnungs-Nachhol-Tests).
+        Assert.Equal(HttpStatusCode.OK, await Aktiviere(heute.AddMonths(-6)));
+    }
 }

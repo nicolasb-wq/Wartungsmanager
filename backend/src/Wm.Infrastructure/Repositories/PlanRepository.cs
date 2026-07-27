@@ -23,7 +23,11 @@ public sealed class PlanRepository(WmDbContext ctx)
     /// <summary>Alle aktiven Plan-Ids der aktuellen Org (B7-Generierungsjob).</summary>
     public Task<IReadOnlyList<Guid>> ActivePlanIdsAsync(CancellationToken ct = default)
         => ctx.InTxAsync<IReadOnlyList<Guid>>(async () => await ctx.MaintenancePlans.AsNoTracking()
-            .Where(p => p.IsActive).Select(p => p.Id).ToListAsync(ct), ct);
+            // v2-Fund V2-6 (Verteidigung in der Tiefe): nur Pläne zu NICHT gelöschten Anlagen —
+            // selbst falls je ein aktiver Plan an einer gelöschten Anlage hängen bliebe, erzeugt
+            // der Job für sie keine Aufgaben mehr.
+            .Where(p => p.IsActive && ctx.Assets.Any(a => a.Id == p.AssetId && a.DeletedAt == null))
+            .Select(p => p.Id).ToListAsync(ct), ct);
 
     /// <summary>Upsert: reaktiviert/aktualisiert den Plan der Anlage oder legt ihn an.
     /// null ⇒ Anlage existiert nicht (oder fremde Org). Setzt isActive=true.</summary>
@@ -32,7 +36,9 @@ public sealed class PlanRepository(WmDbContext ctx)
         CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
-            if (!await ctx.Assets.AnyAsync(a => a.Id == assetId, ct))
+            // v2-Fund V2-11: `a.DeletedAt == null` ergänzt — sonst ließe sich ein Plan für eine
+            // soft-gelöschte Anlage (re)aktivieren, der dann wieder Aufgaben erzeugt (V2-6).
+            if (!await ctx.Assets.AnyAsync(a => a.Id == assetId && a.DeletedAt == null, ct))
                 return null;
 
             var plan = await ctx.MaintenancePlans.SingleOrDefaultAsync(p => p.AssetId == assetId, ct);

@@ -26,9 +26,15 @@ public static class PlanEndpoints
 
         api.MapPut("/", async (
             Guid assetId, PlanInput input, PlanRepository repo,
-            MaintenancePlanService planService, CancellationToken ct) =>
+            MaintenancePlanService planService, IClock clock, CancellationToken ct) =>
         {
             if (input.Validate() is { } problem) return problem;
+            // v2-Fund V2-2: `lastCompletedOn` ist Basis der Folge-Fälligkeit. Ein Zukunftsdatum
+            // schöbe die nächste Wartung ins Nirgendwo — für diese Anlage würde nie wieder eine
+            // fällige Aufgabe erzeugt. Der Protokoll-Abschluss weist ein Zukunftsdatum ebenso ab.
+            if (input.LastCompletedOn is { } lc && lc > clock.Today)
+                return Wm.Api.Common.Validator.Single("lastCompletedOn",
+                    "Das Datum der letzten Wartung darf nicht in der Zukunft liegen.");
 
             var plan = await repo.UpsertAsync(
                 assetId, input.IntervalMonths, input.PreferredMonth, input.LastCompletedOn, ct);

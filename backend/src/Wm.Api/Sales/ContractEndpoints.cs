@@ -115,8 +115,29 @@ public static class ContractEndpoints
 
         api.MapPost("/{id:guid}/activate", async (
             Guid id, ActivateContractRequest req, ServiceContractRepository repo, AuditLogger audit,
-            HttpContext http, CancellationToken ct) =>
+            Wm.Domain.Maintenance.Application.IClock clock, HttpContext http, CancellationToken ct) =>
         {
+            // v2-Fund V2-1 (= Erstprüfung P-11, dessen Fix nur dokumentiert, nie umgesetzt war):
+            // `startOn` steuert EndOn UND NextInvoiceOn. Ungeprüft erlaubt ein absurdes Datum weit
+            // in der Vergangenheit (Tippfehler „2021" statt „2026") rückwirkende Abrechnung über
+            // Jahre und ein „aktiver" Vertrag mit bereits vergangenem EndOn; eines weit in der
+            // Zukunft („2199") bläht das ARR auf und wird nie abgerechnet.
+            //
+            // Fenster: 18 Monate zurück bis 12 Monate voraus. BEWUSST großzügig nach hinten —
+            // ein Betrieb aktiviert einen Vertrag durchaus rückwirkend „zum Jahresanfang"
+            // (die Abrechnung holt die fälligen Perioden je Nacht nach). Ein engeres Fenster
+            // (die in P-11 dokumentierten 90 Tage) hätte genau das verboten und die eigenen
+            // Abrechnungstests gebrochen, die 5–7 Monate zurückdatieren — vermutlich der Grund,
+            // warum der P-11-Fix nie tatsächlich landete. Geblockt wird nur der Unfug (Jahre).
+            if (req.StartOn is { } start)
+            {
+                var heute = clock.Today;
+                if (start < heute.AddMonths(-18) || start > heute.AddYears(1))
+                    return Validator.Single("startOn",
+                        "Das Startdatum muss zwischen 18 Monaten in der Vergangenheit und einem Jahr "
+                        + "in der Zukunft liegen.");
+            }
+
             var result = await repo.ActivateAsync(id, req.StartOn, ct);
             if (result == ActivateContractResult.NotFound) return NotFound();
             if (result == ActivateContractResult.Forbidden)

@@ -18,7 +18,11 @@ public class MaintenancePlan : ITenantEntity
     /// <summary>Brücke zur puren Generierungslogik (AP 4.2).</summary>
     public PlanSnapshot ToSnapshot() => new(
         Id, IntervalMonths, PreferredMonth, IsActive, LastCompletedOn,
-        DateOnly.FromDateTime(CreatedAt.UtcDateTime));
+        // v2-Fund V2-3: NICHT DateOnly.FromDateTime(CreatedAt.UtcDateTime) — das ist genau das
+        // UTC-vs-Berlin-Anti-Muster, gegen das WmZone (P-01) eingeführt wurde. CreatedOn speist
+        // den Fallback-Ankermonat (TaskGeneration); ein Plan, der kurz nach Berliner Mitternacht
+        // am Monatsersten angelegt wird, verankerte sonst dauerhaft einen Monat zu früh.
+        WmZone.LocalDate(CreatedAt));
 }
 
 public class MaintenanceTask : ITenantEntity

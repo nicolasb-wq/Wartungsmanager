@@ -201,6 +201,61 @@ public sealed class BetriebLoeschenTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Betrieb_mit_mehreren_Kunden_wird_vollstaendig_anonymisiert()
+    {
+        // v2-Fund V2-5: `anonymize_organization` ruft `anonymize_customer` in EINER Transaktion
+        // je Kunde auf. Weil jeder Aufruf `CREATE TEMP TABLE _protos ON COMMIT DROP` anlegte
+        // (und `ON COMMIT DROP` erst beim Commit greift), warf der ZWEITE Kunde 42P07
+        // („relation _protos already exists") und die ganze Löschung rollte zurück. Ein realer
+        // Betrieb hat immer mehr als einen Kunden — die Store-/DSGVO-Pflicht-Löschung lief also
+        // NIE durch. Der bestehende Test legte nur EINEN Kunden an und verfehlte das.
+        //
+        // Dieser Test legt DREI Kunden an. Vor der Migration 054 wirft der Lauf (bzw. liefert
+        // keine Löschung); mit dem Fix werden alle drei anonymisiert.
+        var (c, orgId) = await RegisterAsync();
+
+        var ids = new List<Guid>();
+        foreach (var n in new[] { "Erika Beispiel", "Hans Muster", "Petra Probe" })
+        {
+            var kunde = await IdAsync(c, "/api/v1/customers",
+                new { displayName = n, email = $"{Guid.NewGuid():N}@example.de", emailConsent = true });
+            await IdAsync(c, $"/api/v1/customers/{kunde}/properties",
+                new { label = "Objekt", street = "Musterweg 3", postalCode = "20095", city = "Hamburg" });
+            ids.Add(kunde);
+        }
+
+        (await AntragAsync(c, Betrieb)).EnsureSuccessStatusCode();
+
+        var heute = DateOnly.FromDateTime(DateTime.UtcNow);
+        await using (var ctx = Fx.CreateContext(new TenantContext { OrganizationId = orgId }))
+        {
+            var svc = new Wm.Infrastructure.Auth.OrgDeletionService(
+                ctx, new TenantContext { OrganizationId = orgId });
+            // Muss ECHT durchlaufen (true). Vor dem Fix warf der zweite Kunde 42P07.
+            Assert.True(await svc.ExecuteIfDueAsync(heute.AddDays(31)));
+        }
+
+        await using (var ctx = Fx.CreateContext(new TenantContext { OrganizationId = orgId }))
+        {
+            await TestData.InTx(ctx, async () =>
+            {
+                var org = await ctx.Organizations.IgnoreQueryFilters().SingleAsync(o => o.Id == orgId);
+                Assert.Equal("Gelöschter Betrieb", org.Name);
+                Assert.True(org.DeletedAt is not null);
+
+                // ALLE drei Kunden anonymisiert — nicht nur der erste (vor dem Fix wäre höchstens
+                // einer durchgekommen, tatsächlich rollte alles zurück).
+                foreach (var id in ids)
+                {
+                    var k = await ctx.Customers.IgnoreQueryFilters().SingleAsync(x => x.Id == id);
+                    Assert.Equal("Gelöschter Kunde", k.DisplayName);
+                    Assert.Null(k.Email);
+                }
+            });
+        }
+    }
+
+    [Fact]
     public async Task Nach_der_Loeschung_ist_keine_Anmeldung_mehr_moeglich()
     {
         var email = $"loesch-{Guid.NewGuid():N}@test.de";

@@ -21,6 +21,52 @@ public sealed class AssetEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Anlage_loeschen_deaktiviert_ihren_Wartungsplan()
+    {
+        // v2-Fund V2-6: `DeleteAssetAsync` löschte die Anlage (Soft-Delete), ließ ihren
+        // Wartungsplan aber AKTIV. `ActivePlanIdsAsync` lieferte ihn weiter, und der
+        // Generierungs-Job erzeugte Nacht für Nacht neue Wartungsaufgaben für eine gelöschte
+        // Anlage. Nach dem Fix ist der Plan mit der Anlage deaktiviert.
+        var (client, _, propId) = await SeedCustomerProperty();
+        var assetId = await IdOf(await client.PostAsJsonAsync($"/api/v1/properties/{propId}/assets",
+            new { label = "Therme mit Plan" }));
+
+        // Plan anlegen ⇒ aktiv (GET liefert 200).
+        (await client.PutAsJsonAsync($"/api/v1/assets/{assetId}/plan",
+            new { intervalMonths = 12, preferredMonth = (int?)null, lastCompletedOn = (DateOnly?)null }))
+            .EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/assets/{assetId}/plan")).StatusCode);
+
+        // Anlage löschen.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/assets/{assetId}")).StatusCode);
+
+        // Der aktive Plan ist weg (deaktiviert) ⇒ GET 404. Damit fällt er auch aus
+        // ActivePlanIdsAsync und der Job erzeugt keine Aufgaben mehr für die tote Anlage.
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/assets/{assetId}/plan")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Wartungsplan_mit_Zukunfts_Datum_der_letzten_Wartung_wird_abgewiesen()
+    {
+        // v2-Fund V2-2: `lastCompletedOn` ist Basis der Folge-Fälligkeit. Ein Zukunftsdatum
+        // schöbe die nächste Wartung ins Nirgendwo — keine fällige Aufgabe würde je erzeugt.
+        var (client, _, propId) = await SeedCustomerProperty();
+        var assetId = await IdOf(await client.PostAsJsonAsync($"/api/v1/properties/{propId}/assets",
+            new { label = "Therme" }));
+        var morgen = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(2));
+
+        var abgelehnt = await client.PutAsJsonAsync($"/api/v1/assets/{assetId}/plan",
+            new { intervalMonths = 12, preferredMonth = (int?)null, lastCompletedOn = morgen });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, abgelehnt.StatusCode);
+
+        // Gegenprobe: ein vergangenes Datum wird angenommen.
+        var gestern = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-2));
+        var ok = await client.PutAsJsonAsync($"/api/v1/assets/{assetId}/plan",
+            new { intervalMonths = 12, preferredMonth = (int?)null, lastCompletedOn = gestern });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+    }
+
+    [Fact]
     public async Task Objekt_Raum_Anlage_Kette()
     {
         var (client, custId, propId) = await SeedCustomerProperty();

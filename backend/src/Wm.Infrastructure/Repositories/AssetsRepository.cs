@@ -218,6 +218,11 @@ public sealed class AssetsRepository(WmDbContext ctx)
             // Review-Fix F12: Verknüpfungen zu Wartungsverträgen entfernen — sonst blieben verwaiste
             // Zeilen (Anlage aus der Abdeckung verschwunden, aber Link bleibt) für immer liegen.
             await ctx.ServiceContractAssets.Where(l => l.AssetId == id).ExecuteDeleteAsync(ct);
+            // v2-Fund V2-6: den Wartungsplan der Anlage deaktivieren. Sonst liefert
+            // ActivePlanIdsAsync ihn weiter, und der Generierungs-Job legt Nacht für Nacht neue
+            // Wartungsaufgaben für eine GELÖSCHTE Anlage an (die dann in der Büroliste auftauchen).
+            await ctx.MaintenancePlans.Where(p => p.AssetId == id && p.IsActive)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.IsActive, false), ct);
             await ctx.SaveChangesAsync(ct);
             return AssetDeleteOutcome.Deleted;
         }, ct);
