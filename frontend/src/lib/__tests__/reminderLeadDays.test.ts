@@ -22,6 +22,11 @@ describe('parseLeadDays (ADR-0048)', () => {
   it('mehr als 5 Stufen ⇒ null', () => {
     expect(parseLeadDays('30,20,14,7,2,1')).toBeNull()
   })
+  it('hex/exponential werden NICHT als Tageszahl akzeptiert', () => {
+    expect(parseLeadDays('0x10')).toBeNull()   // Number('0x10') wäre 16
+    expect(parseLeadDays('1e1')).toBeNull()    // Number('1e1') wäre 10
+    expect(parseLeadDays('7, 0x2')).toBeNull()
+  })
   it('formatLeadDays ist die Umkehrung fürs Feld', () => {
     expect(formatLeadDays([7, 2, 1])).toBe('7, 2, 1')
   })

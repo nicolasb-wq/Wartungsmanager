@@ -78,7 +78,8 @@ export default function Einsatzplan() {
 
       {board.length > 0 && mode === 'week' && <WeekGrid board={board} days={days} />}
       {board.length > 0 && mode === 'day' && <DayList board={board} />}
-      {board.length === 0 && !tasksQ.isPending && !techsQ.isPending && (
+      {board.length === 0 && !tasksQ.isPending && !techsQ.isPending
+        && !tasksQ.isError && !techsQ.isError && (
         <p className="mt-4 text-sm text-(--color-ink-muted)">Keine aktiven Techniker.</p>
       )}
     </section>

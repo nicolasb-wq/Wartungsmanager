@@ -101,8 +101,9 @@ export default function Verkaufschancen() {
               <StatusBadge tone={DEFECT_TONE[d.status]} label={STATUS_LABEL[d.status]} testid="chance-status" />
             ) : (
               <select value={d.status} aria-label="Status der Verkaufschance ändern"
+                disabled={setStatus.isPending}
                 onChange={(e) => setStatus.mutate({ id: d.id, status: e.target.value as DefectStatus })}
-                className="rounded border border-(--color-line) bg-(--color-surface) px-2 py-1 text-sm">
+                className="rounded border border-(--color-line) bg-(--color-surface) px-2 py-1 text-sm disabled:opacity-50">
                 {/* aktueller Status + NUR erlaubte Ziele — verbotene Übergänge
                     (z. B. open→done ohne Angebot) liefe gegen das echte Backend
                     auf 409; die UI bietet sie gar nicht erst an. */}

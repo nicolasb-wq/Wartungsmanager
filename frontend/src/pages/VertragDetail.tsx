@@ -137,7 +137,10 @@ export default function VertragDetail() {
       </div>
       {pdfError !== null && <p role="alert" className="mt-2 text-sm text-(--color-overdue)">{pdfError}</p>}
       {billNow.isSuccess && !billNow.isPending && (
-        <p role="status" className="mt-2 text-sm text-(--color-ok)">Rechnung erstellt ✓ Nächste Abrechnung: {formatDate(c.nextInvoiceOn)}</p>
+        // Den FRISCHEN Wert aus dem Mutations-Ergebnis lesen, nicht `c.nextInvoiceOn`:
+        // letzteres ist bis zum Refetch noch der Vor-Abrechnungs-Wert und zeigte
+        // sonst das gerade abgerechnete Datum als „nächste Abrechnung".
+        <p role="status" className="mt-2 text-sm text-(--color-ok)">Rechnung erstellt ✓ Nächste Abrechnung: {formatDate(billNow.data.nextInvoiceOn)}</p>
       )}
       {/* Zweitprüfung Etappe 1 (Z-17): `find(Boolean)` über drei Fehlerobjekte nahm immer den
           ERSTEN, der gesetzt war — React Query behält error aber bis zum nächsten Erfolg DIESER
