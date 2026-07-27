@@ -16,6 +16,7 @@ using Wm.Api.Auth;
 using Wm.Api.Common;
 using Wm.Api.Crm;
 using Wm.Api.Defects;
+using Wm.Api.Diagnostics;
 using Wm.Api.Feed;
 using Wm.Api.Jobs;
 using Wm.Api.Protocols;
@@ -236,6 +237,10 @@ static bool IsReschedulePath(HttpContext c) =>
 // zählt der Feed in dieselbe (großzügige) Pro-IP-Partition wie die Auth-Pfade.
 static bool IsFeedPath(HttpContext c) =>
     (c.Request.Path.Value ?? "").StartsWith("/feed/", StringComparison.Ordinal);
+// Anonyme Client-Fehlermeldungen (ErrorBoundary): pro-IP eng begrenzt, damit ein
+// dauercrashender oder böswilliger Client das Server-Log nicht flutet.
+static bool IsClientErrorPath(HttpContext c) =>
+    (c.Request.Path.Value ?? "").StartsWith("/api/v1/client-errors", StringComparison.Ordinal);
 static string ClientIp(HttpContext c) =>
     c.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
@@ -267,6 +272,13 @@ builder.Services.AddRateLimiter(limiter =>
                     _ => new FixedWindowRateLimiterOptions
                     {
                         PermitLimit = feedIpPermit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
+                    })
+                // Client-Fehlermeldungen: enges Pro-IP-Fenster (Log-Flut-Schutz).
+                : IsClientErrorPath(c)
+                ? RateLimitPartition.GetFixedWindowLimiter("clienterr-ip:" + ClientIp(c),
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
                     })
                 : RateLimitPartition.GetNoLimiter("open")),
         // (2) eng pro Konto — nur wenn die Peek-Middleware eine E-Mail hinterlegt hat
@@ -310,7 +322,10 @@ app.Use(async (ctx, next) =>
     // App nicht einmal erfahren, dass sie zu alt ist (bzw. der HEALTHCHECK bräche).
     var p = ctx.Request.Path.Value ?? "";
     var exempt = p.StartsWith("/api/version", StringComparison.Ordinal)
-                 || p.StartsWith("/health", StringComparison.Ordinal);
+                 || p.StartsWith("/health", StringComparison.Ordinal)
+                 // Client-Fehlermeldungen sollen NIE an ihrer eigenen Vorbedingung scheitern
+                 // (eine abstürzende, evtl. veraltete App muss den Absturz melden können).
+                 || p.StartsWith("/api/v1/client-errors", StringComparison.Ordinal);
     // Floor PER REQUEST aus der Config lesen (nicht build-time gecacht) — so greifen
     // auch Test-/ENV-Overrides sicher. ENV: Client__MinVersion, Default 0.0.0 (sperrt nie).
     var minClientVersion = ctx.RequestServices.GetService<IConfiguration>()?["Client:MinVersion"] ?? "0.0.0";
@@ -429,6 +444,7 @@ Wm.Api.Reports.ReportsEndpoints.MapReportsEndpoints(app);   // D4 (ADR-0065): Au
 Wm.Api.Inventory.MaterialEndpoints.MapMaterialEndpoints(app);   // D3 (ADR-0066): Lager
 app.MapJobEndpoints();
 app.MapFeedEndpoints();
+app.MapClientErrorsEndpoints();   // FE-L15: anonyme Client-Render-Fehler ins Server-Log
 app.MapRescheduleEndpoints();   // ADR-0049: login-loses Verschieben (öffentlich)
 app.MapCsvEndpoints();
 
