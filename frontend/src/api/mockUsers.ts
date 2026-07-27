@@ -40,8 +40,25 @@ export function createMockOrgSettings(): OrgSettingsApi {
       demoOrg.smallBusiness = settings.smallBusiness
       return { ...demoOrg }
     },
+
+    // Z-25: Löschantrag im Demo-Modus — vollständig nachspielbar, aber ohne echte Folgen.
+    // Der Zustand lebt im Modul, damit Beantragen → Banner → Widerruf sichtbar wird.
+    async deletionState() { return { ...demoLoeschung, orgName: DEMO_BETRIEB, graceDays: 30 } },
+    async requestDeletion(confirmName: string) {
+      if (confirmName.trim() !== DEMO_BETRIEB) throw new Error('Name stimmt nicht')
+      const wirksam = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10)
+      demoLoeschung = { requestedAt: new Date().toISOString(), effectiveOn: wirksam, pending: true }
+      return { effectiveOn: wirksam, graceDays: 30 }
+    },
+    async cancelDeletion() {
+      demoLoeschung = { requestedAt: null, effectiveOn: null, pending: false }
+    },
   }
 }
+
+const DEMO_BETRIEB = 'Demo-Betrieb'
+let demoLoeschung: { requestedAt: string | null; effectiveOn: string | null; pending: boolean } =
+  { requestedAt: null, effectiveOn: null, pending: false }
 
 // D1c: Absenderangaben des Betriebs (Demo). Vorbefüllt, damit das Angebots-PDF
 // in der Vorführung gleich einen echten Absender trägt.

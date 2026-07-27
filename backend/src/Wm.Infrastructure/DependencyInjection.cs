@@ -107,6 +107,7 @@ public static class DependencyInjection
         services.AddScoped<AuthService>();
         services.AddScoped<UserService>();          // AP 2.x: Benutzerverwaltung (admin-only)
         services.AddScoped<OrgSettingsService>();   // D4: Versand-/Testmodus-Einstellungen (admin-only)
+        services.AddScoped<OrgDeletionService>();   // Z-25: Konto-/Betriebslöschung (admin-only, 30 Tage Frist)
         services.AddScoped<CompanyProfileService>();   // D1c: Absenderangaben (admin-only)
         services.AddScoped<LegalTextsService>();        // A3: Rechtstexte (admin-only)
         return services;

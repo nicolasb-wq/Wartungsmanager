@@ -29,6 +29,8 @@ Jede Zeile nennt, **womit** sie belegt ist. Nichts steht hier, weil es plausibel
 | Offline-Speicher übersteht eine gescheiterte oder geschlossene IndexedDB-Verbindung | 5 neue Vitest-Tests (Z-26); gegen den alten Code 4 davon rot |
 | Offline-Start nutzt die gecachte Vorlage, egal warum der Abruf scheiterte | 2 neue Komponententests (Z-29); gegen den alten Code 1 davon rot |
 | Keine zwei Knöpfe mit gleichem Namen auf einer Seite (Screenreader + Testbarkeit) | statische Prüfung über alle Seiten (Z-30); rot mit wieder eingebauter Dublette |
+| **Konto- und Betriebslöschung in der App** (Store-Pflicht Apple + Google) | 7 Integrationstests + `konto-loeschen-e2e` im echten Browser (Z-25) |
+| **Verschiebe-Link läuft ab und lässt sich widerrufen** | 11 Unit- + 7 Integrationstests (Z-5); Mutationsprobe für den Widerruf |
 
 ### Mandantentrennung
 
@@ -101,8 +103,6 @@ Abschnitt 10, und `ZWEITPRUEFUNG.md`, Etappe 6.
 
 | Punkt | Warum ich es nicht entschieden habe |
 |---|---|
-| **Z-25: Konto-Löschung in der App** | Ablehnungsgrund bei Apple **und** Google. Unumkehrbare Funktion, Datenmodell-Änderung, und die Abwägung „löschen gegen aufbewahren" (GoBD, 10 Jahre für Rechnungen) gehört dem Betreiber. Empfehlung liegt vor (`IOS-UEBERGABE.md`) — sag Bescheid, dann baue ich sie. |
-| **Z-5 (aus der Erstprüfung): Ablauf + Widerruf für den Verschiebe-Token** | Braucht eine Übergangsfrist, in der beide Token-Formate gelten. Entscheidung war „umsetzen mit Übergangsfrist", noch nicht gebaut. |
 | age-Verschlüsselung der Backups ja/nein | Verlorene private Identität = unlesbare Backups. Das ist deine Risikoentscheidung. |
 | Play App Signing aktivieren | Empfehlung: **ja**. Ohne ist ein verlorener Schlüssel das Ende dieser App-Eintragung. |
 
@@ -144,5 +144,6 @@ Für den **Webbetrieb** stimmt es: es fehlen Server, Domain und ein SMTP-Zugang.
 belegt, und die Generalprobe hat den Weg bis zum gerenderten PDF durchgespielt.
 
 Für die **App-Stores** stimmt es nicht ganz. Zwei Dinge fehlen unabhängig von Hardware:
-die **Konto-Löschung** (Z-25, Ablehnungsgrund bei beiden Stores) und der **bewiesene
-Android-Build**. Beides steht in Liste 2, nicht in Liste 1 — genau deshalb gibt es diese Trennung.
+der **bewiesene Android-Build** (die Egress-Richtlinie dieser Umgebung sperrt den AGP-Host).
+Die Konto-Löschung (Z-25) war der zweite Punkt und ist **erledigt** — sie steht jetzt mit Beleg
+in Liste 1.

@@ -56,5 +56,16 @@ public class Organization
     public string? LegalImpressum { get; set; }
     public string? LegalDatenschutz { get; set; }
     public string? LegalAgb { get; set; }
+    /// <summary>
+    /// Z-25 — Löschantrag des Betreibers (Migration 053). Apple 5.1.1(v) und die Google
+    /// User-Data-Policy verlangen die Löschung IN DER APP; „deaktivieren" genügt nicht.
+    /// Der Antrag läuft mit 30 Tagen Frist — Schutz vor dem Fehlklick und davor, dass ein
+    /// übernommenes Konto in derselben Minute unwiederbringlich zerstört wird.
+    /// </summary>
+    public DateTimeOffset? DeletionRequestedAt { get; set; }
+    public Guid? DeletionRequestedBy { get; set; }
+    public DateOnly? DeletionEffectiveOn { get; set; }
+    /// <summary>Gesetzt = die Anonymisierung ist ausgeführt, der Betrieb ist erledigt.</summary>
+    public DateTimeOffset? DeletedAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }

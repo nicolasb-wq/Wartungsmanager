@@ -29,7 +29,15 @@ const auth = () => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'applica
 // WICHTIG: OHNE Versionsnummer öffnen — sonst könnte dieser Test-Zugriff die DB
 // mit falschem Schema anlegen und die App-Stores zerstören. Die App bestimmt das
 // Schema; wir lesen nur, wenn der Store schon existiert.
-const readsTasks = (page) => page.evaluate(() => new Promise((res) => {
+const readsTasks = (page) => page.evaluate(async () => {
+  // Z-31: `indexedDB.open(name)` OHNE Version legt eine NICHT vorhandene Datenbank bei
+  // Version 1 an — ganz ohne Stores. Genau das, was der Kommentar oben verhindern wollte.
+  // Gewinnt die Sonde das Rennen gegen die App, muss die App anschliessend von 1 auf 6
+  // hochziehen, und solange die Sonden-Verbindung noch offen ist, ist dieses Upgrade
+  // BLOCKIERT. Deshalb: erst nachsehen, ob es die Datenbank überhaupt gibt.
+  const vorhanden = (await indexedDB.databases()).some((d) => d.name === 'wm-offline')
+  if (!vorhanden) return -1        // noch nicht bereit — die Schleife draussen wartet
+  return new Promise((res) => {
   const r = indexedDB.open('wm-offline')
   r.onsuccess = () => {
     const db = r.result
@@ -41,7 +49,8 @@ const readsTasks = (page) => page.evaluate(() => new Promise((res) => {
     t.onerror = () => fertig(-1)
   }
   r.onerror = () => res(-1)
-}))
+  })
+})
 
 try {
   // 1) Seed: Betrieb → Kunde → Objekt → Anlage → fälliger Task

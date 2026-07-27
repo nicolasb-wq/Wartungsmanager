@@ -384,6 +384,11 @@ if (jobsEnabled)
         "contract-billing", j => j.RunContractBillingAsync(CancellationToken.None), "0 4 * * *");
     recurring.AddOrUpdate<Wm.Infrastructure.Jobs.MaintenanceJobs>(   // ADR-0076 P9: Ablauf-/Kündigungs-Erinnerung
         "contract-expiry-reminders", j => j.RunContractExpiryRemindersAsync(CancellationToken.None), "0 5 * * *");
+    // Z-25: fällige Löschanträge ausführen. Bewusst NACH den anderen Jobs (6 Uhr) — so
+    // laufen Rechnungsstellung und Erinnerungen für den letzten Tag noch durch, bevor der
+    // Betrieb anonymisiert wird.
+    recurring.AddOrUpdate<Wm.Infrastructure.Jobs.MaintenanceJobs>(
+        "org-deletions", j => j.RunDueOrgDeletionsAsync(CancellationToken.None), "0 6 * * *");
 }
 
 // Stufe-1: Versions-/Kompatibilitäts-Handshake (UNVERSIONIERT, anonym, stabil).
@@ -404,6 +409,7 @@ app.MapAuthEndpoints();
 app.MapMeEndpoints();
 app.MapUserEndpoints();
 app.MapOrgSettingsEndpoints();
+app.MapOrgDeletionEndpoints();   // Z-25: Konto-/Betriebslöschung (Store-Pflicht bei Apple und Google)
 app.MapCompanyEndpoints();   // D1c: Absenderangaben des Betriebs (admin-only)
 app.MapLegalEndpoints();     // A3: Rechtstexte des Betriebs (admin-only)
 app.MapAuditEndpoints();

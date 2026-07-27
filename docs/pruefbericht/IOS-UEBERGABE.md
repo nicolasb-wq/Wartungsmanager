@@ -12,47 +12,44 @@ im Repo bewusst nicht. Das ist keine Lücke im Projekt, sondern Apples Plattform
 
 ---
 
-## ⛔ ZUERST: ein Blocker, der BEIDE Stores betrifft
+## ✅ ERLEDIGT: der Blocker, der BEIDE Stores betraf
 
-**Die App erlaubt Selbstregistrierung, bietet aber keine Möglichkeit, das eigene Konto zu löschen.**
+**Die App bietet die Konto- und Betriebslöschung jetzt in der App an** (Befund Z-25, umgesetzt
+in Etappe 6). Das war der einzige Punkt, der eine Einreichung unabhängig von Hardware blockiert
+hätte.
 
-Beide Stores verlangen genau das, und zwar seit Jahren:
-
-| Store | Regel | Seit |
+| Store | Regel | Erfüllt durch |
 |---|---|---|
-| Apple | App Store Review Guideline **5.1.1(v)** — wer Kontoerstellung anbietet, muss die Löschung **in der App** anbieten. Deaktivieren oder Sperren genügt ausdrücklich **nicht**. | 30. Juni 2022 |
-| Google | **User Data policy** — Löschung in der App **und** über eine Webseite, deren Link im Data-Safety-Formular eingetragen wird. „Deaktivieren/Einfrieren" gilt nicht. | Durchsetzung ab 15. April 2024 |
+| Apple | Review Guideline **5.1.1(v)** — wer Kontoerstellung anbietet, muss die Löschung **in der App** anbieten. Deaktivieren genügt ausdrücklich nicht. | Einstellungen → „Betrieb und Konto löschen" |
+| Google | **User Data policy** — Löschung in der App **und** über eine Webseite, deren Link im Data-Safety-Formular steht. | Dieselbe Seite: die Anwendung läuft im Browser. **Link fürs Formular: `https://DEINE-DOMAIN/einstellungen`** |
 
-**Nachgeprüft im Code:** Es gibt keinen Endpunkt und keine Oberfläche dafür. Alle `MapDelete`-Routen
-betreffen Fotos, Kunden, Anlagen, Pläne und Zahlungen — nicht das eigene Konto oder den Betrieb.
+**So funktioniert es (Variante A — Anonymisierung statt Löschung):**
 
-**Das ist kein Schönheitsfehler, sondern ein Einreichungshindernis.** Die App würde in der Prüfung
-abgelehnt, bei Apple wie bei Google.
+1. Admin öffnet Einstellungen → „Betrieb und Konto löschen".
+2. Bestätigung durch **zeichengenaues Eintippen des Betriebsnamens** — bewusst kein Ja/Nein-Dialog.
+3. **30 Tage Widerrufsfrist.** Der Betrieb arbeitet in dieser Zeit normal weiter, ein Banner zeigt
+   den Stichtag, ein Klick widerruft. Die Frist schützt vor dem Fehlklick **und** davor, dass ein
+   übernommenes Konto in derselben Minute unwiederbringlich zerstört wird.
+4. Am Stichtag anonymisiert der Nachtjob: Nutzer (Anmeldung unmöglich), Kunden, Objekte,
+   Protokolle, Fotos, Betriebsdaten. **Rechnungsbelege bleiben** in aufbewahrungspflichtiger Form
+   ohne Personenbezug.
 
-**Was dem im Weg steht — und deshalb eine Entscheidung braucht:** „Alles löschen" ist hier nicht
-zulässig. Rechnungen unterliegen der Aufbewahrungspflicht (GoBD, §147 AO — üblicherweise 10 Jahre),
-und die Freeze-Trigger der Datenbank verhindern das Ändern gestellter Rechnungen bewusst.
-Google erlaubt genau dafür eine Ausnahme, **wenn man sie offenlegt**: Daten dürfen aus
-regulatorischen Gründen aufbewahrt werden, sofern die Aufbewahrung klar benannt wird.
+**Was du für das Data-Safety-Formular bei Google brauchst:**
 
-**Meine Empfehlung (Variante A):** derselbe Weg, den das Projekt für Kundendaten schon geht —
-Anonymisierung statt Löschung, hier auf Betriebsebene:
+- Löschweg in der App: ja, Einstellungen → Betrieb und Konto löschen.
+- Webseiten-Link: `https://DEINE-DOMAIN/einstellungen`.
+- **Offenlegen, dass Daten teilweise aufbewahrt werden:** „Rechnungsbelege werden aus
+  steuerrechtlichen Gründen (GoBD, §147 AO) für die gesetzliche Aufbewahrungsfrist in
+  anonymisierter Form aufbewahrt." Google erlaubt diese Ausnahme ausdrücklich — **aber nur, wenn
+  sie genannt wird.** Ohne diese Angabe ist die Angabe unvollständig.
 
-1. In den Einstellungen „Betrieb und Konto löschen" (nur Admin, mit Tippbestätigung des
-   Betriebsnamens).
-2. Sofort: alle Anmeldungen widerrufen, der Betrieb ist gesperrt, 30 Tage Widerrufsfrist
-   (Schutz vor Fehlklick und vor einem übernommenen Konto).
-3. Nach Ablauf: personenbezogene Daten anonymisieren (Nutzer, Kunden, Objekte, Protokolle,
-   Mängelfotos werden gelöscht), Rechnungsbelege bleiben in aufbewahrungspflichtiger Form ohne
-   Personenbezug.
-4. Eine Seite unter der öffentlichen Domain, die dasselbe ohne App-Installation auslöst (Play
-   verlangt diesen Link).
-5. Was aufbewahrt wird und wie lange, steht in der Datenschutzerklärung und im Löschdialog.
+**Was du noch selbst tun musst:** die Aufbewahrung in **deiner Datenschutzerklärung** benennen.
+*Ich bin kein Anwalt* — die Fristen und die Formulierung gehören fachlich abgesegnet. Der Text im
+Löschdialog nennt sie bereits, die Datenschutzerklärung ist deine.
 
-**Ich habe das NICHT umgesetzt** — es ist eine unumkehrbare Löschfunktion, sie ändert das Datenmodell
-(Status am Betrieb, Löschfrist), und die Abwägung Aufbewahrung gegen Löschung ist eine Entscheidung
-des Betreibers, nicht des Prüfers. *Ich bin kein Anwalt*; die Fristen und die Formulierung gehören
-fachlich abgesegnet. Sag Bescheid, dann baue ich Variante A.
+**Belegt durch:** 7 Integrationstests gegen echte API und Datenbank (Frist, Widerruf, falscher
+Name, Rollen, Mandantentrennung, Ausführung, keine Anmeldung danach) und einen Browser-E2E, der
+genau den Weg geht, den ein Store-Prüfer gehen würde.
 
 ---
 

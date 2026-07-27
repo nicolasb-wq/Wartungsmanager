@@ -29,11 +29,18 @@ function openDb(): Promise<IDBDatabase> {
     }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
-    // 'blocked' feuert, wenn eine ältere Verbindung das Schema-Upgrade festhält. Ohne diesen
-    // Zweig bliebe das Promise EWIG hängen (weder success noch error) — und mit ihm jeder
-    // Aufrufer, der auf den Cache wartet. Ein Fehlschlag ist hier besser als ein Hänger: der
-    // Aufrufer kann darauf reagieren, und der nächste Zugriff öffnet neu (siehe IdbStore.db()).
-    req.onblocked = () => reject(new Error('IndexedDB blockiert: ältere Verbindung offen'))
+    // 'blocked' feuert, wenn eine ÄLTERE Verbindung das Schema-Upgrade festhält — im Betrieb
+    // typischerweise ein zweiter, noch offener Tab mit der vorherigen App-Version nach einem
+    // Deploy. Ohne diesen Zweig bliebe das Promise EWIG hängen (weder success noch error), und
+    // mit ihm jeder Aufrufer, der auf den Cache wartet.
+    //
+    // Sofort abzulehnen wäre aber genauso falsch: die blockierende Verbindung verschwindet
+    // meist von selbst (der andere Tab wird geschlossen oder gibt die Verbindung frei), und
+    // dann feuert `onsuccess` doch noch. Deshalb eine kurze Gnadenfrist — danach aufgeben,
+    // damit der Aufrufer reagieren kann. Der nächste Zugriff öffnet ohnehin neu (IdbStore.db()).
+    req.onblocked = () => {
+      setTimeout(() => reject(new Error('IndexedDB blockiert: ältere Verbindung offen')), 3000)
+    }
   })
 }
 

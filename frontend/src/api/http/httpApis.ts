@@ -8,7 +8,7 @@ import type {
   ChecklistItemTemplate,
   BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, Customer, CustomerInput, CustomersApi,
   DefectRow, DefectStatus, FeedApi, ImportResult, MaintenancePlan, MaintenancePlanInput,
-  JobsApi, MaintenanceTask, Me, MeApi, OrgSettings, OrgSettingsApi, Paged, Property, PropertyInput,
+  JobsApi, MaintenanceTask, Me, MeApi, OrgDeletionState, OrgSettings, OrgSettingsApi, Paged, Property, PropertyInput,
   DigestPreview, Protocol, ProtocolItem, ProtocolsApi, ReminderRun, RescheduleApi, RescheduleView,
   RetentionInfo, Room, TasksApi, Technician, TechnicianMessage, TechnicianOverview, TechniciansApi,
   UserInput, UserRole, UsersApi, UserRow, WartungsPhoto,
@@ -110,6 +110,12 @@ export function createHttpOrgSettings(): OrgSettingsApi {
   return {
     get: () => apiFetch<OrgSettings>('/org/settings'),
     update: (settings: OrgSettings) => apiFetch<OrgSettings>('/org/settings', { method: 'PUT', body: settings }),
+    // Z-25: Konto-/Betriebslöschung (Pflicht für App Store und Play Store).
+    deletionState: () => apiFetch<OrgDeletionState>('/org/deletion'),
+    requestDeletion: (confirmName: string) =>
+      apiFetch<{ effectiveOn: string; graceDays: number }>('/org/deletion',
+        { method: 'POST', body: { confirmName } }),
+    cancelDeletion: () => apiFetch<void>('/org/deletion', { method: 'DELETE' }),
   }
 }
 

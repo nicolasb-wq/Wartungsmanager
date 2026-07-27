@@ -11,6 +11,7 @@ import { formatLeadDays, parseLeadDays, sameLeadDays } from '../lib/reminderLead
 import { parseEuroToCents } from '../lib/money'
 import { buildAgb, buildDatenschutz, buildImpressum, type LegalTemplateData } from '../lib/legalTemplates'
 import { useAuth } from '../auth/AuthContext'
+import { ListSkeleton, LoadError } from '../components/ListStates'
 import { ApiError } from '../api/http/client'
 import type { CompanyProfile, DigestPreview, LegalTexts, OrgSettings, ReminderRun, UserRole, UserRow } from '../api/types'
 
@@ -36,6 +37,7 @@ export default function Einstellungen() {
       {isAdmin && <Benutzerverwaltung />}
       {isAdmin && <Datenaufbewahrung />}
       {isAdmin && <Aktivitaetsprotokoll />}
+      {isAdmin && <BetriebLoeschen />}
     </section>
   )
 }
@@ -998,6 +1000,118 @@ function KalenderAbo() {
           </>
         )
       })()}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------------
+// Z-25 — Betrieb und Konto löschen.
+//
+// PFLICHT für beide App-Stores: Apple (Review Guideline 5.1.1(v), seit 30.06.2022) und
+// Google (User Data policy, durchgesetzt ab 15.04.2024) verlangen, dass eine App, die
+// Kontoerstellung anbietet, die Löschung IN DER APP anbietet. „Deaktivieren" genügt
+// ausdrücklich nicht. Google verlangt zusätzlich einen Weg über eine Webseite ohne
+// App-Installation — den erfüllt diese Seite, weil die Anwendung im Browser läuft; für
+// das Data-Safety-Formular ist der Link „https://DEINE-DOMAIN/einstellungen".
+//
+// Die Bestätigung ist bewusst KEIN Ja/Nein-Dialog: der Betriebsname muss zeichengenau
+// eingetippt werden. Dazu 30 Tage Frist, jederzeit widerrufbar. Beides zusammen schützt
+// vor dem Fehlklick UND davor, dass ein übernommenes Konto in derselben Minute
+// unwiederbringlich zerstört wird.
+// ---------------------------------------------------------------------------------
+function BetriebLoeschen() {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['org-deletion'], queryFn: () => orgSettingsApi.deletionState() })
+  const [eingabe, setEingabe] = useState('')
+  const [offen, setOffen] = useState(false)
+
+  const beantragen = useMutation({
+    mutationFn: () => orgSettingsApi.requestDeletion(eingabe),
+    onSuccess: () => { setEingabe(''); setOffen(false); void qc.invalidateQueries({ queryKey: ['org-deletion'] }) },
+  })
+  const widerrufen = useMutation({
+    mutationFn: () => orgSettingsApi.cancelDeletion(),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['org-deletion'] }),
+  })
+
+  const stand = q.data
+  const datum = (iso: string | null) => iso
+    ? new Date(iso + (iso.length === 10 ? 'T00:00:00' : ''))
+        .toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    : ''
+
+  return (
+    <div className="mt-4 rounded-lg border border-(--color-overdue) bg-(--color-surface-raised) p-4">
+      <h2 className="font-semibold text-(--color-overdue)">Betrieb und Konto löschen</h2>
+
+      {q.isPending && <ListSkeleton rows={2} label="Löschstand wird geladen …" />}
+      {q.isError && (
+        <LoadError message="Der Löschstand konnte nicht geladen werden."
+          onRetry={() => void q.refetch()} />
+      )}
+
+      {stand?.pending && (
+        <div data-testid="loeschung-laeuft" className="mt-3 rounded border border-(--color-overdue) p-3 text-sm">
+          <p className="font-semibold text-(--color-overdue)">
+            Löschung beantragt — wirksam am {datum(stand.effectiveOn)}.
+          </p>
+          <p className="mt-1 text-(--color-ink-muted)">
+            Bis dahin arbeitet alles normal weiter. Ab diesem Tag werden Betriebs-, Nutzer- und
+            Kundendaten unwiderruflich anonymisiert und niemand kann sich mehr anmelden.
+          </p>
+          <button type="button" onClick={() => widerrufen.mutate()} disabled={widerrufen.isPending}
+            data-testid="loeschung-widerrufen"
+            className="mt-3 min-h-11 rounded bg-(--color-accent) px-3 py-2 text-sm font-semibold text-(--color-accent-ink) disabled:opacity-40">
+            {widerrufen.isPending ? 'Wird widerrufen …' : 'Löschung widerrufen'}
+          </button>
+        </div>
+      )}
+
+      {stand && !stand.pending && (
+        <>
+          <p className="mt-1 text-sm text-(--color-ink-muted)">
+            Löscht diesen Betrieb mit allen Nutzern und Kundendaten. Rechnungen bleiben in
+            anonymisierter Form erhalten — dazu sind wir gesetzlich verpflichtet
+            (Aufbewahrungspflicht, üblicherweise 10 Jahre). Alles andere ist danach weg.
+          </p>
+          {!offen ? (
+            <button type="button" onClick={() => setOffen(true)} data-testid="loeschung-oeffnen"
+              className="mt-3 min-h-11 rounded border border-(--color-overdue) px-3 py-2 text-sm font-medium text-(--color-overdue)">
+              Betrieb und Konto löschen …
+            </button>
+          ) : (
+            <div className="mt-3 rounded border border-(--color-overdue) p-3">
+              <p className="text-sm">
+                Das lässt sich nach Ablauf der Frist <strong>nicht rückgängig machen</strong>.
+                Tippe zur Bestätigung den Betriebsnamen ein:{' '}
+                <span className="font-mono font-semibold">{stand.orgName}</span>
+              </p>
+              <input value={eingabe} onChange={(e) => setEingabe(e.target.value)}
+                aria-label="Betriebsname zur Bestätigung" data-testid="loeschung-name"
+                className="mt-2 min-h-11 w-full rounded border border-(--color-line) bg-(--color-surface) px-2 py-1.5 text-sm" />
+              {beantragen.isError && (
+                <p className="mt-2 text-sm text-(--color-overdue)">
+                  {beantragen.error instanceof ApiError
+                    ? beantragen.error.message
+                    : 'Die Löschung konnte nicht beantragt werden.'}
+                </p>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={() => beantragen.mutate()}
+                  disabled={eingabe.trim() !== stand.orgName || beantragen.isPending}
+                  data-testid="loeschung-bestaetigen"
+                  className="min-h-11 rounded bg-(--color-overdue) px-3 py-2 text-sm font-semibold text-white disabled:opacity-40">
+                  {beantragen.isPending ? 'Wird beantragt …' : `In ${stand.graceDays} Tagen löschen`}
+                </button>
+                <button type="button" onClick={() => { setOffen(false); setEingabe('') }}
+                  className="min-h-11 rounded border border-(--color-line) px-3 py-2 text-sm">
+                  Abbrechen
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   )
 }

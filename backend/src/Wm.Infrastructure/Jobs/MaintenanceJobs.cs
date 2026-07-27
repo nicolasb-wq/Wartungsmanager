@@ -86,6 +86,21 @@ public sealed class MaintenanceJobs(
                 logger.LogInformation("ContractExpiryReminders: {Due} in Kündigungsfrist, versendet={Mailed}.", s.Due, s.Mailed);
         }, ct);
 
+    /// <summary>
+    /// Z-25: Täglich fällige Löschanträge ausführen. Läuft wie alles andere je Org im
+    /// Tenant-Scope — die Anonymisierung kann damit niemals einen fremden Betrieb treffen,
+    /// selbst wenn die Auswahl fehlerhaft wäre (FORCE ROW LEVEL SECURITY greift auch für
+    /// den Tabellen-Eigentümer).
+    /// </summary>
+    public Task RunDueOrgDeletionsAsync(CancellationToken ct = default)
+        => ForEachOrg("OrgDeletion", async sp =>
+        {
+            var heute = Wm.Infrastructure.Common.WmTime.Today();
+            if (await sp.GetRequiredService<Wm.Infrastructure.Auth.OrgDeletionService>()
+                    .ExecuteIfDueAsync(heute, ct))
+                logger.LogWarning("OrgDeletion: Betrieb anonymisiert (Löschantrag fällig).");
+        }, ct);
+
     public Task RunWeeklyDigestAsync(CancellationToken ct = default)
         => ForEachOrg("WeeklyDigest", async sp =>
             await sp.GetRequiredService<WeeklyDigestService>().RunAsync(ct), ct);

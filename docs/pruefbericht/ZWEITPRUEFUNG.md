@@ -786,3 +786,92 @@ Nach Z-30, **vier Vollläufe hintereinander ohne Parallellast**:
 
 Regel des Auftrags: **kein Merge von rotem Stand.** Die Bedingung ist erfüllt — gemerged wird
 nach `master`, als vorwärtsgerichteter Merge. Kein Force-Push, kein History-Rewrite.
+
+---
+
+## Nachtrag — die beiden offenen Entscheidungen, umgesetzt
+
+Beide Punkte aus der RESTLISTE, die eine Entscheidung brauchten, sind entschieden („nach deiner
+Empfehlung") und gebaut. Damit ist die Liste „braucht eine Entscheidung von dir" leer bis auf
+zwei reine Risikofragen (age-Verschlüsselung, Play App Signing).
+
+### Z-5 — Verschiebe-Token: Ablauf und Widerruf · **umgesetzt, testbelegt**
+
+**Der Befund.** Der login-lose Verschiebe-Link war ein reines HMAC über die Aufgaben-Id — ohne
+Ablauf und ohne Widerruf. Wer den Link einmal hatte (weitergeleitete Mail, Postfach-Backup, Blick
+über die Schulter), konnte die Termindaten dieses Kunden **auf unbestimmte Zeit** einsehen, und es
+gab keinen Weg, das abzustellen. Der Link ist unauthentifiziert; er ist die einzige Sicherung
+dieses Pfades.
+
+**Ablauf.** Neues Token-Format `r2.{taskId}.{iat}.{sig}` — der Ausstellzeitpunkt steckt **signiert**
+im Token, Lebensdauer 90 Tage (`Reschedule:TokenDays`). Kein Datenbankzugriff nötig. Ein Token aus
+der Zukunft wird ebenfalls abgelehnt (verstellte Uhr oder Gebastel am Zeitstempel).
+
+**Beim Bauen gefunden:** Das Präfix `r2` ist **mitsigniert** und das ist keine Kosmetik. Ohne es
+wäre die signierte Zeichenkette `{guid}.{zahl}` — **exakt die Form des Feed-Tokens**, mit
+demselben Geheimnis signiert. Ein Feed-Token hätte hier eine gültige Signatur ergeben. Dafür gibt
+es jetzt einen eigenen Test.
+
+**Widerruf.** Migration 052 ergänzt `maintenance_task.reschedule_revoked_before`. Ein Token gilt
+nur, wenn sein Ausstellzeitpunkt danach liegt. Endpunkt `POST /tasks/{id}/reschedule-link/revoke`
+(Büro/Admin, auditiert) plus ein Bedienelement in der Aufgabenliste — ohne Knopf wäre der Widerruf
+unbenutzbar gewesen.
+
+**Übergangsfrist.** Alt-Token gelten weiter (`Reschedule:AcceptLegacyTokens`, Standard an), damit
+bereits verschickte Erinnerungs-Mails nicht über Nacht tote Links enthalten. Jede Nutzung wird
+protokolliert, man sieht also, wann keine mehr kommen; das Abschalten steht als Punkt in
+`GO-LIVE.md`. **Aber:** bei gesetztem Wasserzeichen sind Alt-Token **immer** tot — sie können ihr
+Alter nicht belegen, und jede andere Auslegung würde den Widerruf aushebeln. Fail-closed.
+
+**Belege.** 11 neue Unit-Tests, davon zwei per **Mutationsprobe** abgesichert (Widerruf ausgehebelt
+⇒ rot). 7 neue Integrationstests gegen echte API und Datenbank, inklusive Mandantentrennung und
+Rollenprüfung.
+
+*Anmerkung zum Vorgehen:* der erste Lauf der Integrationstests war **komplett rot**, weil ich das
+Feed-Secret als Konstante genommen hatte statt es aus dem Host zu lesen. Aufgefallen ist das nur
+durch die Gegenproben („muss durchgehen") — ohne sie wären fünf Tests grün gewesen, die in
+Wahrheit nur bewiesen hätten, dass ein falsch signierter Token abgelehnt wird.
+
+### Z-25 — Konto- und Betriebslöschung · **umgesetzt, testbelegt**
+
+**Der Befund.** Die App erlaubte Selbstregistrierung, bot aber keine Möglichkeit, das eigene Konto
+zu löschen. Apple (Review Guideline 5.1.1(v)) und Google (User Data policy) verlangen beide die
+Löschung **in der App**; „deaktivieren" genügt ausdrücklich nicht. Das war der einzige Punkt, der
+eine Store-Einreichung **unabhängig von Hardware** blockiert hätte.
+
+**Variante A, wie empfohlen: anonymisieren statt löschen.** „Alles löschen" ist hier nicht
+zulässig — Rechnungen unterliegen der Aufbewahrungspflicht (GoBD, §147 AO), und die Freeze-Trigger
+sperren gestellte Rechnungen bewusst gegen Änderung. Google erlaubt genau dafür eine Ausnahme,
+**wenn sie offengelegt wird**. Der Weg ist derselbe, den das Projekt für Kundendaten schon geht
+(Migration 026).
+
+**Ablauf:** Admin öffnet Einstellungen → „Betrieb und Konto löschen" → tippt den Betriebsnamen
+**zeichengenau** ein (bewusst kein Ja/Nein-Dialog) → 30 Tage Widerrufsfrist mit Banner und
+Widerrufs-Knopf → am Stichtag anonymisiert der Nachtjob Nutzer, Kunden, Objekte, Protokolle, Fotos
+und Betriebsdaten. Rechnungsbelege bleiben ohne Personenbezug.
+
+**Warum 30 Tage:** Die Frist schützt vor dem Fehlklick **und** davor, dass ein übernommenes Konto
+in derselben Minute unwiederbringlich zerstört wird. Der Betrieb arbeitet in dieser Zeit normal
+weiter — der echte Betreiber sieht den Banner und kann eingreifen.
+
+**Datenmodell (vorher angekündigt):** Migration 053 ergänzt `organization` um
+`deletion_requested_at`, `deletion_requested_by`, `deletion_effective_on`, `deleted_at` sowie die
+Funktion `anonymize_organization(uuid)` (`SECURITY DEFINER`, Owner `wm_migrator`, gleiches
+Bypass-Muster wie `anonymize_customer`). Keine Spalte gelöscht, keine umgedeutet.
+
+**Sicherheit:** Alle Tabellen tragen `FORCE ROW LEVEL SECURITY` — auch der Eigentümer unterliegt
+der Mandantentrennung. Die Anonymisierung kann deshalb niemals einen fremden Betrieb treffen,
+selbst wenn die Auswahl fehlerhaft wäre. Ein eigener Test prüft das mit zwei Betrieben, die
+denselben Namen tragen.
+
+**Belege.** 7 Integrationstests gegen echte API und Datenbank: Frist von 30 Tagen, Widerruf,
+falsch getippter Name (vier Varianten, mit Gegenprobe), zweiter Antrag verlängert die Frist nicht,
+Techniker und Büro dürfen nicht, fremder Betrieb bleibt unberührt, keine vorzeitige Ausführung,
+Anonymisierung wirkt, zweiter Job-Lauf schlägt nicht erneut zu, danach keine Anmeldung mehr.
+Dazu `konto-loeschen-e2e` — ein Browser-Durchstich, der genau den Weg geht, den ein Store-Prüfer
+gehen würde, inklusive Serverabgleich statt Bildschirm-Glaube.
+
+**Was du noch selbst tun musst:** die Aufbewahrung der Rechnungsbelege in **deiner
+Datenschutzerklärung** und im **Data-Safety-Formular bei Google** benennen. Google erlaubt die
+Ausnahme, aber nur wenn sie dasteht. *Ich bin kein Anwalt* — Fristen und Formulierung gehören
+fachlich abgesegnet. Der Text im Löschdialog nennt sie bereits, die Datenschutzerklärung ist deine.

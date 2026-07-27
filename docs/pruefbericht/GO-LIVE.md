@@ -97,6 +97,10 @@ egal wie grün die Container aussehen.
 
 ### 7. Einmal im Quartal
 
+- [ ] **Nach ~90 Tagen: `WM_RESCHEDULE_ACCEPT_LEGACY=false`** setzen (bzw.
+      `Reschedule__AcceptLegacyTokens=false`). Damit endet die Übergangsfrist für die alten
+      Verschiebe-Links ohne Ablaufdatum (Befund Z-5). Vorher im API-Log nachsehen: solange dort
+      noch „Alt-Token (ohne Ablauf) … benutzt" auftaucht, sind alte Mails im Umlauf.
 - [ ] `bash deploy/restore-drill.sh` — ein Backup, das man nie zurückgespielt hat, ist kein Backup.
 - [ ] Bei aktiver Verschlüsselung zusätzlich `bash deploy/backup-crypt-drill.sh`.
 - [ ] `bash deploy/pitr-drill.sh`, falls PITR genutzt wird (**in dieser Prüfung nicht gefahren**).
@@ -138,9 +142,11 @@ unberührt bleibt.
 
 Ehrlich vorweg, damit es keine Überraschung wird:
 
-- **Kein Konto-Löschen in der App** (Befund Z-25). Für den Webbetrieb kein Hindernis, für die
-  App-Stores schon — Apple und Google verlangen es beide. Details und Empfehlung in
-  `IOS-UEBERGABE.md`.
+- ~~Kein Konto-Löschen in der App~~ — **erledigt** (Befund Z-25, Etappe 6). Einstellungen →
+  „Betrieb und Konto löschen", 30 Tage Widerrufsfrist. Für das Data-Safety-Formular bei Google
+  brauchst du den Link `https://DEINE-DOMAIN/einstellungen` **und** die Angabe, dass
+  Rechnungsbelege aus steuerrechtlichen Gründen anonymisiert aufbewahrt werden
+  (`IOS-UEBERGABE.md`).
 - **Keine iOS-App.** Braucht einen Mac mit Xcode 26+ (`IOS-UEBERGABE.md`).
 - **Keine Android-App bewiesen.** Der Build ist hier an der Egress-Richtlinie gescheitert
   (`ZWEITPRUEFUNG.md`, Etappe 3); die Verdrahtung steht, der Nachweis fehlt.

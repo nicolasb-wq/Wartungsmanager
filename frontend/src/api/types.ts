@@ -256,9 +256,24 @@ export interface LegalApi {
   update(texts: LegalTexts): Promise<LegalTexts>
 }
 
+/** Z-25: Stand des Löschantrags für den Betrieb (Store-Pflicht bei Apple und Google). */
+export interface OrgDeletionState {
+  orgName: string
+  requestedAt: string | null
+  effectiveOn: string | null
+  pending: boolean
+  graceDays: number
+}
+
 export interface OrgSettingsApi {
   get(): Promise<OrgSettings>
   update(settings: OrgSettings): Promise<OrgSettings>
+  /** Z-25: aktueller Stand des Löschantrags. */
+  deletionState(): Promise<OrgDeletionState>
+  /** Z-25: Löschung beantragen. Der Betriebsname muss zeichengenau stimmen. */
+  requestDeletion(confirmName: string): Promise<{ effectiveOn: string; graceDays: number }>
+  /** Z-25: laufenden Antrag widerrufen. */
+  cancelDeletion(): Promise<void>
 }
 
 // ---- Erinnerungslauf auf Knopfdruck (admin-only, POST /jobs/run-reminders) ----

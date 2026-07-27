@@ -119,17 +119,21 @@ describe('IdbStore', () => {
     expect(await store.get('reads', 'x')).toBe(42)
   })
 
-  it('hängt nicht ewig, wenn das Öffnen blockiert ist', async () => {
+  it('hängt nicht ewig, wenn das Öffnen blockiert ist — gibt nach der Gnadenfrist auf', async () => {
+    // Z-31: „blockiert" heißt im Betrieb meist, dass ein zweiter Tab mit der alten
+    // App-Version das Schema-Upgrade festhält. Der bricht meist gleich weg, deshalb wartet
+    // openDb() kurz, statt sofort abzulehnen. Geprüft wird also NICHT „scheitert sofort",
+    // sondern „scheitert überhaupt" — ein Hänger wäre der eigentliche Fehler.
     const fake = attrappeSetzen()
     fake.plan = ['blocked', 'blocked']
     const store = createKvStore()
-    const bremse = new Promise((res) => setTimeout(() => res('HÄNGER'), 200))
+    const bremse = new Promise((res) => setTimeout(() => res('HÄNGER'), 8000))
     const ergebnis = await Promise.race([
       store.get('reads', 'x').then(() => 'aufgelöst', () => 'abgelehnt'),
       bremse,
     ])
     expect(ergebnis).toBe('abgelehnt')
-  })
+  }, 15000)
 
   it('öffnet neu, wenn der Browser die Verbindung geschlossen hat — ohne Datenverlust', async () => {
     const fake = attrappeSetzen()
