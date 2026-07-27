@@ -105,4 +105,19 @@ public sealed class SchemaMappingTests(PostgresFixture fx)
             Assert.Contains(t, tables);
         Assert.Equal(expected.Length, tables.Count);
     }
+
+    [Fact]
+    public async Task Die_Nebenlaeufigkeits_Unique_Indizes_existieren()
+    {
+        // VERBESSERUNG V2-B5: die DB-Netze, die Doppelanlagen unter Nebenläufigkeit strukturell
+        // verhindern, festnageln. Fällt eines später weg, kehren V2-9 (zwei Pläne je Anlage),
+        // V2-10 (Angebot zweimal berechnet) bzw. P-10 (Vertragsperiode doppelt) zurück — dann
+        // schlägt dieser Test an, nicht erst die Produktion.
+        foreach (var name in new[]
+                 { "ux_plan_asset", "ux_invoice_source_quote_active", "ux_invoice_contract_period" })
+        {
+            Assert.Equal(1L, await fx.RawScalar(
+                "SELECT count(*) FROM pg_indexes WHERE indexname = @n", ("n", name)));
+        }
+    }
 }

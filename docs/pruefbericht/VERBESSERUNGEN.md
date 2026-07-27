@@ -65,6 +65,7 @@ die ZUSÄTZLICHEN, echten Verbesserungen.
 |---|---|---|---|
 | V2-B1 | **CI-Muster-Wächter (Zeitzone):** Schritt im `backend`-Job, der `DateOnly.FromDateTime(…UtcDateTime)` in `backend/src` verbietet. | Hält die UTC-vs-Berlin-Fehler**familie** (P-01/V2-3/V2-12) dauerhaft fern — der teuerste Teil war, sie überhaupt zu finden; der Wächter sorgt dafür, dass sie nicht stillschweigend zurückkommt. | klein/gering — grep-Gate, lokal grün |
 | V2-B2 | **`ContractStateMachine.EnsureTransition` + `InvalidContractTransitionException`**, wie bei Invoice/Quote/Defect/Task; plus Unit-Test, der die erlaubten/verbotenen Übergänge festnagelt. | Der Vertrag war der EINZIGE Zustandsautomat ohne werfende Variante; ein Aufrufer, der `CanTransition` vergisst, schriebe einen illegalen Wechsel (z. B. Gekündigt→Aktiv) still fest. Der Test verhindert, dass eine spätere Änderung die Übergangstabelle unbemerkt aufweicht. | klein/gering |
+| V2-B5 | **Schema-Test: die drei Nebenläufigkeits-Unique-Indizes existieren** (`ux_plan_asset`, `ux_invoice_source_quote_active`, `ux_invoice_contract_period`) in `SchemaMappingTests`. | Nagelt die DB-Netze fest, die Doppelanlagen strukturell verhindern (V2-9/V2-10/P-10) — ein späteres Weglassen schlägt hier an, nicht erst in Produktion. | klein/gering — 3/3 grün |
 
 ## Geplant (echte Verbesserungen, security/integrity zuerst)
 
@@ -72,7 +73,6 @@ die ZUSÄTZLICHEN, echten Verbesserungen.
 |---|---|---|---|
 | V2-B3 | **CI-Muster-Wächter (Mailversand in Transaktion):** heuristischer Grep/Test gegen `SendAsync` innerhalb `InTxAsync` im selben Methodenkörper. | Sichert die V2-8-Familie ab (SMTP-Roundtrip hält keine Tenant-Tx offen; kein Doppelversand bei Commit-Fehler). | stark |
 | V2-B4 | **SQL-Test: Mehr-Kunden-Betriebslöschung** in `db/tests` (analog zum Integrationstest), damit auch die reine SQL-Suite die V2-5-Schleife prüft. | Zweite, unabhängige Absicherung der Store-/DSGVO-Pflicht-Löschung genau in dem Harness, der sie bisher verfehlte. | stark |
-| V2-B5 | **Schema-Test: erwartete Unique-Indizes vorhanden** (`ux_plan_asset`, `ux_invoice_source_quote_active`, `ux_invoice_contract_period`) via `SchemaMappingTests`. | Nagelt die Nebenläufigkeits-Netze fest — ein späteres Weglassen fällt sofort auf. | mittel |
 | V2-B6 | **Testdaten-Fragilität entschärfen:** die Vertrags-Integrationstests mit hartkodierten `2026-…`-Startdaten auf relative Daten umstellen. | Sonst laufen sie mit fortschreitender Zeit aus dem V2-1-Aktivierungsfenster und werden ohne echten Grund rot. | mittel |
 | V2-B7 | **Bootstrap-Absicherung „einziger Admin":** Hinweis/Guard, dass ein Betrieb nie ohne aktiven Admin dasteht (Kernstück von Z-13). | Schließt den einzigen Selbst-Aussperr-Pfad ohne den vollen „Passwort vergessen"-Umbau. | mittel — braucht Produktentscheidung (Halte-Ausnahme) |
 | … | Weitere leichte Verbesserungen entstehen in Etappe C (Frontend-Tiefe) und F (Deploy-Härtung) und werden hier fortgeschrieben. | | |
