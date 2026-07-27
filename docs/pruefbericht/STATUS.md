@@ -24,7 +24,7 @@ Legende: ☐ offen · ▶ teilweise · ✅ fertig+belegt
 | Etappe | Z1 | Z2 | Z3 | Kurzstand |
 |---|:--:|:--:|:--:|---|
 | **0** CI reparieren | ✅ | ☐ | ☐ | CI grün belegt (Run #83). Z2/Z3: erneut prüfen. |
-| **A** 5 Brillen, ganze Codebasis, Arbeitspakete, PRUEFABDECKUNG | ✅ | ✅ | ▶ | Z1: Backend/Migrationen + **Frontend (43 Funde)** + CI/Root + **Deploy/Ops (7)** tief geprüft. **Z2: (a) adversarische Re-Review der 48 eigenen Runde-1-Dateien (5 Funde Z2-1..5); (b) Frische-Augen-Tiefensweep über den UNVERÄNDERTEN Kern → 4 Funde Z2-6..9, alle behoben.** **Z3: „Fehler kommen in Familien" — Geschwistersuche zu jedem Z2-Fund → 1 echtes Geschwister (Z3-1, GetAsync/OpenCents ohne Paid-Guard), behoben; Familie A ohne Geschwister.** |
+| **A** 5 Brillen, ganze Codebasis, Arbeitspakete, PRUEFABDECKUNG | ✅ | ✅ | ✅ | Z1: Backend/Migrationen + **Frontend (43 Funde)** + CI/Root + **Deploy/Ops (7)** tief geprüft. **Z2: (a) adversarische Re-Review der 48 eigenen Runde-1-Dateien (5 Funde Z2-1..5); (b) Frische-Augen-Tiefensweep über den UNVERÄNDERTEN Kern → 4 Funde Z2-6..9, alle behoben.** **Z3: „Fehler kommen in Familien" — Geschwistersuche zu jedem Z2-Fund → 1 echtes Geschwister (Z3-1, GetAsync/OpenCents ohne Paid-Guard), behoben; Familie A ohne Geschwister. Schluss-Regression 348/348 Integration + alle Ebenen grün.** |
 | **B** Verbesserungen ≥10/≥5/≥15 umgesetzt | ✅ | ☐ | ☐ | **Quoten erfüllt** (12 stark / 6 mittel / >15 leicht) — VERBESSERUNGEN.md „Zyklus 1", ohne Füller, jede mit Beleg. |
 | **C** Design PC/Smartphone/Tablet, 4 Zustände, Touch, A11y, Formulare | ▶ | ☐ | ☐ | **Vier-Zustände auf 14 Ansichten umgesetzt** (Skelett+Retry), Fokus-Falle + Signatur-Rotation gefixt. Offen: manuelle Geräte-/Orientierungs-Sichtprüfung (Halte-Grenze ohne echtes Gerät). |
 | **D** Android baubar inkl. Tablet | ✅ | ☐ | ☐ | **`:app:assembleDebug` BUILD SUCCESSFUL belegt** (app-debug.apk 4,4 MB). Bug in build.gradle:36 behoben (AND-1). Egress-Annahme überholt (SDK 36+JDK 21 lokal). Tablet über responsive WebView. Signing: Konzept steht, Key = Halte-Ausnahme. |
@@ -51,10 +51,19 @@ der 3 Endzustände (behoben / blockiert-extern / entscheidung-nötig) UND alle M
   Teilzahlung; 1 hoch: CORS ohne PATCH bricht native App; 1 mittel: Export-Scheinforderung; 1 leicht:
   Index-Overflow), **alle behoben mit neuen Tests**. Regression nach den Fixes: .NET Unit 290 · tsc 0 ·
   Vitest 256 grün; Integration (Advisory-Lock + Export-Test) im Lauf.
-- **Nächster konkreter Schritt:** Z2 abschließen (Integration grün bestätigen, committen/pushen, CI),
-  dann **Zyklus 3** (voller Regressions-Durchlauf über alle Ebenen + „Fehler kommen in Familien"-
-  Gegenprüfung der Z2-Funde), danach **Etappe G** (Abschlussbericht + Merge nach `main`, erst hinter
-  dem Gate). Offen in Z2 nur noch: `docs/`-Prosa nicht zeilenweise (kein Code).
+- **Zuletzt erledigt (Zyklus 3):** Familien-Gegenprüfung aller Z2-Funde → 1 Geschwister (Z3-1,
+  GetAsync/OpenCents ohne Paid-Guard) gefunden + behoben + Test; Familie A ohne Geschwister.
+  **Schluss-Regression grün über ALLE Ebenen: SQL (9) · .NET Unit 290 · .NET Integration 348/348 ·
+  tsc 0 · Vitest 256.** (Ein erster Integrationslauf zeigte 134 Fehlschläge — selbstverschuldete
+  DB-Kollision, nicht Code: die SQL-Suite droppt `wartungsmanager`, das die Integrationstests parallel
+  nutzten; isolierter Wiederholungslauf 348/348. Ehrlichkeitsnotiz in FEHLERLISTE.) Alle 3 Commits
+  signiert + gepusht (e9e2810, 0ac5a79, 41847c2).
+- **Nächster konkreter Schritt / Abschluss-Gate-Stand:** Die inhaltliche Prüfung (Etappen A–F) über
+  3 Zyklen ist durch; alle FEHLERLISTE-Funde tragen einen Endzustand. **Für Etappe G (Merge nach
+  `main`) fehlt Entscheidung/Freigabe:** (1) Merge nach `main` ist eine schwer umkehrbare, „andere
+  Branch"-Aktion — laut Betriebsregeln nur mit ausdrücklicher Freigabe; (2) Etappe C hat einen
+  verbleibenden Halte-Grenzfall (manuelle Geräte-/Orientierungs-Sichtprüfung ohne echte Hardware =
+  blockiert-extern). Daher: Bericht steht, Merge NICHT autonom ausgeführt — Nutzerfreigabe nötig.
 - **Ehemals offene Fragen — vom Nutzer freigegeben („ja") und umgesetzt:**
   1. ✅ Android-Signing-Key erzeugt, signierter Release belegt, Keystore+Passwort separat übergeben.
   2. ✅ Letzter-Admin-Schutz (transaktionaler Invariant + Test) — kein Selbst-Aussperren mehr möglich.

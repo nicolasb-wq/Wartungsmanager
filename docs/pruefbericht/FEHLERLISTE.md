@@ -769,4 +769,9 @@ sind auf `Status==Issued` vorgefiltert (paid-markierte Rechnungen fallen raus), 
 `ForExportAsync` tragen den Guard, `Reconcile` kippt bei Unterdeckung korrekt Paid→Issued zurück.
 
 **Schluss-Regression (Zyklus 3, nach Z3-1):** SQL-Suite (9) grün · .NET Unit 290 · .NET Integration
-(inkl. Z2-7-/Z3-1-Tests) grün · tsc 0 · Vitest 256. Kein Test aufgeweicht/übersprungen.
+**348/348** (inkl. Z2-7-/Z3-1-Tests) · tsc 0 · Vitest 256. Kein Test aufgeweicht/übersprungen.
+Ehrlichkeitsnotiz (Anti-Beschönigen): Ein erster voller Integrationslauf zeigte 134 Fehlschläge —
+Ursache war KEIN Codefehler, sondern eine selbstverschuldete Test-Kollision: die SQL-Suite
+(`run_tests.sh`) macht `DROP DATABASE wartungsmanager WITH (FORCE)`, und die Integrationstests nutzen
+laut `PostgresFixture` (Migration 002 verdrahtet den Namen hart) DIESELBE DB — parallel gestartet zog
+der Drop den laufenden Tests die Verbindungen weg. Der isolierte Wiederholungslauf war 348/348 grün.
