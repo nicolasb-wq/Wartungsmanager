@@ -66,6 +66,12 @@ try {
 
   // 2) In der App anmelden, client-seitig nach /heute (lädt + cacht die Task-Liste)
   const page = await ctx.newPage()
+  const verkehr = []
+  const konsole = []
+  page.on('response', (r) => { if (r.url().includes('/api/v1/')) verkehr.push(`${r.status()} ${r.request().method()} ${r.url().replace(APP, '')}`) })
+  page.on('requestfailed', (r) => { if (r.url().includes('/api/v1/')) verkehr.push(`FAIL(${r.failure()?.errorText}) ${r.method()} ${r.url().replace(APP, '')}`) })
+  page.on('console', (m2) => { if (m2.type() === 'error' || m2.type() === 'warning') konsole.push(`${m2.type()}: ${m2.text().slice(0, 200)}`) })
+  page.on('pageerror', (e) => konsole.push(`pageerror: ${e.message.slice(0, 200)}`))
   await page.goto(APP, { waitUntil: 'domcontentloaded' })
   await page.getByRole('button', { name: 'Anmelden' }).first().click()
   await page.locator('input[type=email]').fill(email)
@@ -83,6 +89,30 @@ try {
     if (cachedOnline < 1) await page.waitForTimeout(250)
   }
   check(cachedOnline >= 1, `Aufgabenliste online in IndexedDB gecacht (${cachedOnline} Einträge, überlebt App-Schließen)`)
+  if (cachedOnline < 1) {
+    // Beweisaufnahme statt Raten: -1 heißt nur „nicht lesbar". WARUM, sagen erst diese Zeilen.
+    const lage = await page.evaluate(async () => {
+      const dbs = await indexedDB.databases()
+      const wm = dbs.find((d) => d.name === 'wm-offline')
+      if (!wm) return { dbs: dbs.map((d) => `${d.name}@${d.version}`).join(',') || '(keine)' }
+      return await new Promise((res) => {
+        const r = indexedDB.open('wm-offline')
+        r.onsuccess = () => {
+          const db = r.result
+          const stores = [...db.objectStoreNames].join(',')
+          db.close()
+          res({ version: wm.version, stores: stores || '(keine)' })
+        }
+        r.onerror = () => res({ version: wm.version, stores: 'open-Fehler' })
+        r.onblocked = () => res({ version: wm.version, stores: 'BLOCKIERT' })
+      })
+    })
+    console.log(`  [DIAGNOSE] IndexedDB: ${JSON.stringify(lage)}`)
+    console.log(`  [DIAGNOSE] API-Verkehr (letzte 12):`)
+    for (const z of verkehr.slice(-12)) console.log(`      ${z}`)
+    console.log(`  [DIAGNOSE] Konsole (letzte 8):`)
+    for (const z of konsole.slice(-8)) console.log(`      ${z}`)
+  }
 
   // 3) OFFLINE + client-seitig wegnavigieren und zurück → Liste kommt aus dem Cache
   await ctx.setOffline(true)
