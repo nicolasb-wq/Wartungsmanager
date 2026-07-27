@@ -749,3 +749,24 @@ die gesamte Auth/RLS-Matrix (bis auf den CORS-Fund) als sauber **bestätigt**.
 - **Schreibwege-Mandantenisolation (ganze Fläche):** jeder Endpunkt löst jede request-getragene Fremd-Id vor dem Schreiben org-auf (RLS-gescopeter EF-Query oder „gehört-zu"-Check) — vollständige DTO-Matrix geprüft (BulkAssign/Schedule/Reschedule TechnicianId+TaskIds, Quote CustomerId/DefectIds, Contract SetAssets, Invoice CustomerId/SourceQuote/SourceMaterial, Asset RoomId/CategoryId, Protocol/Material/Plan/Payment). Kein Existenz-Orakel (fremd vs. nicht-existent ⇒ gleicher Code).
 - **Auth/RLS/Rate-Limit:** RLS-Policy-Matrix je Mandanten-Tabelle (ENABLE+FORCE, USING+WITH CHECK) über Migrationen 001–056; GUC `set_config(...,true)` durchgehend transaktionslokal, fail-closed ohne Kontext; Rate-Limit-Kette (IP zuerst) deckelt attacker-kontrollierte Partitionen; Token-Rotation mit Einmal-Widerruf + Diebstahl-Signal; JWT-Claims ausschließlich serverseitig; Policy je Mutations-Endpunkt konsistent mit ADR-0014. Kein weiterer Fund.
 - **Geld (Rest):** kaufmännische Rundung (backend/Frontend deckungsgleich, Steuer auf Summenebene), Teilzahlungs-Verrechnung/Reconcile (Paid→Issued bei Zahlungslöschung), driftfreie Vertragsperioden + DB-Unique gegen Doppelabrechnung.
+
+## Zyklus 3 — Schluss-Regression + „Fehler kommen in Familien" (2026-07-27)
+
+Für jeden Z2-Fund gezielt nach Geschwistern derselben Fehlerklasse gesucht (ein Subagent,
+Familie A = kundenseitiger Geldtext aus Brutto ohne Teilzahlung · Familie B = Offen-Betrag ohne
+Berücksichtigung des Paid-STATUS). Ein echtes Geschwister gefunden und behoben.
+
+| ID | Ort | Schwere | Befund | Endzustand |
+|---|---|---|---|---|
+| Z3-1 | `Wm.Infrastructure/Repositories/InvoiceRepository.cs:326` (GetAsync → InvoiceDetail.OpenCents) | mittel | **Geschwister von Z2-7 (Familie B).** Die Detailansicht rechnete `OpenCents(total, paid)` OHNE Status-Guard — anders als die bereits gepatchten `ForExportAsync`/`ByCustomerAsync`. Eine per „als bezahlt markieren" (Issued→Paid, kein Zahlungsdatensatz ⇒ paid=0) gesetzte Rechnung zeigte in der Detailansicht „Offen: <voll>" in Rot, bot trotz Status „Bezahlt" erneut die Zahlungserfassung an, und der falsche Wert floss in die Audit-Logs. Bestätigt (die Inkonsistenz zwischen gepatchten und ungepatchtem Aufrufer war der Beweis). | **behoben** — gleicher Guard (`Status is Storno or Bezahlt ⇒ Offen=0`). Integrationstest ergänzt (Detail nach mark-paid ⇒ offen 0). |
+
+**Familie A (kundenseitiger Geldtext): kein weiteres Geschwister** — geprüft und sauber: Rechnungs-PDF
+(zeigt bewusst den vollen Rechnungsbetrag, ist das Original-Dokument, trägt keine Zahlungsdaten),
+Rechnungs-E-Mail (nennt keinen Betrag), WeeklyDigest (intern, kein Geld), Kundenportal (nur
+Terminverschiebung, keine Rechnungsanzeige), OffenePosten/Reports (Büro-only, Issued-gefiltert).
+**Familie B (Offen-Betrag ohne Paid-Status): außer Z3-1 sauber** — `OpenItemsAsync`/`ReportsRepository`
+sind auf `Status==Issued` vorgefiltert (paid-markierte Rechnungen fallen raus), `ByCustomerAsync`/
+`ForExportAsync` tragen den Guard, `Reconcile` kippt bei Unterdeckung korrekt Paid→Issued zurück.
+
+**Schluss-Regression (Zyklus 3, nach Z3-1):** SQL-Suite (9) grün · .NET Unit 290 · .NET Integration
+(inkl. Z2-7-/Z3-1-Tests) grün · tsc 0 · Vitest 256. Kein Test aufgeweicht/übersprungen.
