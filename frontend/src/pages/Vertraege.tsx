@@ -170,6 +170,9 @@ export function VertragForm({ initial, onClose, onSaved }: {
                   </button>
                 </li>
               ))}
+              {kunden.isError && (
+                <li role="alert" className="px-3 py-1.5 text-sm text-(--color-warn)">Kundensuche fehlgeschlagen.</li>
+              )}
               {kunden.data && kunden.data.items.length === 0 && (
                 <li className="px-3 py-1.5 text-sm text-(--color-ink-muted)">Kein Kunde gefunden.</li>
               )}

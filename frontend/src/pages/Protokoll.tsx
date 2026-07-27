@@ -272,6 +272,7 @@ function MangelDialog(props: {
   // Prüfpunkt existiert bereits als Entwurf) — offline landet es in der Outbox.
   const [photos, setPhotos] = useState<{ id: string; url: string }[]>([])
   const [photoBusy, setPhotoBusy] = useState(false)
+  const [photoFehler, setPhotoFehler] = useState<string | null>(null)
   const urlsRef = useRef<{ id: string; url: string }[]>([])
   urlsRef.current = photos
 
@@ -294,11 +295,16 @@ function MangelDialog(props: {
 
   const addPhoto = async (file: File) => {
     setPhotoBusy(true)
+    setPhotoFehler(null)
     try {
       const blob = await compressPhoto(file)
       const id = await offlineProtocols.uploadPhoto(props.protocolId, props.item.id, blob)
       setPhotos((ps) => [...ps, { id, url: URL.createObjectURL(blob) }])
       invalidate()
+    } catch {
+      // compress/upload schlug fehl (defektes Bild, Speicher, nach Abschluss
+      // eingefroren) — der Monteur muss das sehen, nicht ein stiller Nicht-Effekt.
+      setPhotoFehler('Das Foto konnte nicht hinzugefügt werden. Bitte erneut versuchen.')
     } finally { setPhotoBusy(false) }
   }
   const removePhoto = async (id: string) => {
@@ -347,6 +353,9 @@ function MangelDialog(props: {
               e.target.value = ''   // gleiches Bild erneut wählbar / nächstes Foto
             }} />
         </label>
+        {photoFehler !== null && (
+          <p role="alert" className="mt-1 text-sm text-(--color-warn)">{photoFehler}</p>
+        )}
         {photos.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-2">
             {photos.map((p) => (

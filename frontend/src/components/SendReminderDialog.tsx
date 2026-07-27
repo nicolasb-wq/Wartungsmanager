@@ -32,7 +32,8 @@ export default function SendReminderDialog({
     onSuccess: () => onSent?.(),
   })
 
-  const emailUngueltig = !!to.trim() && !/^[^\s@]+@[^\s@]+$/.test(to.trim())
+  // Punkt in der Domain verlangen: „a@b" ist keine zustellbare Adresse.
+  const emailUngueltig = !!to.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to.trim())
   const kannSenden = !emailUngueltig && subject.trim().length > 0 && body.trim().length > 0
 
   if (send.isSuccess) {

@@ -1026,7 +1026,9 @@ function BetriebLoeschen() {
   const [offen, setOffen] = useState(false)
 
   const beantragen = useMutation({
-    mutationFn: () => orgSettingsApi.requestDeletion(eingabe),
+    // Getrimmt senden: der Freigabe-Knopf vergleicht `eingabe.trim()` gegen den
+    // Betriebsnamen, ein Randleerzeichen käme sonst als abweichender Wert am Server an.
+    mutationFn: () => orgSettingsApi.requestDeletion(eingabe.trim()),
     onSuccess: () => { setEingabe(''); setOffen(false); void qc.invalidateQueries({ queryKey: ['org-deletion'] }) },
   })
   const widerrufen = useMutation({
