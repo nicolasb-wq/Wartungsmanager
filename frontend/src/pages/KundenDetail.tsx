@@ -7,6 +7,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { assetsApi, customersApi, invoicesApi } from '../api'
 import { formatCents } from '../lib/money'
 import StatusBadge from '../components/StatusBadge'
+import { ListSkeleton, LoadError } from '../components/ListStates'
 import { INVOICE_TONE } from '../lib/statusBadge'
 import { INVOICE_STATUS_LABEL } from './Rechnungen'
 import { offlineAssets } from '../api/offline'
@@ -21,10 +22,11 @@ export default function KundenDetail() {
   const online = useOnline()
   // networkMode 'always' + Read-Cache: die Kundenakte (Kunde, Objekte) bleibt im
   // Funkloch einsehbar (zwischengespeicherter Stand), statt leer zu laufen.
-  const { data: kunde, isPending } = useQuery({
+  const kundeQ = useQuery({
     queryKey: ['customer', id], networkMode: 'always',
     queryFn: () => cachedRead(`customer:${id}`, () => customersApi.get(id)),
   })
+  const { data: kunde, isPending } = kundeQ
   const { data: properties } = useQuery({
     queryKey: ['properties', id], networkMode: 'always',
     queryFn: () => cachedRead(`properties:${id}`, () => assetsApi.propertiesByCustomer(id)),
@@ -71,7 +73,12 @@ export default function KundenDetail() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['customers'] }); navigate('/kunden') },
   })
 
-  if (isPending) return <p role="status" className="text-(--color-ink-muted)">Lädt …</p>
+  if (isPending) return <div className="mt-4"><ListSkeleton rows={4} label="Kundenakte wird geladen …" /></div>
+  // Ladefehler (kein Cache vorhanden) nicht als „nicht gefunden" ausgeben — der
+  // ist wiederholbar, ein echtes 404 nicht.
+  if (kundeQ.isError) return (
+    <div className="mt-4"><LoadError message="Kundenakte konnte nicht geladen werden." onRetry={() => void kundeQ.refetch()} /></div>
+  )
   if (!kunde) return (
     <section>
       <p className="text-(--color-overdue)">Kunde nicht gefunden.</p>

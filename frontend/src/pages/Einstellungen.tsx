@@ -63,7 +63,8 @@ function TechnikerHinweis() {
 // (unwiderruflich). Kein automatischer Massen-Löschlauf.
 function Datenaufbewahrung() {
   const qc = useQueryClient()
-  const { data, isPending } = useQuery({ queryKey: ['retention'], queryFn: customersApi.retentionCandidates })
+  const retentionQ = useQuery({ queryKey: ['retention'], queryFn: customersApi.retentionCandidates })
+  const { data, isPending } = retentionQ
   const anonymize = useMutation({
     mutationFn: (id: string) => customersApi.anonymize(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['retention'] }),
@@ -80,6 +81,12 @@ function Datenaufbewahrung() {
       </p>
 
       {isPending && <p role="status" className="mt-3 text-sm text-(--color-ink-muted)">Lädt …</p>}
+      {retentionQ.isError && (
+        <p role="alert" className="mt-3 text-sm text-(--color-overdue)">
+          Die Aufbewahrungsliste konnte nicht geladen werden.{' '}
+          <button type="button" onClick={() => void retentionQ.refetch()} className="underline">Erneut versuchen</button>
+        </p>
+      )}
       {data && data.customers.length === 0 && (
         <p className="mt-3 text-sm text-(--color-ink-muted)">Keine Kunden zur Anonymisierung fällig.</p>
       )}
@@ -117,10 +124,11 @@ function Datenaufbewahrung() {
 
 function Aktivitaetsprotokoll() {
   const [page, setPage] = useState(1)
-  const { data, isPending, isError } = useQuery({
+  const auditQ = useQuery({
     queryKey: ['audit', page],
     queryFn: () => auditApi.list(page, PROTOKOLL_SEITE),
   })
+  const { data, isPending, isError } = auditQ
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PROTOKOLL_SEITE)) : 1
 
   return (
@@ -132,7 +140,12 @@ function Aktivitaetsprotokoll() {
       </p>
 
       {isPending && <p role="status" className="mt-3 text-sm text-(--color-ink-muted)">Lädt …</p>}
-      {isError && <p className="mt-3 text-sm text-(--color-overdue)">Protokoll konnte nicht geladen werden.</p>}
+      {isError && (
+        <p role="alert" className="mt-3 text-sm text-(--color-overdue)">
+          Protokoll konnte nicht geladen werden.{' '}
+          <button type="button" onClick={() => void auditQ.refetch()} className="underline">Erneut versuchen</button>
+        </p>
+      )}
       {data?.items.length === 0 && (
         <p className="mt-3 text-sm text-(--color-ink-muted)">Noch keine Einträge.</p>
       )}
@@ -665,7 +678,8 @@ function AngebotEinstellungen() {
 function Benutzerverwaltung() {
   const { me } = useAuth()
   const qc = useQueryClient()
-  const { data: users, isPending } = useQuery({ queryKey: ['users'], queryFn: usersApi.list })
+  const usersQ = useQuery({ queryKey: ['users'], queryFn: usersApi.list })
+  const { data: users, isPending } = usersQ
   const [anlegen, setAnlegen] = useState(false)
   // Prüfbefund P-05: Der Endpunkt POST /users/{id}/password existierte samt API-Methode, hatte aber
   // KEINE Oberfläche — ein vergessenes Passwort war über die App nicht zurückzusetzen.
@@ -715,6 +729,12 @@ function Benutzerverwaltung() {
           </thead>
           <tbody>
             {isPending && <tr><td className="p-2 text-(--color-ink-muted)" colSpan={5}>Lädt …</td></tr>}
+            {usersQ.isError && (
+              <tr><td className="p-2 text-(--color-overdue)" colSpan={5} role="alert">
+                Benutzer konnten nicht geladen werden.{' '}
+                <button type="button" onClick={() => void usersQ.refetch()} className="underline">Erneut versuchen</button>
+              </td></tr>
+            )}
             {users?.map((u) => {
               const self = u.id === me?.id
               return (

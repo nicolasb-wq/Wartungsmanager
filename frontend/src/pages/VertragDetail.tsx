@@ -8,6 +8,7 @@ import { ApiError } from '../api/http/client'
 import { formatCents } from '../lib/money'
 import ObjektKopf from '../components/ObjektKopf'
 import StatusBadge from '../components/StatusBadge'
+import { ListSkeleton, LoadError } from '../components/ListStates'
 import { CONTRACT_STATUS_LABEL, CONTRACT_STATUS_TONE, INTERVAL_LABEL, termLabel } from '../lib/contracts'
 import { VertragForm } from './Vertraege'
 import { localDay } from '../lib/plan'
@@ -62,12 +63,9 @@ export default function VertragDetail() {
     }
   }
 
-  if (q.isPending) return <p role="status" className="mt-4 text-(--color-ink-muted)">Lädt …</p>
+  if (q.isPending) return <div className="mt-4"><ListSkeleton rows={4} label="Vertrag wird geladen …" /></div>
   if (q.isError || !q.data) return (
-    <p role="alert" className="mt-4 text-sm text-(--color-warn)">
-      Vertrag konnte nicht geladen werden.{' '}
-      <button onClick={() => q.refetch()} className="underline">Erneut versuchen</button>
-    </p>
+    <div className="mt-4"><LoadError message="Vertrag konnte nicht geladen werden." onRetry={() => void q.refetch()} /></div>
   )
   const c = q.data
 

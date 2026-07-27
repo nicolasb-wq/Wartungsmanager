@@ -13,6 +13,7 @@ import type { DefectDraft, DefectSeverity, ItemResult, Protocol, ProtocolItem } 
 import { compressPhoto, computeProgress, parseMeasurementInput } from '../lib/protokoll'
 import { useModalA11y } from '../lib/useModalA11y'
 import UnterschriftCanvas from '../components/UnterschriftCanvas'
+import { ListSkeleton } from '../components/ListStates'
 import { WartungsFotos } from '../components/WartungsFotos'
 import { DiktierButton } from '../components/DiktierButton'
 import { appendTranscript } from '../lib/speech'
@@ -52,7 +53,7 @@ export default function Protokoll() {
     networkMode: 'always',
   })
 
-  if (protokoll === undefined) return <p role="status" className="text-(--color-ink-muted)">Lädt …</p>
+  if (protokoll === undefined) return <div className="mt-4"><ListSkeleton rows={5} label="Protokoll wird geladen …" /></div>
   if (protokoll === null) return <p className="text-(--color-overdue)">Protokoll nicht gefunden.</p>
   if (protokoll.status === 'completed') return <Abgeschlossen protokoll={protokoll} />
   if (pendingComplete) return <AbschlussWartet sync={sync} />

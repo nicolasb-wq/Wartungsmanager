@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { invoicesApi } from '../api'
 import { ApiError } from '../api/http/client'
+import { ListSkeleton, LoadError } from '../components/ListStates'
 import { formatCents, grossCents, parseEuroToCents, subtotalCents, taxCents } from '../lib/money'
 import type { InvoiceStatus, MaterialRow } from '../api/types'
 import { INVOICE_STATUS_LABEL } from './Rechnungen'
@@ -122,8 +123,11 @@ export default function RechnungDetail() {
     l.description.trim() !== '' &&
     (!(Number(l.quantityInput.replace(',', '.')) > 0) || parseEuroToCents(l.priceInput) === null))
 
-  if (q.isPending) return <p role="status" className="mt-4 text-(--color-ink-muted)">Lädt …</p>
-  if (q.isError || !q.data) return <p role="alert" className="mt-4 text-sm text-(--color-warn)">Rechnung nicht gefunden.</p>
+  if (q.isPending) return <div className="mt-4"><ListSkeleton rows={4} label="Rechnung wird geladen …" /></div>
+  if (q.isError) return (
+    <div className="mt-4"><LoadError message="Rechnung konnte nicht geladen werden." onRetry={() => void q.refetch()} /></div>
+  )
+  if (!q.data) return <p role="alert" className="mt-4 text-sm text-(--color-warn)">Rechnung nicht gefunden.</p>
   const d = q.data
 
   // Mahnwesen: mahnbar, sobald gestellt + überfällig. Nächste Stufe + Gebühr für Knopf/Dialog vorab.
