@@ -118,10 +118,20 @@ Web-Core nativ. Smoke-Test:
    keytool -genkey -v -keystore ~/wm-upload.jks -keyalg RSA -keysize 2048 \
      -validity 10000 -alias wm-upload
    ```
-   Passwörter sicher notieren — siehe Warnung oben. **Der Schlüssel wird hier bewusst NICHT
-   mitgeliefert und war auch nicht erzeugbar:** er gehört zu deiner Identität als Herausgeber, die
-   Passwörter müssen von dir kommen, und eine Datei, die in einer Prüfumgebung entstanden ist, darf
-   nie deine App signieren.
+   Passwörter sicher notieren — siehe Warnung oben.
+
+   > **Stand Totalprüfung v4 (2026-07-27):** Auf ausdrückliche Freigabe des Herausgebers wurde ein
+   > Upload-Keystore erzeugt (`alias wm-upload`, RSA-2048, gültig bis 2053) und dem Nutzer separat
+   > (Datei + Passwort) übergeben — **nicht** im Repo. Damit ist ein **signierter** Release-Build
+   > belegt: `:app:bundleRelease` BUILD SUCCESSFUL, `app-release.aab` per `jarsigner -verify`
+   > bestätigt (CN=Wartungsmanager). **Öffentlicher SHA-256-Fingerprint** des Upload-Keys (für die
+   > Play Console / API-Zugriff, KEIN Geheimnis):
+   > `22:E7:73:51:D6:2F:8A:3C:54:33:A3:BA:CB:5A:C2:1E:24:9D:76:1D:8F:2C:6B:43:25:EC:7E:46:D8:EC:76:92`
+   >
+   > Falls du lieber einen Schlüssel unter voller Eigenkontrolle (luftdicht, nie in einer fremden
+   > Umgebung) willst: den obigen `keytool`-Befehl auf deinem Rechner ausführen und diesen Key
+   > verwenden — dann wird DIESER dein dauerhafter Upload-Key (nur EINEN Key benutzen, ein späterer
+   > Wechsel erfordert bei Play den Key-Reset-Prozess).
 
 2. **Zugangsdaten hinterlegen** — eine der beiden Wege, beide ohne Datei im Repo:
 

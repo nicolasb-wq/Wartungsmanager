@@ -93,6 +93,11 @@ public sealed class InvoiceReminderService(
                 i.Number, i.DueOn, i.ReminderLevel, i.TaxRatePercent, i.SmallBusiness,
                 OrgName = o.Name, OrgFee = o.ReminderFeeCents,
                 Lines = i.Lines.Select(l => new { l.Quantity, l.UnitPriceCents }).ToList(),
+                // Z2-6: Teilzahlungen fließen in den STANDARDTEXT ein — sonst mahnt die Sammel-Mahnung
+                // den vollen Bruttobetrag. (SendAsync rechnete den offenen Betrag nur für Rückgabe/
+                // Schranke, baute aber den Body NICHT neu — er kommt fertig von hier.)
+                PaidCents = ctx.InvoicePayments.Where(p => p.InvoiceId == i.Id)
+                                .Sum(p => (long?)p.AmountCents) ?? 0,
             }).SingleOrDefaultAsync(ct), ct);
         if (h is null) return new ReminderResult(ReminderStatus.NotFound, null, 0, Dunning.StageLabel(0), 0, 0);
 
@@ -100,7 +105,7 @@ public sealed class InvoiceReminderService(
         var gross = QuoteMath.GrossCents(sub, h.TaxRatePercent, h.SmallBusiness);
         var nextLevel = Dunning.NextLevel(h.ReminderLevel);
         var fee = Dunning.FeeCents(nextLevel, h.OrgFee);
-        var (subject, body) = ReminderText.Build(h.OrgName, h.Number, nextLevel, gross, fee, gross + fee, h.DueOn);
+        var (subject, body) = ReminderText.Build(h.OrgName, h.Number, nextLevel, gross, fee, h.PaidCents, h.DueOn);
         return await SendAsync(invoiceId, null, subject, body, ct);
     }
 

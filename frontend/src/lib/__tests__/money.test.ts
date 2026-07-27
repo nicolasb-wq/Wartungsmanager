@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { formatCents, grossCents, lineCents, parseEuroToCents, subtotalCents, taxCents } from '../money'
+import {
+  formatCents, grossCents, lineCents, parseEuroToCents, roundHalfAwayFromZero, subtotalCents, taxCents,
+} from '../money'
 
 describe('money', () => {
   it('lineCents = Menge × Einzelpreis (gerundet)', () => {
@@ -30,5 +32,16 @@ describe('money', () => {
     expect(parseEuroToCents('')).toBe(null)
     expect(parseEuroToCents('-5')).toBe(null)
     expect(parseEuroToCents('abc')).toBe(null)
+  })
+
+  it('rundet kaufmännisch von der Null weg — deckungsgleich mit dem Backend (auch negativ)', () => {
+    // Positive Halbwerte: wie Math.round (aufrunden).
+    expect(roundHalfAwayFromZero(2.5)).toBe(3)
+    expect(roundHalfAwayFromZero(2.4)).toBe(2)
+    // Negative Halbwerte: von der Null weg (Math.round läge hier bei -2 → Backend-Drift).
+    expect(roundHalfAwayFromZero(-2.5)).toBe(-3)
+    expect(roundHalfAwayFromZero(-2.4)).toBe(-2)
+    // Gutschrift-/Rabattzeile mit gebrochenem negativen Cent-Betrag: 0,5 × −2551 = −1275,5.
+    expect(lineCents(0.5, -2551)).toBe(-1276)
   })
 })

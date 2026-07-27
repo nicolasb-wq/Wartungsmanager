@@ -137,6 +137,9 @@ function FreieRechnung({ onClose }: { onClose: () => void }) {
             </button>
           </li>
         ))}
+        {kunden.isError && (
+          <li role="alert" className="py-2 text-sm text-(--color-warn)">Kundensuche fehlgeschlagen.</li>
+        )}
         {kunden.isSuccess && kunden.data.items.length === 0 && (
           <li className="py-2 text-sm text-(--color-ink-muted)">Keine Treffer.</li>
         )}

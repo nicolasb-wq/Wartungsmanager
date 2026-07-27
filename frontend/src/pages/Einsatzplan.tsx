@@ -4,6 +4,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { cachedTaskList, cachedTechnicians } from '../api/offlineReads'
+import { ListSkeleton, LoadError } from '../components/ListStates'
 import { statusLabel } from '../lib/ampel'
 import { addDays, buildBoard, dayKey, startOfWeekMonday, type DispatchAppt } from '../lib/dispatch'
 
@@ -64,15 +65,21 @@ export default function Einsatzplan() {
       </div>
 
       {(tasksQ.isPending || techsQ.isPending) && (
-        <p role="status" className="mt-4 text-(--color-ink-muted)">Lädt …</p>
+        <div className="mt-4"><ListSkeleton rows={6} label="Einsatzplan wird geladen …" /></div>
       )}
       {(tasksQ.isError || techsQ.isError) && (
-        <p role="alert" className="mt-4 text-sm text-(--color-warn)">Einsatzplan konnte nicht geladen werden.</p>
+        <div className="mt-4">
+          <LoadError
+            message="Einsatzplan konnte nicht geladen werden."
+            onRetry={() => { void tasksQ.refetch(); void techsQ.refetch() }}
+          />
+        </div>
       )}
 
       {board.length > 0 && mode === 'week' && <WeekGrid board={board} days={days} />}
       {board.length > 0 && mode === 'day' && <DayList board={board} />}
-      {board.length === 0 && !tasksQ.isPending && !techsQ.isPending && (
+      {board.length === 0 && !tasksQ.isPending && !techsQ.isPending
+        && !tasksQ.isError && !techsQ.isError && (
         <p className="mt-4 text-sm text-(--color-ink-muted)">Keine aktiven Techniker.</p>
       )}
     </section>

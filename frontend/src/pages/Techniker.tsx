@@ -4,6 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { techniciansApi } from '../api'
+import { ListSkeleton, LoadError } from '../components/ListStates'
 import { statusLabel, type TaskStatus } from '../lib/ampel'
 import type { TechnicianAppointment, TechnicianOverview } from '../api/types'
 
@@ -25,11 +26,11 @@ export default function Techniker() {
         Auslastung, zugeordnete Kunden und Termine je Techniker.
       </p>
 
-      {q.isPending && <p role="status" className="mt-4 text-(--color-ink-muted)">Lädt …</p>}
+      {q.isPending && <div className="mt-4"><ListSkeleton rows={3} label="Techniker-Übersicht wird geladen …" /></div>}
       {q.isError && (
-        <p role="alert" className="mt-4 text-sm text-(--color-warn)">
-          Übersicht konnte nicht geladen werden.
-        </p>
+        <div className="mt-4">
+          <LoadError message="Übersicht konnte nicht geladen werden." onRetry={() => void q.refetch()} />
+        </div>
       )}
       {q.isSuccess && q.data.length === 0 && (
         <p className="mt-4 text-sm text-(--color-ink-muted)">
@@ -47,7 +48,10 @@ export default function Techniker() {
 
 function TechCard({ t }: { t: TechnicianOverview }) {
   // C2 (ADR-0057): Auslastung „diese Woche" gegen die Soll-Kapazität (Termine/Woche).
-  const pct = Math.round((t.next7Count / t.capacityPerWeek) * 100)
+  // Ohne gesetzte Kapazität (0/null) ist die Auslastung nicht definiert — sonst
+  // ergäbe die Division Infinity/NaN und die Anzeige „Infinity%".
+  const hasCapacity = t.capacityPerWeek > 0
+  const pct = hasCapacity ? Math.round((t.next7Count / t.capacityPerWeek) * 100) : 0
   const over = pct > 100
   const [showChat, setShowChat] = useState(false)
   return (
@@ -63,25 +67,32 @@ function TechCard({ t }: { t: TechnicianOverview }) {
           )}
         </h2>
         <span className="text-xs text-(--color-ink-muted)">
-          {t.upcomingCount} kommend · {t.next7Count}/{t.capacityPerWeek} diese Woche · {t.openCount} offen
+          {t.upcomingCount} kommend · {t.next7Count}/{hasCapacity ? t.capacityPerWeek : '—'} diese Woche · {t.openCount} offen
         </span>
       </header>
 
       {/* Auslastungsanzeige — echte Soll-Kapazität (Termine/Woche, C2/ADR-0057):
-          geplante Termine der nächsten 7 Tage gegen die Kapazität. Über 100 % = überbucht. */}
-      <div className="mt-2"
-        aria-label={`Auslastung ${pct} Prozent (${t.next7Count} von ${t.capacityPerWeek} diese Woche)`}>
-        <div className="flex items-center justify-between text-xs text-(--color-ink-muted)">
-          <span>Auslastung diese Woche</span>
-          <span className={over ? 'font-medium text-(--color-warn)' : ''}>
-            {pct}%{over ? ' — über Kapazität' : ''}
-          </span>
+          geplante Termine der nächsten 7 Tage gegen die Kapazität. Über 100 % = überbucht.
+          Ohne hinterlegte Kapazität wird statt einer irreführenden Prozentzahl ein Hinweis gezeigt. */}
+      {hasCapacity ? (
+        <div className="mt-2"
+          aria-label={`Auslastung ${pct} Prozent (${t.next7Count} von ${t.capacityPerWeek} diese Woche)`}>
+          <div className="flex items-center justify-between text-xs text-(--color-ink-muted)">
+            <span>Auslastung diese Woche</span>
+            <span className={over ? 'font-medium text-(--color-warn)' : ''}>
+              {pct}%{over ? ' — über Kapazität' : ''}
+            </span>
+          </div>
+          <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-(--color-surface)">
+            <div className={`h-full rounded-full ${over ? 'bg-(--color-warn)' : 'bg-(--color-accent)'}`}
+              style={{ width: `${Math.min(100, pct)}%` }} />
+          </div>
         </div>
-        <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-(--color-surface)">
-          <div className={`h-full rounded-full ${over ? 'bg-(--color-warn)' : 'bg-(--color-accent)'}`}
-            style={{ width: `${Math.min(100, pct)}%` }} />
-        </div>
-      </div>
+      ) : (
+        <p className="mt-2 text-xs text-(--color-ink-muted)">
+          Keine Wochenkapazität hinterlegt — Auslastung nicht berechenbar.
+        </p>
+      )}
 
       {t.customers.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">
@@ -132,6 +143,11 @@ function TechThread({ technicianId, upcoming }: { technicianId: string; upcoming
   return (
     <div className="mt-3 rounded-lg border border-(--color-line) bg-(--color-surface) p-3">
       {thread.isPending && <p className="text-sm text-(--color-ink-muted)">Verlauf lädt …</p>}
+      {thread.isError && (
+        <div className="mb-3">
+          <LoadError message="Verlauf konnte nicht geladen werden." onRetry={() => void thread.refetch()} />
+        </div>
+      )}
       {thread.isSuccess && thread.data.length === 0 && (
         <p className="text-sm text-(--color-ink-muted)">Noch keine Nachrichten.</p>
       )}

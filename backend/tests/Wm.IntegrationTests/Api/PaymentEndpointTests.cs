@@ -72,6 +72,26 @@ public sealed class PaymentEndpointTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Z3_1_Als_bezahlt_markierte_Rechnung_zeigt_in_der_Detailansicht_offen_0()
+    {
+        // Geschwister von Z2-7: „als bezahlt markieren" (Issued→Paid) legt KEINEN Zahlungsdatensatz an.
+        // Die Detailansicht (GET /invoices/{id}) darf dann NICHT „offen = voll" zeigen — sonst böte die
+        // Zahlungssektion trotz Status „Bezahlt" erneut die Erfassung an und das Audit bekäme den falschen Wert.
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var inv = await IssueInvoice(client, customerId);   // brutto 47.600, kein Zahlungssatz
+
+        var mark = await client.PostAsJsonAsync($"/api/v1/invoices/{inv}/status", new { status = "paid" });
+        Assert.True(mark.IsSuccessStatusCode, $"als bezahlt markieren: {mark.StatusCode}");
+
+        var detail = await (await client.GetAsync($"/api/v1/invoices/{inv}")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("paid", detail.GetProperty("status").GetString());
+        Assert.Equal(0, detail.GetProperty("paidCents").GetInt64());
+        Assert.Equal(0, detail.GetProperty("openCents").GetInt64());   // NICHT 47.600
+        Assert.Equal(47600, detail.GetProperty("grossCents").GetInt64());
+    }
+
+    [Fact]
     public async Task Entwurf_nimmt_keine_Zahlung_an()
     {
         var (client, orgId) = await RegisterAsync();

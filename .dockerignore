@@ -8,5 +8,8 @@ frontend/dist
 **/.idea
 *.user
 deploy/.env
-# Backups/DB-Daten nie in ein Image kopieren:
+# Backups/DB-Daten nie in ein Image kopieren (auch die age-verschlüsselten):
 **/*.sql.gz
+**/*.sql.gz.age
+**/*.jks
+deploy/**/keystore.properties

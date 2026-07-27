@@ -2,6 +2,11 @@
 
 Zweitprüfung Etappe 4. Stand: 26. Juli 2026.
 
+> **Totalprüfung v4 — erneut gegengeprüft am 27. Juli 2026 (Bestätigt):** Die vier
+> Apple-Anforderungen unten sind unverändert gültig. Die SDK-Pflicht (Xcode 26 / iOS-26-SDK ab
+> 28.04.2026) gilt **ausdrücklich auch für iPadOS 26** und für universelle Apps. Neu ergänzt:
+> der **iPad-Abschnitt** (v4 verlangt „inkl. Tablet"). Quellen unten aktualisiert.
+
 Diese Datei enthält **nur**, was in dieser Umgebung nicht machbar war. Das ausführliche Runbook
 steht in `docs/IOS-RELEASE.md`; hier ist die Übergabe: was du auf dem Mac tun musst, in welcher
 Reihenfolge, und was dabei nach heutigem Stand der Apple-Regeln schiefgehen kann.
@@ -98,6 +103,26 @@ davon geht an Dritte, es gibt kein Tracking, keine Werbe-IDs, keine Analytics.
 → **Für dich:** „Data Used to Track You" = nein. „Data Linked to You" = Kontaktdaten und
 Nutzungsinhalte. Der Privacy Report aus Punkt 2 hilft beim Ausfüllen.
 
+### 5. iPad (v4 — „inkl. Tablet")
+
+Die App ist eine Capacitor-WebView. Capacitor erzeugt das iOS-Projekt **universell** (iPhone **und**
+iPad) — es gibt im Repo KEINE iPhone-Beschränkung (`UIDeviceFamily`) und KEINE Orientierungs-Sperre
+(die `capacitor.config.ts` setzt keine `orientation`; die responsive Oberfläche trägt beide Lagen).
+Damit läuft die App auf dem iPad ohne Extra-Build; die Design-Prüfung deckt **375–1440 px** ab, und
+alle iPad-Größen (Hochkant 768–1024, Quer 1024–1366 px) liegen in diesem Fenster.
+
+→ **Für dich, auf dem Mac / iPad:**
+- **iPad-Screenshots sind Pflicht**, weil die App universell ist. Ist die iPad-Oberfläche im Kern
+  wie die iPhone-Version (bei uns: dieselbe responsive Ansicht, nur breiter), genügen erfahrungsgemäß
+  3–5 iPad-Screenshots in App Store Connect.
+- **iPadOS 26 hat das Multitasking auf frei skalierbare Fenster umgestellt.** Prüfe die App in
+  **Split View / einem verkleinerten Fenster**: Da die Oberfläche schon bei 375 px sauber umbricht
+  (kein horizontales Scrollen, Design-Regel 7/12), sollte das tragen — auf echter Hardware aber
+  **nie geprüft** (Mac-Grenze). **Unsicher.**
+- Kein iPad-spezifischer Store-Blocker über die vier Punkte oben hinaus bekannt (Konto-Löschung,
+  Privacy-Manifest, Export-Compliance, Nutrition Label gelten geräteunabhängig). **Bestätigt** für
+  den Stand 27.07.2026.
+
 ---
 
 ## Reihenfolge auf dem Mac
@@ -148,10 +173,15 @@ Ehrlich, statt als erledigt geführt:
 - **Ob die Privacy-Manifeste der Plugins vorhanden sind** (Punkt 2).
 - **Safe-Area am echten Notch** und die Tastatur-Überdeckung in Formularen.
 - **Das Verhalten des WebView bei iOS-Updates** — Apple ändert WKWebView-Details zwischen Versionen.
+- **iPad Split View / skalierbares Fenster (iPadOS 26)** — die responsive Oberfläche sollte tragen,
+  auf echter iPad-Hardware aber nie geprüft (Mac-Grenze).
 
-## Quellen (abgerufen 26. Juli 2026)
+## Quellen (abgerufen 26. Juli 2026, gegengeprüft 27. Juli 2026)
 
-- [Apple: SDK minimum requirements](https://developer.apple.com/news/upcoming-requirements/?id=02032026a)
+- [Apple: SDK minimum requirements (iOS/iPadOS 26 ab 28.04.2026)](https://developer.apple.com/news/upcoming-requirements/?id=02032026a)
 - [Apple: Account deletion within apps](https://developer.apple.com/news/upcoming-requirements/?id=06302022b)
 - [Apple: Including Third-Party SDK Required API Reasons in App's Manifest](https://developer.apple.com/forums/thread/738203)
 - [Google Play: app account deletion requirements](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en)
+- [9to5Mac: Apple updates minimum SDK requirements (03.02.2026)](https://9to5mac.com/2026/02/03/apple-to-update-minimum-sdk-requirements-for-all-app-store-submissions/)
+- [App-Store-Screenshot-Größen & -Regeln 2026 (iPad-Screenshots)](https://www.mobileaction.co/guide/app-screenshot-sizes-and-guidelines-for-the-app-store/)
+- [iPadOS 26 Multitasking-Guide (skalierbare Fenster)](https://slatepad.org/2026/01/24/ipados-26-multitasking-guide/)

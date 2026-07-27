@@ -77,6 +77,11 @@ export function WartungsFotos({ protocolId, items }: { protocolId: string; items
         )}
       </div>
 
+      {list.isError && (
+        <p role="alert" className="mt-3 text-sm text-(--color-warn)">
+          Die Fotos konnten nicht geladen werden.
+        </p>
+      )}
       {list.isSuccess && list.data.length > 0 && (
         <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
           {list.data.map((ph) => (

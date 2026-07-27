@@ -13,7 +13,12 @@ export interface KvStore {
   set(store: string, key: string, value: unknown): Promise<void>
   delete(store: string, key: string): Promise<void>
   all<T>(store: string): Promise<T[]>
+  /** Alle Einträge eines Stores entfernen (für das Verwerfen beim Identitätswechsel). */
+  clear(store: string): Promise<void>
 }
+
+/** Read-Cache-Stores (reine Server-Datenspiegel) — beim Sitzungsende gefahrlos zu leeren. */
+export const READ_CACHE_STORES = ['reads', 'assets'] as const
 
 const DB_NAME = 'wm-offline'
 const DB_VERSION = 6   // v6: 'taskOutbox' (ausstehende Umterminierungen, ADR-0033)
@@ -114,6 +119,9 @@ class IdbStore implements KvStore {
   all<T>(store: string) {
     return this.run<T[]>(store, 'readonly', (s) => s.getAll())
   }
+  async clear(store: string) {
+    await this.run(store, 'readwrite', (s) => s.clear())
+  }
 }
 
 /** In-Memory-Ersatz (Tests/kein IndexedDB) — gleiche Semantik, ohne Persistenz. */
@@ -128,8 +136,32 @@ export class MemoryStore implements KvStore {
   async set(store: string, key: string, value: unknown) { this.bucket(store).set(key, value) }
   async delete(store: string, key: string) { this.bucket(store).delete(key) }
   async all<T>(store: string) { return [...this.bucket(store).values()] as T[] }
+  async clear(store: string) { this.bucket(store).clear() }
 }
 
 export function createKvStore(): KvStore {
   return typeof indexedDB !== 'undefined' ? new IdbStore() : new MemoryStore()
+}
+
+/**
+ * Leert ALLE Offline-Stores (Read-Caches, Protokoll-Entwürfe, Fotos, Outboxen,
+ * Sitzungs-Cache) in EINER Transaktion. Wird beim Identitätswechsel aufgerufen:
+ * meldet sich ein ANDERER Nutzer/Betrieb am selben Gerät an, dürfen weder die
+ * zwischengespeicherten Listen (Kunden/Aufgaben/Rolle) noch offene Entwürfe der
+ * Vorsitzung sichtbar bleiben oder unter der neuen Sitzung synchronisiert werden
+ * (Regel „Nach Mandantenwechsel offene Entwürfe verwerfen", CLAUDE.md).
+ *
+ * Fehler werden bewusst geschluckt: ein nicht löschbarer Cache darf den Login
+ * NICHT blockieren. Ohne IndexedDB (Tests/SSR) ist es ein No-op.
+ */
+export async function clearAllOfflineData(
+  opts: { keep?: readonly string[]; store?: KvStore } = {},
+): Promise<void> {
+  const keep = new Set(opts.keep ?? [])
+  const targets = STORES.filter((s) => !keep.has(s))
+  const store = opts.store ?? createKvStore()
+  for (const s of targets) {
+    try { await store.clear(s) }
+    catch { /* einzelner Store nicht löschbar ⇒ Login trotzdem zulassen */ }
+  }
 }

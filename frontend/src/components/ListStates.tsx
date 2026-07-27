@@ -36,7 +36,7 @@ export function EmptyState({ title, hint, action }: {
       {hint && <p className="mx-auto mt-1 max-w-md text-sm text-(--color-ink-muted)">{hint}</p>}
       {action && (action.to
         ? <Link to={action.to} className={btn}>{action.label}</Link>
-        : <button onClick={action.onClick} className={btn}>{action.label}</button>)}
+        : <button type="button" onClick={action.onClick} className={btn}>{action.label}</button>)}
     </div>
   )
 }
@@ -46,7 +46,7 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
   return (
     <div role="alert" className="mt-4 rounded-lg border border-(--color-warn) bg-(--color-surface-raised) px-4 py-4">
       <p className="text-sm">{message}</p>
-      <button onClick={onRetry}
+      <button type="button" onClick={onRetry}
         className="mt-2 rounded border border-(--color-line) px-3 py-1.5 text-sm font-medium hover:border-(--color-accent)">
         Erneut versuchen
       </button>

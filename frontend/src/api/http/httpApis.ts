@@ -3,6 +3,7 @@
 // verweisen auf den Vertragsabschnitt. Noch NICHT integrationsgetestet (Phase C).
 import { ApiError, apiFetch, apiFetchBlob, apiFetchOrNull, apiPostForm, setAuthToken } from './client'
 import { memoryRefreshTokenStore, type RefreshTokenStore } from '../refreshStore'
+import { berlinDay } from '../../lib/plan'
 import type {
   Asset, AssetCategory, AssetInput, AssetMergeOutcome, AssetsApi, AuditApi, AuditEntry, AuthApi, AuthSession,
   ChecklistItemTemplate,
@@ -439,9 +440,10 @@ export function createHttpProtocols(): ProtocolsApi {
           signerName: abschluss.signerName,
           customerAbsent: abschluss.customerAbsent,
           signatureDataUrl: abschluss.signatureDataUrl,
-          // Lokaler Kalendertag (sv-SE ⇒ YYYY-MM-DD), NICHT UTC — sonst liegt der
-          // Abschluss spätabends (lokal) auf dem UTC-Vortag (Basis der Folge-Fälligkeit).
-          completedOn: new Date().toLocaleDateString('sv-SE'),
+          // Kalendertag FEST in Europe/Berlin (nicht Gerätezeit, nicht UTC): das
+          // Abschlussdatum ist die Basis der Folge-Fälligkeit und muss unabhängig
+          // von der Zeitzone des Technikergeräts der deutsche Geschäftstag sein.
+          completedOn: berlinDay(),
         },
       }),
 

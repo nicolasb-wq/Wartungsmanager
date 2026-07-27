@@ -35,6 +35,18 @@ import type {
 
 const useReal = import.meta.env.VITE_API_MODE === 'real'
 
+// Fail-safe-Hinweis: ein PRODUKTIONS-Build ohne VITE_API_MODE=real liefert die
+// In-Memory-Mock-APIs mit Demo-Daten aus (createMockAuth.restore() bootet eine
+// gültige Demo-Sitzung). Für den echten Betrieb setzt deploy/Dockerfile.frontend
+// die Variable; fehlt sie, macht diese Warnung den Fehlgriff sichtbar, statt still
+// eine Schein-App auszuliefern. (Der reine Vorschau-Build läuft absichtlich im Mock.)
+if (!useReal && import.meta.env.PROD) {
+  console.warn(
+    '[Wartungsmanager] Produktions-Build im MOCK-Modus (VITE_API_MODE≠real) — '
+    + 'Demo-Daten statt echtem Backend. Für den Betrieb VITE_API_MODE=real setzen.',
+  )
+}
+
 let authApi: AuthApi
 let customersApi: CustomersApi
 let tasksApi: TasksApi

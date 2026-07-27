@@ -937,3 +937,26 @@ unterschiedlich benutzt, und der Unterschied fällt nur unter bestimmten Reihenf
 auf.* Deshalb steht dagegen wieder eine Prüfung und nicht nur eine Korrektur.
 
 **Abschlussserie nach Z-34:** vier Vollläufe hintereinander, alle grün, 32/32 E2E.
+
+---
+
+## Zyklus-1-Abschluss + Regressions-Nachweis (Totalprüfung v4, 2026-07-27)
+
+Nach allen Fixes/Features dieser Runde — Frontend-Tiefenprüfung (43 Funde), Deploy/Ops
+(7 Funde), 3 freigegebene Features (Signing, Letzter-Admin-Schutz, Client-Telemetrie),
+Android Debug+Release, iOS bis Mac-Grenze — **voller Testlauf über ALLE Ebenen, lokal grün:**
+
+| Ebene | Ergebnis |
+|---|---|
+| SQL-/RLS-Suite (`db/tests/run_tests.sh`) | ✅ grün (RLS-Isolation, Freeze-Race, Dedup, DSGVO, Auth, Overlap, Audit-Append-only) |
+| .NET Unit (`Wm.Tests`) | ✅ **289 bestanden, 0 fehlgeschlagen** |
+| .NET Integration (`Wm.IntegrationTests`, echte DB) | ✅ **346 bestanden, 0 fehlgeschlagen** (inkl. neu: UserServiceTests Letzter-Admin, ClientErrorsEndpointTests) |
+| Frontend Typecheck (`tsc -b`) | ✅ grün |
+| Frontend Vitest | ✅ **252 bestanden**, 12 skip (inkl. neu: idb-Wipe, money-Rundung, berlinDay, reminderLeadDays hex, clientErrors-Reporter) |
+
+Das ist der Zyklus-2-Kern („alles erneut prüfen, inkl. eigener Fixes") auf Verifikationsebene:
+keine Regression durch die Runde-1-Änderungen. Browser-E2E (`frontend/e2e`) braucht 3 Server-
+Profile + Browser und lief in dieser Umgebung nicht mit; CI fährt sie (Job `durchstich` + `frontend`).
+
+**Konfidenz:** Bestätigt (ausgeführt, Zähler oben). Offen für den vollen Zyklus 2: erneute
+Brillen-Lesung der in Runde 1 geänderten Dateien durch Subagenten (nicht nur Testlauf), dann Zyklus 3.

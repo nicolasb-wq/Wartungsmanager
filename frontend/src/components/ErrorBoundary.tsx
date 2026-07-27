@@ -4,6 +4,7 @@
 // (NICHT Event-Handler/async — die behandeln die React-Query-Fehlerzustände) und
 // zeigt eine bedienbare Ausweichansicht mit „Neu laden".
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { reportClientError } from '../api/clientErrors'
 
 interface Props { children: ReactNode }
 interface State { error: Error | null }
@@ -18,6 +19,8 @@ export class ErrorBoundary extends Component<Props, State> {
   componentDidCatch(error: Error, info: ErrorInfo) {
     // Für die Diagnose in der Konsole/Log — der Nutzer sieht nur die Ausweichansicht.
     console.error('[wm] Unerwarteter Fehler in der Oberfläche:', error, info.componentStack)
+    // FE-L15: zusätzlich best-effort an den Server melden (Feldgeräte-Diagnose).
+    reportClientError(error, info.componentStack ?? null)
   }
 
   render() {

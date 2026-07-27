@@ -61,6 +61,28 @@ public sealed class InvoiceExportEndpointTests(PostgresFixture fx) : ApiTestBase
     }
 
     [Fact]
+    public async Task Z2_7_Als_bezahlt_markierte_Rechnung_ist_im_Export_nicht_offen()
+    {
+        // „Als bezahlt markieren" (Status Issued→Paid) legt KEINEN Zahlungsdatensatz an. Ohne die
+        // Paid-Schranke im Export stünde die Zeile zugleich als „Bezahlt" UND voll offen da —
+        // eine Scheinforderung in der OP-Liste/beim Steuerberater.
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId, "Direkt Bezahlt");
+        var inv = await IssueInvoice(client, customerId);   // brutto 476,00
+        var mark = await client.PostAsJsonAsync($"/api/v1/invoices/{inv}/status", new { status = "paid" });
+        Assert.True(mark.IsSuccessStatusCode, $"Als bezahlt markieren scheiterte: {mark.StatusCode}");
+
+        var csv = await (await client.GetAsync("/api/v1/invoices/export.csv")).Content.ReadAsStringAsync();
+        var lines = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2, lines.Length);       // Header + 1 Beleg
+        // Spalten: 0 Nr;1 Datum;2 Fällig;3 Kunde;4 Netto;5 MwSt;6 Brutto;7 Gebühr;8 Bezahlt;9 Offen;10 Bezahlt am;11 Status
+        var cols = lines[1].Split(';');
+        Assert.Equal("476,00", cols[6]);     // Brutto steht weiterhin
+        Assert.Equal("0,00", cols[9]);       // Offen = 0,00 (Kern Z2-7: NICHT 476,00)
+        Assert.Equal("Bezahlt", cols[11]);   // Status
+    }
+
+    [Fact]
     public async Task Jahresfilter_grenzt_auf_das_Rechnungsjahr_ein()
     {
         var (client, orgId) = await RegisterAsync();

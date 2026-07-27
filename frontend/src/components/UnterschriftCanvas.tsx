@@ -11,19 +11,36 @@ export default function UnterschriftCanvas(props: {
   const drawing = useRef(false)
   const last = useRef<{ x: number; y: number } | null>(null)
   const [leer, setLeer] = useState(true)
+  // Aktuellen „leer"-Wert für den ResizeObserver lesbar halten (ohne Neu-Abo).
+  const leerRef = useRef(true)
+  leerRef.current = leer
 
   useEffect(() => {
     const canvas = canvasRef.current!
-    const dpr = window.devicePixelRatio || 1
-    const rect = canvas.getBoundingClientRect()
-    canvas.width = rect.width * dpr
-    canvas.height = rect.height * dpr
-    const ctx = canvas.getContext('2d')!
-    ctx.scale(dpr, dpr)
-    ctx.lineWidth = 2.2
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-    ctx.strokeStyle = '#1c2126'
+    const setup = () => {
+      const dpr = window.devicePixelRatio || 1
+      const rect = canvas.getBoundingClientRect()
+      // width/height NEU zu setzen leert die Zeichenfläche — deshalb die
+      // Backing-Store-Skalierung IMMER frisch einstellen (identity + scale).
+      canvas.width = rect.width * dpr
+      canvas.height = rect.height * dpr
+      const ctx = canvas.getContext('2d')!
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.scale(dpr, dpr)
+      ctx.lineWidth = 2.2
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.strokeStyle = '#1c2126'
+    }
+    setup()
+
+    // Bei Größenänderung/Rotation neu vermessen — sonst passen CSS-Pixel-Koordinaten
+    // nicht mehr zur skalierten Fläche und die Unterschrift zeichnet versetzt.
+    // Nur neu aufsetzen, solange NOCH LEER — ein Reset würde sonst eine bereits
+    // erfasste Unterschrift löschen (seltener Rotations-Fall, Datenverlust wäre schlimmer).
+    const ro = new ResizeObserver(() => { if (leerRef.current) setup() })
+    ro.observe(canvas)
+    return () => ro.disconnect()
   }, [])
 
   const pos = (e: React.PointerEvent) => {

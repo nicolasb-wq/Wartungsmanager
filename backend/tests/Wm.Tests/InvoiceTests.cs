@@ -61,7 +61,8 @@ public static class InvoiceTests
 
         ("ReminderText.Build: Stufe, Beträge und Betriebsname stehen im Standardtext (Sammel-Mahnung)", () =>
         {
-            var (subject, body) = ReminderText.Build("Muster GmbH", 7, 2, 47600, 500, 48100, new DateOnly(2026, 7, 10));
+            // paidCents=0 ⇒ Gesamt = 47600 + 500 = 48100 (481,00 €).
+            var (subject, body) = ReminderText.Build("Muster GmbH", 7, 2, 47600, 500, 0, new DateOnly(2026, 7, 10));
             Assert.True(subject.Contains("1. Mahnung"), "Betreff nennt die Stufe");
             Assert.True(subject.Contains("Nr. 7"), "Betreff nennt die Rechnungsnummer");
             Assert.True(body.Contains("476,00 €"), "Rechnungsbetrag");
@@ -69,11 +70,22 @@ public static class InvoiceTests
             Assert.True(body.Contains("481,00 €"), "Gesamtbetrag");
             Assert.True(body.Contains("10.07.2026"), "Fälligkeitsdatum");
             Assert.True(body.Contains("Muster GmbH"), "Betriebsname im Gruß");
+            Assert.False(body.Contains("Bereits gezahlt"), "ohne Teilzahlung keine Gezahlt-Zeile");
+        }),
+
+        ("ReminderText.Build (Z2-6): Teilzahlung wird abgezogen — nicht der volle Bruttobetrag gemahnt", () =>
+        {
+            // 1.190,00 € Rechnung + 5,00 € Gebühr, 1.000,00 € Anzahlung ⇒ OFFEN 195,00 €.
+            var (_, body) = ReminderText.Build("Muster GmbH", 8, 2, 119000, 500, 100000, new DateOnly(2026, 7, 10));
+            Assert.True(body.Contains("1.190,00 €"), "Rechnungsbetrag = voller Bruttobetrag");
+            Assert.True(body.Contains("Bereits gezahlt: −1.000,00 €"), "Teilzahlung sichtbar abgezogen");
+            Assert.True(body.Contains("Zu zahlender Gesamtbetrag: 195,00 €"), "offener Rest, NICHT 1.195,00 €");
+            Assert.False(body.Contains("1.195,00 €"), "der volle Betrag darf NICHT als Forderung erscheinen");
         }),
 
         ("ReminderText.Build: Zahlungserinnerung nennt keine Mahngebühr", () =>
         {
-            var (_, body) = ReminderText.Build("", 3, 1, 10000, 0, 10000, null);
+            var (_, body) = ReminderText.Build("", 3, 1, 10000, 0, 0, null);
             Assert.False(body.Contains("Mahngebühr"), "keine Gebühr in der Zahlungserinnerung");
             Assert.True(body.Contains("100,00 €"), "Rechnungsbetrag");
         }),

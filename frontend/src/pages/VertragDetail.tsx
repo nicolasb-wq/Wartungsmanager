@@ -8,6 +8,7 @@ import { ApiError } from '../api/http/client'
 import { formatCents } from '../lib/money'
 import ObjektKopf from '../components/ObjektKopf'
 import StatusBadge from '../components/StatusBadge'
+import { ListSkeleton, LoadError } from '../components/ListStates'
 import { CONTRACT_STATUS_LABEL, CONTRACT_STATUS_TONE, INTERVAL_LABEL, termLabel } from '../lib/contracts'
 import { VertragForm } from './Vertraege'
 import { localDay } from '../lib/plan'
@@ -62,12 +63,9 @@ export default function VertragDetail() {
     }
   }
 
-  if (q.isPending) return <p role="status" className="mt-4 text-(--color-ink-muted)">Lädt …</p>
+  if (q.isPending) return <div className="mt-4"><ListSkeleton rows={4} label="Vertrag wird geladen …" /></div>
   if (q.isError || !q.data) return (
-    <p role="alert" className="mt-4 text-sm text-(--color-warn)">
-      Vertrag konnte nicht geladen werden.{' '}
-      <button onClick={() => q.refetch()} className="underline">Erneut versuchen</button>
-    </p>
+    <div className="mt-4"><LoadError message="Vertrag konnte nicht geladen werden." onRetry={() => void q.refetch()} /></div>
   )
   const c = q.data
 
@@ -137,7 +135,10 @@ export default function VertragDetail() {
       </div>
       {pdfError !== null && <p role="alert" className="mt-2 text-sm text-(--color-overdue)">{pdfError}</p>}
       {billNow.isSuccess && !billNow.isPending && (
-        <p role="status" className="mt-2 text-sm text-(--color-ok)">Rechnung erstellt ✓ Nächste Abrechnung: {formatDate(c.nextInvoiceOn)}</p>
+        // Den FRISCHEN Wert aus dem Mutations-Ergebnis lesen, nicht `c.nextInvoiceOn`:
+        // letzteres ist bis zum Refetch noch der Vor-Abrechnungs-Wert und zeigte
+        // sonst das gerade abgerechnete Datum als „nächste Abrechnung".
+        <p role="status" className="mt-2 text-sm text-(--color-ok)">Rechnung erstellt ✓ Nächste Abrechnung: {formatDate(billNow.data.nextInvoiceOn)}</p>
       )}
       {/* Zweitprüfung Etappe 1 (Z-17): `find(Boolean)` über drei Fehlerobjekte nahm immer den
           ERSTEN, der gesetzt war — React Query behält error aber bis zum nächsten Erfolg DIESER

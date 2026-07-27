@@ -6,7 +6,9 @@ services:
       POSTGRES_PASSWORD: devpassword
       POSTGRES_DB: wartungsmanager
     ports:
-      - "5432:5432"
+      # An 127.0.0.1 binden: die Dev-DB (triviales Passwort) darf nicht über jede
+      # Host-Schnittstelle im lokalen Netz erreichbar sein.
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       # Kein initdb.d-Mount (früher hier): die Migrationen laufen ausschließlich
@@ -22,7 +24,7 @@ services:
   mailpit:
     image: axllent/mailpit
     ports:
-      - "8025:8025"   # Web-UI
-      - "1025:1025"   # SMTP
+      - "127.0.0.1:8025:8025"   # Web-UI (nur lokal)
+      - "127.0.0.1:1025:1025"   # SMTP (nur lokal)
 volumes:
   pgdata:

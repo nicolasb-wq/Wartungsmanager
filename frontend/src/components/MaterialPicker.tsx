@@ -22,6 +22,11 @@ export default function MaterialPicker({ onPick, onClose }:
       <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Artikel suchen …" autoFocus
         className="mt-2 w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm" />
       {q.isPending && <p role="status" className="mt-2 text-sm text-(--color-ink-muted)">Lädt …</p>}
+      {q.isError && (
+        <p role="alert" className="mt-2 text-sm text-(--color-warn)">
+          Die Artikelliste konnte nicht geladen werden.
+        </p>
+      )}
       {q.isSuccess && treffer.length === 0 && (
         <p className="mt-2 text-sm text-(--color-ink-muted)">Keine Artikel — erst im Lager anlegen.</p>
       )}

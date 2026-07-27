@@ -11,7 +11,10 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { authApi, meApi } from '../api'
 import { cachedRead } from '../api/offlineReads'
-import { setAuthToken, setUnauthorizedHandler } from '../api/http/client'
+import { pauseOfflineSync, resumeOfflineSync } from '../api/offline'
+import { getAuthToken, setAuthToken, setUnauthorizedHandler } from '../api/http/client'
+import { clearAllOfflineData } from '../lib/idb'
+import { subjectFromJwt } from '../lib/jwt'
 import type { Me } from '../api/types'
 
 interface AuthState {
@@ -34,6 +37,26 @@ const AuthContext = createContext<AuthState | null>(null)
 // Access-Token lebt 15 min (TokenService); früh genug erneuern, mit Puffer.
 const REFRESH_INTERVAL_MS = 12 * 60 * 1000
 
+// Sicherheit (Tenant-Isolation): letzte am Gerät angemeldete Identität (User-Id).
+// Meldet sich ein ANDERER Nutzer/Betrieb an, werden alle Offline-Daten der
+// Vorsitzung verworfen („Nach Mandantenwechsel offene Entwürfe verwerfen",
+// CLAUDE.md). Nur eine UUID, kein Geheimnis — localStorage überlebt den Logout,
+// damit der Vergleich beim nächsten Login möglich ist.
+const LAST_IDENTITY_KEY = 'wm.lastIdentity'
+
+function readLastIdentity(): string | null {
+  try { return localStorage.getItem(LAST_IDENTITY_KEY) } catch { return null }
+}
+function writeLastIdentity(id: string): void {
+  try { localStorage.setItem(LAST_IDENTITY_KEY, id) } catch { /* Storage gesperrt — dann eben ohne */ }
+}
+
+/** AUTORITATIVE Identität (User-Id) aus dem JWT-`sub` des Access-Tokens — NICHT aus
+ *  dem cache-gestützten /me (das fehl-offen einen alten Stand liefern könnte). */
+function identityFromToken(): string | null {
+  return subjectFromJwt(getAuthToken())
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthState['status']>('loading')
   const [me, setMe] = useState<Me | null>(null)
@@ -44,9 +67,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // hier sperrt nicht aus — die App läuft, nur die Admin-Bereiche bleiben verborgen.
   // ADR-0024: über den Read-Cache, damit nach einem OFFLINE-Reload die Rolle
   // (office/admin) aus dem letzten Online-Stand erhalten bleibt statt auf null zu fallen.
-  const loadMe = useCallback(async () => {
-    try { setMe(await cachedRead('me', () => meApi.get())) } catch { setMe(null) }
+  const loadMe = useCallback(async (): Promise<Me | null> => {
+    try { const m = await cachedRead('me', () => meApi.get()); setMe(m); return m }
+    catch { setMe(null); return null }
   }, [])
+
+  // Hat sich die am Gerät angemeldete Identität geändert, ALLE Offline-Daten der
+  // Vorsitzung verwerfen (Read-Caches, Entwürfe, Fotos, Outboxen) + Query-Cache leeren.
+  // Identität kommt aus dem JWT (autoritativ), NICHT aus /me. MUSS VOR loadMe laufen,
+  // damit der Wipe nicht das gerade frisch gecachte neue /me wieder löscht.
+  // Der 'session'-Store bleibt — er hält bereits den Token DIESER Anmeldung.
+  const reconcileIdentity = useCallback(async () => {
+    const id = identityFromToken()
+    if (!id) return   // kein gültiges Token ⇒ nichts abzugleichen
+    if (readLastIdentity() !== id) {
+      await clearAllOfflineData({ keep: ['session'] })
+      qc.clear()
+    }
+    writeLastIdentity(id)
+  }, [qc])
 
   const stopTimer = useCallback(() => {
     if (timer.current) { clearInterval(timer.current); timer.current = null }
@@ -56,6 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // zurück zur Anmeldeseite — statt stiller 401-Fehler quer durch die App.
   const becomeAnonymous = useCallback(() => {
     stopTimer()
+    pauseOfflineSync()   // Sitzung tot: bis zur nächsten Anmeldung nichts flushen.
     setAuthToken(null)
     setMe(null)
     qc.clear()   // Query-Cache leeren: kein Mandanten-Bleed in die nächste Sitzung.
@@ -76,30 +116,55 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null)
   }, [becomeAnonymous])
 
-  // Stiller Wiedereinstieg beim ersten Laden.
+  // Stiller Wiedereinstieg beim ersten Laden. Sync WÄHREND des Wiedereinstiegs
+  // anhalten: authApi.restore() setzt den Token, und bis reconcileIdentity gelaufen
+  // ist, dürfen keine Outbox-Einträge unter der (evtl. fremden) Sitzung flushen.
   useEffect(() => {
     let cancelled = false
+    pauseOfflineSync()
     void authApi.restore().then(async (session) => {
-      if (cancelled) return
-      if (session) { await loadMe(); setStatus('authenticated'); startTimer() }
-      else setStatus('anonymous')
+      try {
+        if (cancelled) return
+        if (session) {
+          await reconcileIdentity()   // VOR loadMe: bei Wechsel erst verwerfen
+          await loadMe()
+          setStatus('authenticated'); startTimer()
+        } else setStatus('anonymous')
+      } finally { resumeOfflineSync() }
     })
     return () => { cancelled = true; stopTimer() }
-  }, [startTimer, stopTimer, loadMe])
+  }, [startTimer, stopTimer, loadMe, reconcileIdentity])
 
   const register = useCallback(async (orgName: string, email: string, password: string) => {
-    await authApi.register(orgName, email, password)
-    await loadMe(); setStatus('authenticated'); startTimer()
-  }, [startTimer, loadMe])
+    pauseOfflineSync()
+    try {
+      await authApi.register(orgName, email, password)
+      await reconcileIdentity()   // vor loadMe
+      await loadMe()
+      setStatus('authenticated'); startTimer()
+    } finally { resumeOfflineSync() }
+  }, [startTimer, loadMe, reconcileIdentity])
 
   const login = useCallback(async (email: string, password: string) => {
-    await authApi.login(email, password)
-    await loadMe(); setStatus('authenticated'); startTimer()
-  }, [startTimer, loadMe])
+    // Sync anhalten, bis die Identität feststeht: sonst könnten in der Lücke
+    // zwischen „Token gesetzt" und „Identität geprüft/verworfen" die Outbox-
+    // Einträge der Vorsitzung unter der neuen Anmeldung an den Server gehen.
+    pauseOfflineSync()
+    try {
+      await authApi.login(email, password)
+      await reconcileIdentity()   // VOR loadMe: erst bei Wechsel verwerfen, dann neues /me cachen
+      await loadMe()
+      setStatus('authenticated'); startTimer()
+    } finally { resumeOfflineSync() }
+  }, [startTimer, loadMe, reconcileIdentity])
 
   const logout = useCallback(async () => {
     stopTimer()
-    await authApi.logout()
+    pauseOfflineSync()
+    // Server-Logout darf das LOKALE Aufräumen nicht verhindern: scheitert der
+    // Aufruf (Netz weg), muss die Sitzung am Gerät trotzdem enden — sonst bliebe
+    // der Nutzer scheinbar angemeldet und die Daten der Sitzung lägen weiter vor.
+    try { await authApi.logout() } catch { /* lokal trotzdem abmelden */ }
     setMe(null)
     qc.clear()   // Query-Cache leeren, bevor ein anderer Betrieb sich anmeldet.
     setStatus('anonymous')
@@ -109,7 +174,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider value={{
       status, me, isAdmin: me?.role === 'admin',
       isOffice: me?.role === 'admin' || me?.role === 'office',
-      register, login, logout, refreshMe: loadMe,
+      register, login, logout, refreshMe: async () => { await loadMe() },
     }}>
       {children}
     </AuthContext.Provider>

@@ -23,7 +23,8 @@ export default function SendDocumentDialog({
     mutationFn: () => onSend({ to: to.trim() || null, subject, body }),
   })
 
-  const emailUngueltig = !!to.trim() && !/^[^\s@]+@[^\s@]+$/.test(to.trim())
+  // Punkt in der Domain verlangen: „a@b" ist keine zustellbare Adresse.
+  const emailUngueltig = !!to.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to.trim())
   const kannSenden = !emailUngueltig && subject.trim().length > 0 && body.trim().length > 0
 
   if (send.isSuccess) {

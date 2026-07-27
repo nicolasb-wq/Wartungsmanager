@@ -30,6 +30,12 @@ let authToken: string | null = null
 export function setAuthToken(token: string | null): void {
   authToken = token
 }
+/** Aktueller Access-Token (JWT) im RAM — die AUTORITATIVE, serverseitig signierte
+ *  Identitätsquelle. Bewusst KEIN Cache-Rückgriff (anders als /me), damit
+ *  sicherheitskritische Entscheidungen nie auf veralteten Daten fußen. */
+export function getAuthToken(): string | null {
+  return authToken
+}
 
 let onUnauthorized: (() => void) | null = null
 /** Wird gerufen, wenn eine AUTHENTIFIZIERTE Anfrage (Token gesetzt, kein /auth-
@@ -113,7 +119,21 @@ export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Prom
 
   // 200/201 mit Body
   const text = await res.text()
-  return (text ? JSON.parse(text) : undefined) as T
+  return parseOkBody<T>(text, res.status)
+}
+
+/** Erfolgs-Body als JSON lesen. Ein 2xx mit NICHT-JSON-Körper (Proxy-HTML, leere
+ *  Gateway-Antwort) warf bisher ein rohes SyntaxError statt eines ApiError und
+ *  brach damit den Vertrag „die UI kennt genau EINEN Fehlertyp". Jetzt wird auch
+ *  das ein ApiError. Leerer Body ⇒ undefined (204-artige Endpunkte). */
+function parseOkBody<T>(text: string, status: number): T {
+  if (!text) return undefined as T
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    throw new ApiError(status, 'Unerwartete Antwort vom Server.',
+      'Der Antwortkörper war kein gültiges JSON.')
+  }
 }
 
 /** Binär-Download (PDF, AP 8) mit Bearer-Header. RFC-7807-Fehler werden wie in
@@ -176,7 +196,7 @@ export async function apiPostForm<T>(path: string, form: FormData): Promise<T> {
     throw new ApiError(res.status, detail ?? title, detail)
   }
   const text = await res.text()
-  return (text ? JSON.parse(text) : undefined) as T
+  return parseOkBody<T>(text, res.status)
 }
 
 /** Variante, die 404 in null übersetzt (für get()/findDraft()-Verträge). */

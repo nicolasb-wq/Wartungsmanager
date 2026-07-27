@@ -1,8 +1,17 @@
 // D1 (ADR-0060) — Geld in ganzzahligen Cent (kein Float-Fehler); spiegelt QuoteMath im
-// Backend (kaufmännisch = für positive Beträge deckungsgleich mit Math.round). Rein, getestet.
+// Backend. Rein, getestet.
+
+/** Kaufmännische Rundung (halb von der Null weg) — deckungsgleich mit dem Backend
+ *  (Quote.cs, MidpointRounding.AwayFromZero). Entscheidend für NEGATIVE Beträge
+ *  (Gutschrift-/Rabattzeile): Math.round rundet −2,5 → −2 (zur Null hin), das
+ *  Backend aber auf −3; ohne diese Angleichung wiche die Frontend-Vorschau bei
+ *  gebrochenen negativen Cent-Beträgen um einen Cent vom Server ab. */
+export function roundHalfAwayFromZero(n: number): number {
+  return Math.sign(n) * Math.round(Math.abs(n))
+}
 
 export function lineCents(quantity: number, unitPriceCents: number): number {
-  return Math.round(quantity * unitPriceCents)
+  return roundHalfAwayFromZero(quantity * unitPriceCents)
 }
 
 export function subtotalCents(lines: { quantity: number; unitPriceCents: number }[]): number {
@@ -10,7 +19,7 @@ export function subtotalCents(lines: { quantity: number; unitPriceCents: number 
 }
 
 export function taxCents(subtotal: number, taxRatePercent: number, smallBusiness: boolean): number {
-  return smallBusiness ? 0 : Math.round((subtotal * taxRatePercent) / 100)
+  return smallBusiness ? 0 : roundHalfAwayFromZero((subtotal * taxRatePercent) / 100)
 }
 
 export function grossCents(subtotal: number, taxRatePercent: number, smallBusiness: boolean): number {

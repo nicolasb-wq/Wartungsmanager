@@ -51,7 +51,9 @@ export function defaultReminderEmail(input: {
   level: number
   grossCents: number
   feeCents: number
-  totalCents: number
+  /** Bereits gezahlte Summe (Cent). Z2-6: wird sichtbar abgezogen; die Forderung ist der OFFENE
+   * Rest (Rechnung + Gebühr − gezahlt), nie der volle Bruttobetrag. */
+  paidCents: number
   dueOn: string | null
 }): { subject: string; body: string } {
   const stage = dunningStageLabel(input.level)
@@ -66,6 +68,13 @@ export function defaultReminderEmail(input: {
     ? `\nMahngebühr: ${formatCents(input.feeCents)}`
     : ''
 
+  // Z2-6: Teilzahlung sichtbar abziehen; gemahnt wird der OFFENE Rest (Rechnung + Gebühr − gezahlt),
+  // nie der volle Bruttobetrag. Eine Wahrheit — hier zentral gerechnet, spiegelt ReminderText.Build.
+  const gezahltZeile = input.paidCents > 0
+    ? `\nBereits gezahlt: −${formatCents(input.paidCents)}`
+    : ''
+  const totalCents = Math.max(0, input.grossCents + input.feeCents - input.paidCents)
+
   const bitte = input.level >= 2
     ? `Wir bitten Sie, den offenen Gesamtbetrag umgehend zu begleichen.`
     : `Wir bitten Sie, den offenen Betrag zeitnah zu begleichen.`
@@ -76,8 +85,9 @@ export function defaultReminderEmail(input: {
       + `${anrede}\n\n`
       + `Rechnungsbetrag: ${formatCents(input.grossCents)}`
       + `${input.dueOn ? ` (fällig am ${formatDate(input.dueOn)})` : ''}`
-      + `${gebuehrZeile}\n`
-      + `Zu zahlender Gesamtbetrag: ${formatCents(input.totalCents)}\n\n`
+      + `${gebuehrZeile}`
+      + `${gezahltZeile}\n`
+      + `Zu zahlender Gesamtbetrag: ${formatCents(totalCents)}\n\n`
       + `${bitte} Die Rechnung finden Sie zur Erinnerung im Anhang.\n`
       + `Sollte sich Ihre Zahlung mit dieser Nachricht überschnitten haben, betrachten Sie sie bitte als gegenstandslos.\n\n`
       + gruss,

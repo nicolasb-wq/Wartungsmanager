@@ -149,7 +149,7 @@ public static class Dunning
 public static class ReminderText
 {
     public static (string Subject, string Body) Build(
-        string orgName, int? number, int level, long grossCents, long feeCents, long totalCents, DateOnly? dueOn)
+        string orgName, int? number, int level, long grossCents, long feeCents, long paidCents, DateOnly? dueOn)
     {
         var stage = Dunning.StageLabel(level);
         var bez = number is { } n ? $"Nr. {n}" : "(Entwurf)";
@@ -159,6 +159,12 @@ public static class ReminderText
             ? $"leider konnten wir für unsere Rechnung {bez} bis heute keinen Zahlungseingang feststellen."
             : $"sicher ist es Ihrer Aufmerksamkeit entgangen — unsere Rechnung {bez} ist noch offen.";
         var gebuehrZeile = feeCents > 0 ? $"\nMahngebühr: {Euro(feeCents)}" : "";
+        // Prüfbefund Z2-6: Teilzahlungen MÜSSEN sichtbar abgezogen werden. Ohne die „bereits
+        // gezahlt"-Zeile und den offenen Restbetrag forderte der Mahnbrief den vollen Bruttobetrag
+        // (1.190 € Rechnung + 5 € Gebühr trotz 1.000 € Anzahlung ⇒ 1.195 € statt 195 €). Der offene
+        // Betrag ist die EINZIGE Wahrheit — hier zentral gerechnet (OpenCents), nicht vom Aufrufer.
+        var gezahltZeile = paidCents > 0 ? $"\nBereits gezahlt: −{Euro(paidCents)}" : "";
+        var totalCents = InvoicePayments.OpenCents(grossCents + feeCents, paidCents);
         var bitte = level >= 2
             ? "Wir bitten Sie, den offenen Gesamtbetrag umgehend zu begleichen."
             : "Wir bitten Sie, den offenen Betrag zeitnah zu begleichen.";
@@ -168,7 +174,8 @@ public static class ReminderText
             + anrede + "\n\n"
             + $"Rechnungsbetrag: {Euro(grossCents)}"
             + (dueOn is { } d ? $" (fällig am {d:dd.MM.yyyy})" : "")
-            + gebuehrZeile + "\n"
+            + gebuehrZeile
+            + gezahltZeile + "\n"
             + $"Zu zahlender Gesamtbetrag: {Euro(totalCents)}\n\n"
             + bitte + " Die Rechnung finden Sie zur Erinnerung im Anhang.\n"
             + "Sollte sich Ihre Zahlung mit dieser Nachricht überschnitten haben, betrachten Sie sie bitte als gegenstandslos.\n\n"
@@ -176,6 +183,9 @@ public static class ReminderText
         return (subject, body);
     }
 
+    // Deutsches Format MIT Tausender-Punkt („1.190,00 €", CLAUDE.md-Designregel) — „#,##0.00"
+    // gruppiert, „0.00" tat es nicht. So stimmt der Mahnbrief mit der Frontend-Vorschau (Intl de-DE)
+    // überein statt „1190,00 €" zu zeigen.
     private static string Euro(long cents)
-        => (cents / 100m).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("de-DE")) + " €";
+        => (cents / 100m).ToString("#,##0.00", System.Globalization.CultureInfo.GetCultureInfo("de-DE")) + " €";
 }

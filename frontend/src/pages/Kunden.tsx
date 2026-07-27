@@ -10,6 +10,13 @@ import { EmptyState, ListSkeleton, LoadError } from '../components/ListStates'
 import { useAuth } from '../auth/AuthContext'
 import type { Customer, CustomerInput, ImportResult } from '../api/types'
 
+/** Server-Meldung eines Mutationsfehlers (ApiError trägt den 422-/409-Text),
+ *  sonst null — der Aufrufer setzt einen Standardtext. null ⇒ kein Fehler. */
+function fehlerText(e: unknown): string | null {
+  if (e == null) return null
+  return e instanceof ApiError ? e.message : 'Es ist ein Fehler aufgetreten.'
+}
+
 const PAGE_SIZE = 10
 
 const leer: CustomerInput = {
@@ -122,6 +129,13 @@ export default function Kunden() {
             : 'Der CSV-Import ist fehlgeschlagen.')}
         </p>
       )}
+      {/* Löschen kann am Server scheitern (z. B. 409: Kunde hat Rechnungen/Aufträge) —
+          das darf nicht stumm bleiben. */}
+      {remove.isError && (
+        <p role="alert" className="mt-3 text-sm text-(--color-overdue)">
+          {fehlerText(remove.error) ?? 'Der Kunde konnte nicht gelöscht werden.'}
+        </p>
+      )}
 
       {importReport && (
         <div className="mt-3 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-3 text-sm">
@@ -226,9 +240,10 @@ export default function Kunden() {
           initial={editing === 'neu' ? leer : editing}
           titel={editing === 'neu' ? 'Kunde anlegen' : 'Kunde bearbeiten'}
           busy={create.isPending || update.isPending}
-          onClose={() => setEditing(null)}
+          fehler={fehlerText(create.error) ?? fehlerText(update.error)}
+          onClose={() => { create.reset(); update.reset(); setEditing(null) }}
           onSave={(input) => {
-            const done = { onSuccess: () => setEditing(null) }
+            const done = { onSuccess: () => { create.reset(); update.reset(); setEditing(null) } }
             if (editing === 'neu') create.mutate(input, done)
             else update.mutate({ id: editing.id, input }, done)
           }}
@@ -242,6 +257,7 @@ function KundenFormular(props: {
   initial: CustomerInput
   titel: string
   busy: boolean
+  fehler?: string | null
   onClose: () => void
   onSave: (input: CustomerInput) => void
 }) {
@@ -286,6 +302,10 @@ function KundenFormular(props: {
             onChange={(e) => set({ emailConsent: e.target.checked })} />
           Einwilligung für E-Mail-Erinnerungen liegt vor
         </label>
+
+        {props.fehler != null && (
+          <p role="alert" className="mt-4 text-sm text-(--color-overdue)">{props.fehler}</p>
+        )}
 
         <div className="mt-5 flex justify-end gap-2">
           <button onClick={props.onClose}

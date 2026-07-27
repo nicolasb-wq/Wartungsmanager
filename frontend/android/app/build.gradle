@@ -21,6 +21,13 @@ def ksAlias    = ks['keyAlias']      ?: System.getenv('WM_KEY_ALIAS')
 def ksKeyPass  = ks['keyPassword']   ?: System.getenv('WM_KEY_PASSWORD')
 def signingReady = ksFile && ksPassword && ksAlias && ksKeyPass
 
+// Version aus der Umgebung (Play verlangt streng steigende versionCodes) mit
+// Repo-Standard. Bewusst als eigene defs mit expliziter Integer-Umwandlung: die
+// frühere Inline-Form `versionCode (getenv ?: '1') as Integer` scheiterte unter
+// AGP 8.13/Gradle 8.14 beim Auswerten des :app-Projekts („Value is null").
+def wmVersionCode = Integer.parseInt(System.getenv('WM_VERSION_CODE') ?: '1')
+def wmVersionName = System.getenv('WM_VERSION_NAME') ?: '1.0'
+
 android {
     namespace = "de.wartungsmanager.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -33,8 +40,8 @@ android {
         // Release eine getrackte Datei ändern und committen — genau der Schritt, den man beim
         // dritten Mal vergisst, und dann scheitert der Upload nach dem Bauen. Über die Umgebung
         // gesetzt (WM_VERSION_CODE/WM_VERSION_NAME) bleibt der Wert aus dem Repo der Standard.
-        versionCode (System.getenv('WM_VERSION_CODE') ?: '1') as Integer
-        versionName System.getenv('WM_VERSION_NAME') ?: "1.0"
+        versionCode wmVersionCode
+        versionName wmVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

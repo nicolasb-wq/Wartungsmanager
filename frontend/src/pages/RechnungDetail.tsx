@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { invoicesApi } from '../api'
 import { ApiError } from '../api/http/client'
+import { ListSkeleton, LoadError } from '../components/ListStates'
 import { formatCents, grossCents, parseEuroToCents, subtotalCents, taxCents } from '../lib/money'
 import type { InvoiceStatus, MaterialRow } from '../api/types'
 import { INVOICE_STATUS_LABEL } from './Rechnungen'
@@ -122,18 +123,24 @@ export default function RechnungDetail() {
     l.description.trim() !== '' &&
     (!(Number(l.quantityInput.replace(',', '.')) > 0) || parseEuroToCents(l.priceInput) === null))
 
-  if (q.isPending) return <p role="status" className="mt-4 text-(--color-ink-muted)">Lädt …</p>
-  if (q.isError || !q.data) return <p role="alert" className="mt-4 text-sm text-(--color-warn)">Rechnung nicht gefunden.</p>
+  if (q.isPending) return <div className="mt-4"><ListSkeleton rows={4} label="Rechnung wird geladen …" /></div>
+  if (q.isError) return (
+    <div className="mt-4"><LoadError message="Rechnung konnte nicht geladen werden." onRetry={() => void q.refetch()} /></div>
+  )
+  if (!q.data) return <p role="alert" className="mt-4 text-sm text-(--color-warn)">Rechnung nicht gefunden.</p>
   const d = q.data
 
   // Mahnwesen: mahnbar, sobald gestellt + überfällig. Nächste Stufe + Gebühr für Knopf/Dialog vorab.
   const overdue = isOverdue(d.status, d.dueOn)
   const nextLevel = nextDunningLevel(d.reminderLevel)
   const nextFee = dunningFeeCents(nextLevel, d.orgReminderFeeCents)
-  const nextTotal = d.grossCents + nextFee
+  // Z2-6: Gemahnt wird die OFFENE Forderung (Rechnung + neue Mahngebühr − bereits gezahlt), nicht
+  // der volle Bruttobetrag. paidCents (Roh-Summe) statt d.openCents, weil openCents die AKTUELLE
+  // Gebühr enthält, hier aber schon auf die nächste Stufe (nextFee) eskaliert wird.
+  const nextTotal = Math.max(0, d.grossCents + nextFee - d.paidCents)
   const mahnDefault = defaultReminderEmail({
     orgName: me?.orgName ?? '', number: d.number, level: nextLevel,
-    grossCents: d.grossCents, feeCents: nextFee, totalCents: nextTotal, dueOn: d.dueOn,
+    grossCents: d.grossCents, feeCents: nextFee, paidCents: d.paidCents, dueOn: d.dueOn,
   })
 
   return (

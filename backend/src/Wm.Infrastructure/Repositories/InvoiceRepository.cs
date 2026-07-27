@@ -196,8 +196,11 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
                     var net = QuoteMath.SubtotalCents(r.Lines.Select(l => (l.Quantity, l.UnitPriceCents)));
                     var tax = QuoteMath.TaxCents(net, r.TaxRatePercent, r.SmallBusiness);
                     var gross = QuoteMath.GrossCents(net, r.TaxRatePercent, r.SmallBusiness);
-                    // Bei Storno keine offene Forderung ausweisen.
-                    var open = r.Status == InvoiceStatus.Cancelled
+                    // Z2-7: Bei Storno UND bei Status „bezahlt" keine offene Forderung ausweisen.
+                    // Eine über „als bezahlt markieren" (SetStatus Issued→Paid) gesetzte Rechnung hat
+                    // KEINEN Zahlungsdatensatz (Paid=0); ohne diese Schranke stünde dieselbe Zeile
+                    // zugleich als „bezahlt" UND voll offen — eine Scheinforderung in OP-Liste/Export.
+                    var open = r.Status is InvoiceStatus.Cancelled or InvoiceStatus.Paid
                         ? 0 : InvoicePayments.OpenCents(gross + r.ReminderFeeCents, r.Paid);
                     return new Wm.Domain.Sales.Export.InvoiceExportRow(
                         r.Number, r.IssuedOn, r.DueOn, names.GetValueOrDefault(r.CustomerId, "—"),
@@ -315,12 +318,18 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
             var gross = QuoteMath.GrossCents(sub, i.TaxRatePercent, i.SmallBusiness);
             var total = gross + i.ReminderFeeCents;
             var paid = InvoicePayments.PaidCents(payments.Select(p => p.AmountCents));
+            // Z3-1 (Geschwister von Z2-7): bei Status Storno UND Bezahlt ist Offen=0 — analog zu
+            // ForExportAsync/ByCustomerAsync. Eine per „als bezahlt markieren" (Issued→Paid) gesetzte
+            // Rechnung hat KEINEN Zahlungsdatensatz (paid=0); ohne diesen Guard zeigte die Detailseite
+            // „Offen: <voll>" in Rot und böte trotz Status „Bezahlt" erneut die Zahlungserfassung an.
+            var open = i.Status is InvoiceStatus.Cancelled or InvoiceStatus.Paid
+                ? 0 : InvoicePayments.OpenCents(total, paid);
             return new InvoiceDetail(i.Id, i.Number, i.CustomerId, name, email, Wire(i.Status),
                 i.TaxRatePercent, i.SmallBusiness, i.PaymentTermDays, i.Title, i.Notes, i.SourceQuoteId,
                 i.IssuedOn, i.DueOn, i.PaidOn, i.CreatedAt, lines,
                 sub, QuoteMath.TaxCents(sub, i.TaxRatePercent, i.SmallBusiness), gross,
                 i.ReminderLevel, i.LastRemindedOn, i.ReminderFeeCents, orgFee,
-                paid, InvoicePayments.OpenCents(total, paid), payments);
+                paid, open, payments);
         }, ct);
 
     /// <summary>Entwurf bearbeiten: Betreff/Notiz + Positionen ersetzen. Nur im Status

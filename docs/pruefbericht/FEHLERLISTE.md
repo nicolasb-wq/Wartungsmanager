@@ -610,3 +610,168 @@ Dashboard zeigt beim Laden/Fehler stilles „0"; schmutziges Formular geht bei K
 verloren in Kunden/Vertrag-Dialogen; Mandant nicht in der App-Hülle sichtbar; diverse
 Politur). Diese sind in `GERAETE-CHECKLISTE.md` als Zustandsmatrix + Restliste festgehalten und
 werden in Etappe B/C-Politur abgearbeitet.
+
+---
+
+## Zyklus 1 — Frontend-Tiefenprüfung (Totalprüfung v4, 2026-07-27)
+
+Ganze `frontend/src/**`-Fläche paketweise durch 5 Subagenten (pages ×2, api, lib,
+components+auth) durch die Brillen Logik/Sicherheit/Daten geprüft. Jeder Fund unten
+hat GENAU EINEN Endzustand: **behoben** / **kein-Fehler** (verifiziert unkritisch) /
+**entscheidung-nötig**. Belegt: `tsc -b` grün, Vitest 250 grün nach jeder Charge.
+
+### A — Kritisch
+| ID | Ort | Befund | Endzustand |
+|---|---|---|---|
+| FE-K1 | `auth/AuthContext.tsx`, `api/offlineReads.ts`, `lib/idb.ts`, `api/offline.ts` | **Tenant-Isolation:** logout/becomeAnonymous leerten nur den Query-Cache, NICHT IndexedDB (reads/assets/Entwürfe/Fotos/Outboxen). Nächster Nutzer am Gerät konnte offline Kunden-/Aufgabenliste + Rolle der Vorsitzung lesen; Outbox flushte unter neuer Anmeldung. Von 3 Audits unabhängig bestätigt. | **behoben** (Identitätswechsel→voller Offline-Wipe, Sync-Pause beim Sitzungswechsel; Test `idb.test.ts`) |
+
+### B — Hoch
+| ID | Ort | Befund | Endzustand |
+|---|---|---|---|
+| FE-H1 | `auth/AuthContext.tsx:102` | logout awaitet authApi.logout() ohne try/catch → Netzfehler übersprang lokales Abmelden | **behoben** (try/catch) |
+| FE-H2 | `api/index.ts:36` | useReal fail-open: Mock-App bei fehlendem VITE_API_MODE | **behoben** (Prod-Mock-Warnung; Dockerfile.frontend setzt real → real-Deploy nicht betroffen) |
+| FE-H3 | `api/http/client.ts:45` | kein refresh-and-retry auf 401 | **kein-Fehler** (proaktiver 12-min-Refresh-Timer im AuthContext erneuert vor Ablauf; bewusste Architektur) |
+| FE-H4 | `components/MaterialPicker.tsx`, `components/WartungsFotos.tsx` | fehlender isError-Zweig → Ladefehler sah aus wie „leer" | **behoben** |
+
+### C — Mittel
+| ID | Ort | Befund | Endzustand |
+|---|---|---|---|
+| FE-M1 | `api/http/client.ts:116/179` | JSON.parse ohne Guard auf 2xx | **behoben** (`parseOkBody`→ApiError) |
+| FE-M2 | `pages/Techniker.tsx:50` | Division durch capacityPerWeek==0 → Infinity%/NaN% | **behoben** (hasCapacity-Guard + Hinweis) |
+| FE-M3 | `pages/Plan.tsx:107` | Techniker-Query ohne Lade/Fehler → Fehler als „keine Techniker" | **behoben** |
+| FE-M4 | `pages/LagerDetail.tsx:176` | save-Mutation ohne isError | **behoben** |
+| FE-M5 | `pages/Kunden.tsx:230/195` | Formular create/update + Löschen ohne Fehler-Feedback | **behoben** |
+| FE-M6 | `pages/Aufgaben.tsx:76` | starten() try/finally ohne catch | **behoben** (Aktionsfehler-Banner) |
+| FE-M7 | `lib/useModalA11y.ts:16/24` | Fokus nicht in Dialog geholt (Falle umgehbar); fixed-pos aus Tab-Zyklus | **behoben** |
+| FE-M8 | `api/http/httpApis.ts:444` | completedOn aus Gerätezeit statt Berlin (Basis Folge-Fälligkeit) | **behoben** (`berlinDay()` Intl, Test) |
+
+### D — Leicht
+| ID | Ort | Befund | Endzustand |
+|---|---|---|---|
+| FE-L1 | `components/ListStates.tsx:39/49` | Aktions-Knöpfe ohne type=button → Submit in Formularen | **behoben** |
+| FE-L2 | `pages/VertragDetail.tsx:139` | billNow-Banner las stale c.nextInvoiceOn | **behoben** (billNow.data) |
+| FE-L3 | `pages/Verkaufschancen.tsx:103` | Status-select nicht disabled während pending | **behoben** |
+| FE-L4 | `Send{Document,Reminder}Dialog.tsx` | E-Mail-Regex ohne Domain-Punkt („a@b") | **behoben** |
+| FE-L5 | `pages/Protokoll.tsx:295` | addPhoto try/finally ohne catch | **behoben** |
+| FE-L6 | `pages/Rechnungen.tsx`, `pages/Vertraege.tsx` | Kundensuche ohne isError | **behoben** |
+| FE-L7 | `pages/Einstellungen.tsx:1029` | requestDeletion sendet ungetrimmt (Gate trimmt) | **behoben** |
+| FE-L8 | `components/UnterschriftCanvas.tsx:15` | kein Resize-Listener → Signatur nach Rotation versetzt | **behoben** (ResizeObserver, nur solange leer) |
+| FE-L9 | `lib/money.ts:5/13` | Math.round vs Backend AwayFromZero bei NEGATIVEN Cent | **behoben** (`roundHalfAwayFromZero`, Test) |
+| FE-L10 | `lib/reminderLeadDays.ts:10` | Number akzeptierte „0x10"/„1e1" | **behoben** (nur Dezimalziffern, Test) |
+| FE-L11 | `pages/{AngebotDetail,RechnungDetail,KundenDetail,VertragDetail,LagerDetail}.tsx` | Ladefehler als „nicht gefunden" getarnt, kein Retry | **behoben** (Skelett + LoadError, 404 getrennt) |
+| FE-L12 | `pages/Einstellungen.tsx` (Datenaufbewahrung/Aktivitätsprotokoll/Benutzer) | Fehler ohne Retry bzw. gar kein Fehlerzustand | **behoben** |
+| FE-L13 | `pages/{Auswertungen,KundenDetail}.tsx` | reiner Tagesdatum als UTC geparst, lokal angezeigt → Tagesrutsch westlich Berlins | **behoben** (Anzeige in UTC) |
+| FE-L14 | `pages/Einsatzplan.tsx` (Vier-Zustände-Umbau) | „Keine aktiven Techniker" erschien neben LoadError | **behoben** |
+| FE-L15 | `components/ErrorBoundary.tsx:18` | nur console.error, keine Fern-Telemetrie | **behoben** (auf Nutzer-Freigabe): anonymer, rate-limitierter `POST /api/v1/client-errors` LOGGT die Meldung serverseitig (keine DB/PII-Ablage); ErrorBoundary meldet best-effort. Tests: 2 Integration (204 anonym) + 2 Vitest (Reporter). |
+| FE-L16 | `pages/AngebotDetail.tsx:154` | Array-Index als key für editierbare Positionszeilen | **kein-Fehler** (Eingaben voll kontrolliert über `lines`-State; Splice reordert korrekt, kein DOM-Zustandsverlust) |
+| FE-L17 | `lib/plan.ts:65` (slotIso/localDay) | Geräte-Zeitzone als Berlin-Ersatz in der Techniker-Tagesansicht | **kein-Fehler** (bewusste Technikerzeit-Sicht, DE-only Nutzerbasis Gerät==Berlin; persistenz-relevanter Pfad completedOn ist mit `berlinDay` fest auf Berlin — FE-M8) |
+| FE-L18 | diverse Anzeige-Formatter (Aufgaben fmtSlot, Einsatzplan today0) | toLocale* ohne timeZone Europe/Berlin | **kein-Fehler** (reine Anzeige, Gerät==Berlin für DE-Nutzer; datenwirksame Tage sind Berlin-fest) |
+
+**Offene Frage (entscheidung-nötig, FE-L15):** Soll ein Client-seitiges Fehler-Reporting
+(z. B. ein `/client-errors`-Endpoint) gebaut werden, damit Render-Abstürze auf Feldgeräten
+diagnostizierbar werden? Beim selbstgehosteten Einzelbetrieb ohne Telemetrie-Dienst ist das
+eine bewusste Produktentscheidung, kein reiner Bugfix.
+
+---
+
+## Zyklus 1 — Etappe D (Android baubar), 2026-07-27
+
+| ID | Ort | Befund | Endzustand |
+|---|---|---|---|
+| AND-1 | `frontend/android/app/build.gradle:36` | **Android-Debug-Build brach ab** („A problem occurred evaluating project ':app'. Value is null") unter AGP 8.13/Gradle 8.14. Ursache: Inline-Groovy `versionCode (System.getenv('WM_VERSION_CODE') ?: '1') as Integer`. | **behoben** — Version als eigene defs + `Integer.parseInt`. BELEGT: `:app:assembleDebug` BUILD SUCCESSFUL, `app-debug.apk` 4,4 MB (de.wartungsmanager.app, minSdk 24/target 36, launchbare MainActivity). |
+
+**Umgebungs-Korrektur (Bestätigt):** Die frühere Annahme „Android-Build durch Egress
+(dl.google.com 403) blockiert" ist **überholt**. In dieser Umgebung: Android-SDK 36 unter
+`/opt/android-sdk`, JDK 21, Egress zu dl.google.com (302) und Maven funktionieren; der volle
+Gradle-Lauf (90 Tasks) lädt Distribution + Abhängigkeiten und baut das APK durch.
+
+**Tablet:** Capacitor rendert die responsive Web-App in der System-WebView; keine
+Orientierungs-/Größen-Sperre im Manifest → Tablet + Hoch/Querformat sind durch die responsive
+Oberfläche (375–1440 px geprüft) abgedeckt. Kein tabletspezifischer Build nötig.
+
+**Signing:** Konzept steht (build.gradle liest keystore.properties bzw. WM_KEYSTORE_*-Env;
+`docs/ANDROID-RELEASE.md`). Kein Keystore erzeugt — Schlüsselverlust ist unumkehrbar, das ist
+eine Halte-Ausnahme (Nutzerentscheidung nötig: Name + Passwort-Verwahrung).
+
+---
+
+## Zyklus 1 — Deploy/Ops-Tiefenprüfung (Totalprüfung v4, 2026-07-27)
+
+Subagent über `deploy/**` (Dockerfiles, Compose, bash), `docker-compose.yml`, dev-Skripte,
+`.dockerignore`. 7 Funde, alle behoben. `backup.sh`/`migrate.sh` waren vorab known-good (nicht erneut).
+
+| ID | Ort | Schwere | Befund | Endzustand |
+|---|---|---|---|---|
+| OPS-1 | `deploy/offsite-sync.sh:50` | **hoch** | Default `OFFSITE_MODE=sync`: bei leerem lokalem `/backups` (Mount-/Rotationsfehler) spiegelt `rclone sync` die Leere und LÖSCHT alle Off-Site-Kopien; der Gegenzähler greift erst NACH dem Löschen und nur bei lokal>0. | **behoben** — Vorab-Guard: leeres Quellverzeichnis bricht den sync ab (Dump- UND WAL-Set). |
+| OPS-2 | `deploy/compose.prod.yml:163` | mittel | Backup-Healthcheck nutzt `$(…)` unescaped → Compose interpoliert beim Parsen, Kommando-Substitution zerbricht → Healthcheck greift nie korrekt. | **behoben** — `$$` (literales `$` an die Shell). |
+| OPS-3 | `deploy/compose.prod.yml:192` | mittel | Off-Site-Dienst schluckt Fehler zu Exit 0, KEIN Healthcheck → dauerhaft scheiternder Spiegel zeigt „Up" (dieselbe Unsichtbarkeits-Klasse wie Z-11 beim Backup). | **behoben** — Erfolgsmarke `/state/.last-success` in offsite-sync.sh + Healthcheck (50 h) + `offsite_state`-Volume. |
+| OPS-4 | `docker-compose.yml:9` | mittel | Dev-Postgres (triviales Passwort) auf `0.0.0.0:5432`, ebenso Mailpit 1025/8025 — im lokalen Netz erreichbar. | **behoben** — an `127.0.0.1` gebunden. |
+| OPS-5 | `deploy/compose.prod.yml:175` | mittel | Off-Site-Dienst `rclone/rclone:latest` — einziges ungepinntes Image (Supply-Chain/Drift). | **behoben** — auf `1.68` gepinnt. |
+| OPS-6 | `deploy/smoke-test.mjs:49` | leicht | Smoke-Test legt je Lauf eine Wegwerf-Org + Datensätze an, löscht sie nie → Junk-Mandanten häufen sich (README zeigt auf Prod-Domain). | **behoben** — Selbst-Aufräumen: Org am Ende zur Löschung vormerken (30-Tage-Anonymisierung); Fehlschlag macht Smoke-Test nicht rot. |
+| OPS-7 | `.dockerignore:12` | leicht | `**/*.sql.gz` ausgeschlossen, aber NICHT `**/*.sql.gz.age` — ein verschlüsselter Dump käme in den Build-Kontext. | **behoben** — `*.sql.gz.age`, `*.jks`, `keystore.properties` ergänzt. |
+
+Syntax belegt: `sh -n offsite-sync.sh` OK, `node --check smoke-test.mjs` OK, YAML beider Compose-Dateien parst.
+
+---
+
+## Zyklus 2 — adversarische Re-Review der eigenen Runde-1-Fixes (2026-07-27)
+
+5 Subagenten über die 48 in Runde 1 geänderten Codedateien, gezielt auf NEU eingeschleppte
+Fehler/Regressionen. Ergebnis: Frontend-Seiten 0, lib/http 1 (leicht), Deploy 0, Backend 1,
+Tenant-Isolation 2 (kritisch/hoch) + 2 Folge. Alle behoben.
+
+| ID | Ort | Schwere | Befund (eigener Runde-1-Fix) | Endzustand |
+|---|---|---|---|---|
+| Z2-1 | `auth/AuthContext.tsx` (reconcileIdentity) | **kritisch** | Wipe-Entscheidung hing an `loadMe()` — einem cache-gestützten, fehl-offenen /me-Read: bei /me-Fehler `null` → Wipe übersprungen; bei Netzfehler ALTER gecachter `me` → `me.id===lastIdentity` (alt===alt) → Wipe bei echtem Wechsel verpasst. Tenant-Bleed die ganze Sitzung. | **behoben** — Identität jetzt AUTORITATIV aus dem JWT-`sub` (`lib/jwt.ts subjectFromJwt`, kein Cache), reconcile VOR loadMe. Test `jwt.test.ts`. |
+| Z2-2 | `auth/AuthContext.tsx` (restore-Effect) | hoch | Der Wiedereinstieg beim Laden pausierte den Auto-Sync NICHT (anders als login/logout) → Fenster, in dem die Outbox unter der frisch wiederhergestellten Sitzung flusht, bevor die Identität abgeglichen ist. | **behoben** — `pauseOfflineSync()` am Effect-Start, `resume` im finally. |
+| Z2-3 | `auth/AuthContext.tsx` (keep:['session']) | leicht | Bei echtem Wechsel schrieb `loadMe` das neue `me` in 'reads', das der Wipe danach sofort löschte → nach Offline-Reload keine Rolle bis zum nächsten /me. | **behoben** — reconcile (Wipe) läuft jetzt VOR loadMe, das neue me überlebt. |
+| Z2-4 | `Wm.Infrastructure/Auth/UserService.cs` (Letzter-Admin-Guard) | mittel | Der Kommentar behauptete Wettlauf-Schutz, aber `InTxAsync` läuft READ COMMITTED: zwei gleichzeitige gegenseitige Admin-Degradierungen (Write-Skew) kämen beide durch → Betrieb ohne Admin. | **behoben** — transaktionsgebundener `pg_advisory_xact_lock` je Betrieb serialisiert Rollen-/Aktiv-Änderungen; der zweite zählt nach dem Commit des ersten und wird korrekt geblockt. Kommentar korrigiert (kein Beschönigen). |
+| Z2-5 | `lib/useModalA11y.ts:24` | leicht | Neue Sichtbar-Prüfung zählte ein `display:none`+`position:fixed`-Element als fokussierbar (offsetParent null, aber position fixed) → `.focus()` No-op könnte Tab-Umbruch stoppen. | **behoben** — bei fixed zusätzlich `display!=='none'` und `visibility!=='hidden'` verlangt. |
+
+**Als KORREKT bestätigt (keine Änderung nötig, per Frage durchgespielt):** money-Rundung (positive Werte unverändert, Negative jetzt backend-gleich), berlinDay (DST-fest), parseOkBody, Fokus-in-Dialog (autoFocus-Guard greift), UnterschriftCanvas-ResizeObserver (kein Loop/Wipe), Email-Regex (keine Falsch-Ablehnungen), ListStates type=button, Letzter-Admin-Zähler (RLS-scoped, kein Miscount), client-errors (rate-limit greift, kein OOM, Prefix-Match sauber), DomainExceptionHandler-Reihenfolge, ALLE 17 geänderten Seiten (0 Regressionen), ALLE Deploy-Fixes (busybox `-quit`, root-schreibbares /state, rclone:1.68 real, smoke confirmName passt, 127.0.0.1-Bind bricht CI/dev nicht).
+
+## Zyklus 2 — Frische-Augen-Tiefensweep über den UNVERÄNDERTEN Kern (2026-07-27)
+
+Über die Re-Review der eigenen Runde-1-Fixes hinaus (Auftrag Zyklus 2: „alles erneut prüfen")
+drei Subagenten mit frischen Augen auf die höchstwertige, in Runde 1 NICHT geänderte Fläche:
+Geld-/Abrechnungslogik · Mandanten-Isolation auf Schreibwegen · Auth/RLS/Rate-Limit. Ergebnis:
+4 echte Funde (1 kritisch, 1 hoch, 1 mittel, 1 leicht), alle behoben; Schreibwege-Isolation und
+die gesamte Auth/RLS-Matrix (bis auf den CORS-Fund) als sauber **bestätigt**.
+
+| ID | Ort | Schwere | Befund | Endzustand |
+|---|---|---|---|---|
+| Z2-6 | `Wm.Domain/Sales/Invoice.cs` (ReminderText.Build) · `InvoiceReminderService.cs:103` (SendDefaultAsync) · `frontend/lib/dunning.ts` + `pages/RechnungDetail.tsx` | **kritisch** | Der Mahn**brief**-Text forderte trotz Teilzahlung den vollen Bruttobetrag. `SendAsync` rechnete den offenen Betrag nur für Rückgabe/Schranke, baute den Body aber NICHT neu — der kommt fertig aus `SendDefaultAsync` (Sammel-Mahnung, `gross+fee`) bzw. vom Frontend (Einzel-Mahnung, `d.grossCents + nextFee`). 1.190 € Rechnung + 5 € Gebühr trotz 1.000 € Anzahlung ⇒ 1.195 € statt 195 € gemahnt. UI/Audit zeigten korrekt — nur der versendete Brief war falsch (im System unsichtbar). Der P-08-Kommentar behauptete die Behebung (Beschönigen). Bestätigt per Code. | **behoben** — `Build`/`defaultReminderEmail` nehmen jetzt `paidCents`, ziehen es sichtbar ab („Bereits gezahlt: −X") und mahnen den OFFENEN Rest (zentral via `OpenCents`). SendDefaultAsync lädt `PaidCents`. Neue Unit-Tests (.NET + Vitest) sperren den 1.190/1.000/195-Fall. Nebenbei: backend-Eurotext gruppiert jetzt Tausender („1.190,00 €", Designregel), deckungsgleich mit dem Frontend. |
+| Z2-8 | `Wm.Api/Program.cs:302-306` (CORS-Policy „app") | **hoch** | `WithMethods("GET","POST","PUT","DELETE")` ohne **PATCH**. Die native App lädt von `https://localhost`/`capacitor://localhost` und ruft die API absolut (cross-origin) — der WebView erzwingt Preflight. Die beiden einzigen PATCH-Endpunkte sind offline-kritisch: `PATCH /assets/{id}` (Merge, ADR-0023) und `PATCH /protocols/{id}/items/{itemId}` (Autosave). Ohne PATCH scheitert der Preflight, die App-Kern-Feldabläufe brechen. Same-origin-Web (hinter Caddy) unberührt ⇒ in Web-Tests unsichtbar. Bestätigt. | **behoben** — „PATCH" in die App-CORS-Methoden aufgenommen (Kommentar erklärt warum). |
+| Z2-7 | `Wm.Infrastructure/Repositories/InvoiceRepository.cs:200-204` (ForExportAsync) | mittel | Offen = `OpenCents(gross+fee, Paid)`, `Paid` = Summe der Zahlungsdatensätze. „Als bezahlt markieren" (`SetStatus` Issued→Paid) setzt nur `PaidOn`, legt KEINEN Zahlungsdatensatz an ⇒ `Paid=0`, Status=Bezahlt, Offen=voll. Dieselbe Export-Zeile behauptet „Bezahlt" UND voll offen — Scheinforderung für Steuerberater/OP-Liste. Bestätigt. | **behoben** — bei Status Storno **UND** Bezahlt ist Offen=0. Neuer Integrationstest (mark-paid ⇒ Offen 0,00). |
+| Z2-9 | `Wm.Domain/Sales/ServiceContract.cs:108-109` (IndexedPriceCents) | leicht | `int + (int)(long…)` und Rück-Cast nach `int PriceCents`; bei jeder Auto-Verlängerung überschrieben und NICHT neu gegen die Eingabegrenze validiert. Bei extremem Index über mehrere Perioden Überlauf von `int.MaxValue` ⇒ negative Vertragsposition. Nur mit unrealistischen Eingaben. Unsicher/leicht. | **behoben** — durchgehend `long`, sättigend auf `int` begrenzt (kippt nie ins Negative). Unit-Test mit `int.MaxValue`-Eingabe. |
+
+**Als KORREKT bestätigt (kein Fund, per Trace belegt):**
+- **Schreibwege-Mandantenisolation (ganze Fläche):** jeder Endpunkt löst jede request-getragene Fremd-Id vor dem Schreiben org-auf (RLS-gescopeter EF-Query oder „gehört-zu"-Check) — vollständige DTO-Matrix geprüft (BulkAssign/Schedule/Reschedule TechnicianId+TaskIds, Quote CustomerId/DefectIds, Contract SetAssets, Invoice CustomerId/SourceQuote/SourceMaterial, Asset RoomId/CategoryId, Protocol/Material/Plan/Payment). Kein Existenz-Orakel (fremd vs. nicht-existent ⇒ gleicher Code).
+- **Auth/RLS/Rate-Limit:** RLS-Policy-Matrix je Mandanten-Tabelle (ENABLE+FORCE, USING+WITH CHECK) über Migrationen 001–056; GUC `set_config(...,true)` durchgehend transaktionslokal, fail-closed ohne Kontext; Rate-Limit-Kette (IP zuerst) deckelt attacker-kontrollierte Partitionen; Token-Rotation mit Einmal-Widerruf + Diebstahl-Signal; JWT-Claims ausschließlich serverseitig; Policy je Mutations-Endpunkt konsistent mit ADR-0014. Kein weiterer Fund.
+- **Geld (Rest):** kaufmännische Rundung (backend/Frontend deckungsgleich, Steuer auf Summenebene), Teilzahlungs-Verrechnung/Reconcile (Paid→Issued bei Zahlungslöschung), driftfreie Vertragsperioden + DB-Unique gegen Doppelabrechnung.
+
+## Zyklus 3 — Schluss-Regression + „Fehler kommen in Familien" (2026-07-27)
+
+Für jeden Z2-Fund gezielt nach Geschwistern derselben Fehlerklasse gesucht (ein Subagent,
+Familie A = kundenseitiger Geldtext aus Brutto ohne Teilzahlung · Familie B = Offen-Betrag ohne
+Berücksichtigung des Paid-STATUS). Ein echtes Geschwister gefunden und behoben.
+
+| ID | Ort | Schwere | Befund | Endzustand |
+|---|---|---|---|---|
+| Z3-1 | `Wm.Infrastructure/Repositories/InvoiceRepository.cs:326` (GetAsync → InvoiceDetail.OpenCents) | mittel | **Geschwister von Z2-7 (Familie B).** Die Detailansicht rechnete `OpenCents(total, paid)` OHNE Status-Guard — anders als die bereits gepatchten `ForExportAsync`/`ByCustomerAsync`. Eine per „als bezahlt markieren" (Issued→Paid, kein Zahlungsdatensatz ⇒ paid=0) gesetzte Rechnung zeigte in der Detailansicht „Offen: <voll>" in Rot, bot trotz Status „Bezahlt" erneut die Zahlungserfassung an, und der falsche Wert floss in die Audit-Logs. Bestätigt (die Inkonsistenz zwischen gepatchten und ungepatchtem Aufrufer war der Beweis). | **behoben** — gleicher Guard (`Status is Storno or Bezahlt ⇒ Offen=0`). Integrationstest ergänzt (Detail nach mark-paid ⇒ offen 0). |
+
+**Familie A (kundenseitiger Geldtext): kein weiteres Geschwister** — geprüft und sauber: Rechnungs-PDF
+(zeigt bewusst den vollen Rechnungsbetrag, ist das Original-Dokument, trägt keine Zahlungsdaten),
+Rechnungs-E-Mail (nennt keinen Betrag), WeeklyDigest (intern, kein Geld), Kundenportal (nur
+Terminverschiebung, keine Rechnungsanzeige), OffenePosten/Reports (Büro-only, Issued-gefiltert).
+**Familie B (Offen-Betrag ohne Paid-Status): außer Z3-1 sauber** — `OpenItemsAsync`/`ReportsRepository`
+sind auf `Status==Issued` vorgefiltert (paid-markierte Rechnungen fallen raus), `ByCustomerAsync`/
+`ForExportAsync` tragen den Guard, `Reconcile` kippt bei Unterdeckung korrekt Paid→Issued zurück.
+
+**Schluss-Regression (Zyklus 3, nach Z3-1):** SQL-Suite (9) grün · .NET Unit 290 · .NET Integration
+**348/348** (inkl. Z2-7-/Z3-1-Tests) · tsc 0 · Vitest 256. Kein Test aufgeweicht/übersprungen.
+Ehrlichkeitsnotiz (Anti-Beschönigen): Ein erster voller Integrationslauf zeigte 134 Fehlschläge —
+Ursache war KEIN Codefehler, sondern eine selbstverschuldete Test-Kollision: die SQL-Suite
+(`run_tests.sh`) macht `DROP DATABASE wartungsmanager WITH (FORCE)`, und die Integrationstests nutzen
+laut `PostgresFixture` (Migration 002 verdrahtet den Namen hart) DIESELBE DB — parallel gestartet zog
+der Drop den laufenden Tests die Verbindungen weg. Der isolierte Wiederholungslauf war 348/348 grün.

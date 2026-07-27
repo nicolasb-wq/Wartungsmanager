@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { materialsApi } from '../api'
 import { ApiError } from '../api/http/client'
+import { ListSkeleton, LoadError } from '../components/ListStates'
 import { formatCents, parseEuroToCents } from '../lib/money'
 import type { MovementReason } from '../api/types'
 
@@ -73,8 +74,13 @@ export default function LagerDetail() {
     },
   })
 
-  if (q.isPending) return <p role="status" className="mt-4 text-(--color-ink-muted)">Lädt …</p>
-  if (q.isError || !q.data) return <p role="alert" className="mt-4 text-sm text-(--color-warn)">Artikel nicht gefunden.</p>
+  if (q.isPending) return <div className="mt-4"><ListSkeleton rows={4} label="Artikel wird geladen …" /></div>
+  // Ladefehler (Netz/Server) NICHT mit „nicht gefunden" verwechseln — ersterer ist
+  // wiederholbar, letzterer nicht.
+  if (q.isError) return (
+    <div className="mt-4"><LoadError message="Artikel konnte nicht geladen werden." onRetry={() => void q.refetch()} /></div>
+  )
+  if (!q.data) return <p role="alert" className="mt-4 text-sm text-(--color-warn)">Artikel nicht gefunden.</p>
   const m = q.data
   const feld = 'mt-1 w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm'
   const mengeGueltig = Number(menge.replace(',', '.')) > 0
@@ -178,6 +184,11 @@ export default function LagerDetail() {
             {save.isPending ? 'Speichert …' : 'Speichern'}
           </button>
           {save.isSuccess && !save.isPending && <span role="status" className="text-sm text-(--color-ok)">Gespeichert ✓</span>}
+          {save.isError && (
+            <span role="alert" className="text-sm text-(--color-overdue)">
+              {save.error instanceof ApiError ? save.error.message : 'Speichern fehlgeschlagen.'}
+            </span>
+          )}
           <span className="ml-auto text-xs text-(--color-ink-muted)">Verkaufspreis aktuell: {formatCents(m.salePriceCents)}</span>
         </div>
       </details>
