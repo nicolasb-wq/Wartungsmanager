@@ -711,3 +711,21 @@ Subagent über `deploy/**` (Dockerfiles, Compose, bash), `docker-compose.yml`, d
 | OPS-7 | `.dockerignore:12` | leicht | `**/*.sql.gz` ausgeschlossen, aber NICHT `**/*.sql.gz.age` — ein verschlüsselter Dump käme in den Build-Kontext. | **behoben** — `*.sql.gz.age`, `*.jks`, `keystore.properties` ergänzt. |
 
 Syntax belegt: `sh -n offsite-sync.sh` OK, `node --check smoke-test.mjs` OK, YAML beider Compose-Dateien parst.
+
+---
+
+## Zyklus 2 — adversarische Re-Review der eigenen Runde-1-Fixes (2026-07-27)
+
+5 Subagenten über die 48 in Runde 1 geänderten Codedateien, gezielt auf NEU eingeschleppte
+Fehler/Regressionen. Ergebnis: Frontend-Seiten 0, lib/http 1 (leicht), Deploy 0, Backend 1,
+Tenant-Isolation 2 (kritisch/hoch) + 2 Folge. Alle behoben.
+
+| ID | Ort | Schwere | Befund (eigener Runde-1-Fix) | Endzustand |
+|---|---|---|---|---|
+| Z2-1 | `auth/AuthContext.tsx` (reconcileIdentity) | **kritisch** | Wipe-Entscheidung hing an `loadMe()` — einem cache-gestützten, fehl-offenen /me-Read: bei /me-Fehler `null` → Wipe übersprungen; bei Netzfehler ALTER gecachter `me` → `me.id===lastIdentity` (alt===alt) → Wipe bei echtem Wechsel verpasst. Tenant-Bleed die ganze Sitzung. | **behoben** — Identität jetzt AUTORITATIV aus dem JWT-`sub` (`lib/jwt.ts subjectFromJwt`, kein Cache), reconcile VOR loadMe. Test `jwt.test.ts`. |
+| Z2-2 | `auth/AuthContext.tsx` (restore-Effect) | hoch | Der Wiedereinstieg beim Laden pausierte den Auto-Sync NICHT (anders als login/logout) → Fenster, in dem die Outbox unter der frisch wiederhergestellten Sitzung flusht, bevor die Identität abgeglichen ist. | **behoben** — `pauseOfflineSync()` am Effect-Start, `resume` im finally. |
+| Z2-3 | `auth/AuthContext.tsx` (keep:['session']) | leicht | Bei echtem Wechsel schrieb `loadMe` das neue `me` in 'reads', das der Wipe danach sofort löschte → nach Offline-Reload keine Rolle bis zum nächsten /me. | **behoben** — reconcile (Wipe) läuft jetzt VOR loadMe, das neue me überlebt. |
+| Z2-4 | `Wm.Infrastructure/Auth/UserService.cs` (Letzter-Admin-Guard) | mittel | Der Kommentar behauptete Wettlauf-Schutz, aber `InTxAsync` läuft READ COMMITTED: zwei gleichzeitige gegenseitige Admin-Degradierungen (Write-Skew) kämen beide durch → Betrieb ohne Admin. | **behoben** — transaktionsgebundener `pg_advisory_xact_lock` je Betrieb serialisiert Rollen-/Aktiv-Änderungen; der zweite zählt nach dem Commit des ersten und wird korrekt geblockt. Kommentar korrigiert (kein Beschönigen). |
+| Z2-5 | `lib/useModalA11y.ts:24` | leicht | Neue Sichtbar-Prüfung zählte ein `display:none`+`position:fixed`-Element als fokussierbar (offsetParent null, aber position fixed) → `.focus()` No-op könnte Tab-Umbruch stoppen. | **behoben** — bei fixed zusätzlich `display!=='none'` und `visibility!=='hidden'` verlangt. |
+
+**Als KORREKT bestätigt (keine Änderung nötig, per Frage durchgespielt):** money-Rundung (positive Werte unverändert, Negative jetzt backend-gleich), berlinDay (DST-fest), parseOkBody, Fokus-in-Dialog (autoFocus-Guard greift), UnterschriftCanvas-ResizeObserver (kein Loop/Wipe), Email-Regex (keine Falsch-Ablehnungen), ListStates type=button, Letzter-Admin-Zähler (RLS-scoped, kein Miscount), client-errors (rate-limit greift, kein OOM, Prefix-Match sauber), DomainExceptionHandler-Reihenfolge, ALLE 17 geänderten Seiten (0 Regressionen), ALLE Deploy-Fixes (busybox `-quit`, root-schreibbares /state, rclone:1.68 real, smoke confirmName passt, 127.0.0.1-Bind bricht CI/dev nicht).

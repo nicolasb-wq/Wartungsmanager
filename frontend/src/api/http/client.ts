@@ -30,6 +30,12 @@ let authToken: string | null = null
 export function setAuthToken(token: string | null): void {
   authToken = token
 }
+/** Aktueller Access-Token (JWT) im RAM — die AUTORITATIVE, serverseitig signierte
+ *  Identitätsquelle. Bewusst KEIN Cache-Rückgriff (anders als /me), damit
+ *  sicherheitskritische Entscheidungen nie auf veralteten Daten fußen. */
+export function getAuthToken(): string | null {
+  return authToken
+}
 
 let onUnauthorized: (() => void) | null = null
 /** Wird gerufen, wenn eine AUTHENTIFIZIERTE Anfrage (Token gesetzt, kein /auth-

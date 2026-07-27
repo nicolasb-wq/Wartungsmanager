@@ -20,8 +20,15 @@ export function useModalA11y<T extends HTMLElement>(onClose: () => void) {
     // Sichtbar = hat eine Box (offsetParent) ODER ist `position:fixed` (deren
     // offsetParent ist IMMER null — sonst fiele ein fixiertes Bedienelement im
     // Dialog stillschweigend aus dem Tab-Zyklus).
-    const sichtbar = (n: HTMLElement) =>
-      n.offsetParent !== null || getComputedStyle(n).position === 'fixed'
+    const sichtbar = (n: HTMLElement) => {
+      if (n.offsetParent !== null) return true
+      // `position:fixed` hat immer offsetParent===null; nur dann noch den Stil prüfen,
+      // damit ein fixiertes, aber ausgeblendetes (display:none/visibility:hidden)
+      // Element NICHT fälschlich in den Tab-Zyklus gerät (fokussieren wäre ein No-op,
+      // das das Umbrechen der Falle stoppt).
+      const s = getComputedStyle(n)
+      return s.position === 'fixed' && s.display !== 'none' && s.visibility !== 'hidden'
+    }
     const focusablesOf = (root: HTMLElement) =>
       Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(sichtbar)
 

@@ -12,8 +12,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { authApi, meApi } from '../api'
 import { cachedRead } from '../api/offlineReads'
 import { pauseOfflineSync, resumeOfflineSync } from '../api/offline'
-import { setAuthToken, setUnauthorizedHandler } from '../api/http/client'
+import { getAuthToken, setAuthToken, setUnauthorizedHandler } from '../api/http/client'
 import { clearAllOfflineData } from '../lib/idb'
+import { subjectFromJwt } from '../lib/jwt'
 import type { Me } from '../api/types'
 
 interface AuthState {
@@ -50,6 +51,12 @@ function writeLastIdentity(id: string): void {
   try { localStorage.setItem(LAST_IDENTITY_KEY, id) } catch { /* Storage gesperrt — dann eben ohne */ }
 }
 
+/** AUTORITATIVE Identität (User-Id) aus dem JWT-`sub` des Access-Tokens — NICHT aus
+ *  dem cache-gestützten /me (das fehl-offen einen alten Stand liefern könnte). */
+function identityFromToken(): string | null {
+  return subjectFromJwt(getAuthToken())
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthState['status']>('loading')
   const [me, setMe] = useState<Me | null>(null)
@@ -65,18 +72,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     catch { setMe(null); return null }
   }, [])
 
-  // Nach dem Laden des Profils: hat sich die Identität gegenüber der letzten
-  // Anmeldung an diesem Gerät geändert, ALLE Offline-Daten der Vorsitzung
-  // verwerfen (Read-Caches, Entwürfe, Fotos, Outboxen) und den Query-Cache leeren.
-  // Der Sitzungs-Store ('session') bleibt — er hält bereits den Token DIESER
-  // Anmeldung. Gleiche Identität ⇒ kein Verwerfen (offline erfasste Arbeit bleibt).
-  const reconcileIdentity = useCallback(async (m: Me | null) => {
-    if (!m) return
-    if (readLastIdentity() !== m.id) {
+  // Hat sich die am Gerät angemeldete Identität geändert, ALLE Offline-Daten der
+  // Vorsitzung verwerfen (Read-Caches, Entwürfe, Fotos, Outboxen) + Query-Cache leeren.
+  // Identität kommt aus dem JWT (autoritativ), NICHT aus /me. MUSS VOR loadMe laufen,
+  // damit der Wipe nicht das gerade frisch gecachte neue /me wieder löscht.
+  // Der 'session'-Store bleibt — er hält bereits den Token DIESER Anmeldung.
+  const reconcileIdentity = useCallback(async () => {
+    const id = identityFromToken()
+    if (!id) return   // kein gültiges Token ⇒ nichts abzugleichen
+    if (readLastIdentity() !== id) {
       await clearAllOfflineData({ keep: ['session'] })
       qc.clear()
     }
-    writeLastIdentity(m.id)
+    writeLastIdentity(id)
   }, [qc])
 
   const stopTimer = useCallback(() => {
@@ -108,16 +116,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null)
   }, [becomeAnonymous])
 
-  // Stiller Wiedereinstieg beim ersten Laden.
+  // Stiller Wiedereinstieg beim ersten Laden. Sync WÄHREND des Wiedereinstiegs
+  // anhalten: authApi.restore() setzt den Token, und bis reconcileIdentity gelaufen
+  // ist, dürfen keine Outbox-Einträge unter der (evtl. fremden) Sitzung flushen.
   useEffect(() => {
     let cancelled = false
+    pauseOfflineSync()
     void authApi.restore().then(async (session) => {
-      if (cancelled) return
-      if (session) {
-        const m = await loadMe()
-        await reconcileIdentity(m)
-        setStatus('authenticated'); startTimer()
-      } else setStatus('anonymous')
+      try {
+        if (cancelled) return
+        if (session) {
+          await reconcileIdentity()   // VOR loadMe: bei Wechsel erst verwerfen
+          await loadMe()
+          setStatus('authenticated'); startTimer()
+        } else setStatus('anonymous')
+      } finally { resumeOfflineSync() }
     })
     return () => { cancelled = true; stopTimer() }
   }, [startTimer, stopTimer, loadMe, reconcileIdentity])
@@ -126,7 +139,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     pauseOfflineSync()
     try {
       await authApi.register(orgName, email, password)
-      await reconcileIdentity(await loadMe())
+      await reconcileIdentity()   // vor loadMe
+      await loadMe()
       setStatus('authenticated'); startTimer()
     } finally { resumeOfflineSync() }
   }, [startTimer, loadMe, reconcileIdentity])
@@ -138,7 +152,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     pauseOfflineSync()
     try {
       await authApi.login(email, password)
-      await reconcileIdentity(await loadMe())
+      await reconcileIdentity()   // VOR loadMe: erst bei Wechsel verwerfen, dann neues /me cachen
+      await loadMe()
       setStatus('authenticated'); startTimer()
     } finally { resumeOfflineSync() }
   }, [startTimer, loadMe, reconcileIdentity])
