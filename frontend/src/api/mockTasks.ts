@@ -102,6 +102,7 @@ export function createMockTasks(seedTasks?: MaintenanceTask[]): TasksApiWithGlue
     },
     // Umterminieren per Klick (ADR-0026): identische Regeln wie bulkSchedule, nur
     // genau EINE Position ⇒ genau EIN Outcome. Techniker-Wechsel ist erlaubt.
+    async revokeRescheduleLink(): Promise<void> { /* Mock: nichts zu widerrufen */ },
     async reschedule(item): Promise<BulkScheduleOutcome> {
       const [outcome] = await this.bulkSchedule([item])
       return outcome

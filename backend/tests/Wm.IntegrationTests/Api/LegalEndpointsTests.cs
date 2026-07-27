@@ -17,7 +17,7 @@ namespace Wm.IntegrationTests.Api;
 public sealed class LegalEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
 {
     private byte[] ServerSecret => Factory.Services.GetRequiredService<FeedOptions>().Secret;
-    private string Token(Guid taskId) => RescheduleToken.Create(taskId, ServerSecret);
+    private string Token(Guid taskId) => RescheduleToken.Create(taskId, ServerSecret, DateTimeOffset.UtcNow);
 
     [Fact]
     public async Task Default_leer_dann_setzen_und_wieder_lesen()

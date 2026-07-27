@@ -125,9 +125,19 @@ builder.Services.AddSingleton(new FeedOptions { Secret = feedSecret });
 builder.Services.AddScoped(sp => new IcsFeedService(
     sp.GetRequiredService<IIcsFeedPort>(), feedSecret));
 // ADR-0049: login-loses Verschieben teilt sich das Feed-Secret (beide HMAC-Public-Tokens).
+// Z-5: Ablauf + Übergangsfrist für Alt-Token. Reschedule:TokenDays (Standard 90) und
+// Reschedule:AcceptLegacyTokens (Standard true). Nach der Übergangsfrist auf false stellen —
+// jede Nutzung eines Alt-Tokens wird geloggt, man sieht also, wann keine mehr kommen.
+var rescheduleTokenOptions = new Wm.Domain.Maintenance.Application.RescheduleTokenOptions(
+    TimeSpan.FromDays(builder.Configuration.GetValue("Reschedule:TokenDays", 90)),
+    builder.Configuration.GetValue("Reschedule:AcceptLegacyTokens", true));
 builder.Services.AddScoped(sp => new Wm.Domain.Maintenance.Application.CustomerRescheduleService(
     sp.GetRequiredService<Wm.Domain.Maintenance.Application.ICustomerReschedulePort>(),
-    feedSecret, sp.GetRequiredService<Wm.Domain.Maintenance.Application.IClock>()));
+    feedSecret, sp.GetRequiredService<Wm.Domain.Maintenance.Application.IClock>(),
+    rescheduleTokenOptions,
+    taskId => sp.GetRequiredService<ILoggerFactory>()
+        .CreateLogger("Reschedule")
+        .LogWarning("Alt-Token (ohne Ablauf) für Aufgabe {TaskId} benutzt — Übergangsfrist läuft noch.", taskId)));
 
 // --- B8: Mail (SMTP/Mailpit oder Logging-Fallback) + Reminder-/Digest-Services ---
 var mailOptions = builder.Configuration.GetSection("Mail").Get<Wm.Infrastructure.Mail.MailOptions>()

@@ -13,6 +13,7 @@ namespace Wm.Infrastructure.Adapters;
 public sealed class SystemClock : IClock
 {
     public DateOnly Today => Wm.Infrastructure.Common.WmTime.Today();
+    public DateTimeOffset Now => DateTimeOffset.UtcNow;   // Z-5: sekundengenau für Token-Ablauf
 }
 
 /// <summary>

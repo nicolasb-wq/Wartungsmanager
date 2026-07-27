@@ -21,6 +21,17 @@ public sealed record TechnicianRow(Guid Id, string Name);
 /// </summary>
 public sealed class TaskQueryRepository(WmDbContext ctx)
 {
+    /// <summary>
+    /// Z-5 — alle bereits verschickten Verschiebe-Links dieser Aufgabe ungültig machen.
+    /// Setzt das Wasserzeichen auf JETZT; danach gilt nur noch ein Link, der später
+    /// ausgestellt wurde. Läuft im Tenant-Scope (RLS + Query-Filter), eine fremde Aufgabe
+    /// ist damit schlicht nicht sichtbar ⇒ 0 betroffene Zeilen ⇒ false ⇒ 404.
+    /// </summary>
+    public Task<bool> RevokeRescheduleLinksAsync(Guid taskId, DateTimeOffset now, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+            await ctx.MaintenanceTasks.Where(t => t.Id == taskId)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RescheduleRevokedBefore, now), ct) > 0, ct);
+
     // Zwischenschritt bewusst als ANONYMER Typ (new { t, a, pr, c }): nur den
     // durchschaut EF für Filter/Sort. Ein benannter Record als Zwischentyp bricht
     // die Übersetzung (500-Befund) — die Projektion auf TaskRow kommt zuletzt.

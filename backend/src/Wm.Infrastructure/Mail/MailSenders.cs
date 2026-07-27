@@ -71,7 +71,8 @@ public sealed class EmailSender(IMailTransport transport, byte[] rescheduleSecre
         // steht UND eine öffentliche Basis-URL konfiguriert ist. Signiert mit demselben
         // Geheimnis wie der Feed/Portal — der öffentliche Endpunkt prüft dieselbe Signatur.
         string? link = relatedTaskId is { } taskId && !string.IsNullOrEmpty(publicBaseUrl)
-            ? RescheduleLink.For(publicBaseUrl, taskId, rescheduleSecret)
+            // Z-5: Der Link trägt seinen Ausstellzeitpunkt signiert mit und läuft damit ab.
+            ? RescheduleLink.For(publicBaseUrl, taskId, rescheduleSecret, DateTimeOffset.UtcNow)
             : null;
         var (subject, body) = MailTemplates.Render(template, link);
         if (testModeBanner)

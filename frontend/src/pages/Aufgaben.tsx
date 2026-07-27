@@ -6,7 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fragment, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { protocolsApi } from '../api'
+import { protocolsApi, tasksApi } from '../api'
 import { offlineTasks, useTaskSync } from '../api/offline'
 import { cachedTaskList, cachedTechnicians, useOnline } from '../api/offlineReads'
 import { useAuth } from '../auth/AuthContext'
@@ -49,6 +49,20 @@ export default function Aufgaben() {
     queryFn: cachedTechnicians,
   })
   const [starting, setStarting] = useState<string | null>(null)
+  // Z-5: Widerruf der Verschiebe-Links. Bewusst OHNE Rückfrage-Dialog: die Handlung ist
+  // nicht zerstörerisch (es entstehen einfach neue Links bei der nächsten Erinnerung),
+  // und im Zweifel soll sie schnell gehen. Der Zustand bleibt bis zum Neuladen sichtbar.
+  const [widerrufeLaeuft, setWiderrufeLaeuft] = useState<string | null>(null)
+  const [widerrufen, setWiderrufen] = useState<Set<string>>(() => new Set())
+  async function linkWiderrufen(t: MaintenanceTask) {
+    setWiderrufeLaeuft(t.id)
+    try {
+      await tasksApi.revokeRescheduleLink(t.id)
+      setWiderrufen((s) => new Set(s).add(t.id))
+    } finally {
+      setWiderrufeLaeuft(null)
+    }
+  }
 
   // Direktstart (Ein-Personen-Betrieb): Wartung ohne Techniker-Umweg aus der
   // Aufgabenliste beginnen. Wiedereinstieg zuerst (laufender Entwurf), sonst neu.
@@ -406,6 +420,25 @@ export default function Aufgaben() {
                         📅 Kundenwunsch: {new Date(t.customerRequestedDate + 'T00:00:00')
                           .toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}
                       </span>
+                    )}
+                    {/* Z-5: Der Verschiebe-Link aus der Erinnerungs-Mail läuft von selbst ab
+                        (90 Tage). Hier lässt er sich SOFORT abschalten — nötig, wenn die Mail
+                        an die falsche Adresse ging oder der Kunde meldet, dass jemand Fremdes
+                        den Link hat. Vorher gab es dafür überhaupt keinen Weg.
+                        Nur für Büro/Admin und nur, solange die Aufgabe verschiebbar ist. */}
+                    {isOffice && planbar && (
+                      widerrufen.has(t.id) ? (
+                        <span className="mt-1 block text-xs text-(--color-ink-muted)">
+                          🔒 Verschiebe-Links widerrufen
+                        </span>
+                      ) : (
+                        <button type="button" onClick={() => void linkWiderrufen(t)}
+                          disabled={widerrufeLaeuft === t.id}
+                          data-testid="aufgabe-link-widerrufen"
+                          className="mt-1 block text-xs text-(--color-ink-muted) underline disabled:opacity-40">
+                          {widerrufeLaeuft === t.id ? 'wird widerrufen …' : 'Verschiebe-Link widerrufen'}
+                        </button>
+                      )
                     )}
                   </td>
                   <td className="hidden p-3 text-(--color-ink-muted) md:table-cell">

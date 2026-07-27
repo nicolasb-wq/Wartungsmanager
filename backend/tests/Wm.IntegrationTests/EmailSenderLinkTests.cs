@@ -38,7 +38,13 @@ public sealed class EmailSenderLinkTests
         // Den Token aus dem Body ziehen (bis Zeilenende) und prüfen.
         var start = body.IndexOf(marker, StringComparison.Ordinal) + marker.Length;
         var token = body[start..].Split('\n')[0].Trim();
-        Assert.True(RescheduleToken.TryValidate(token, Secret, out var got) && got == taskId);
+        // Z-5: Der Link trägt jetzt seinen Ausstellzeitpunkt mit — er muss frisch und
+        // gültig sein (Lebensdauer 90 Tage wie in Produktion).
+        var geprueft = RescheduleToken.TryValidate(
+            token, Secret, DateTimeOffset.UtcNow, TimeSpan.FromDays(90), acceptLegacy: false);
+        Assert.True(geprueft is not null);
+        Assert.Equal(taskId, geprueft!.Value.TaskId);
+        Assert.False(geprueft.Value.IsLegacy);   // die Mail stellt NIE ein Alt-Format aus
     }
 
     [Fact]

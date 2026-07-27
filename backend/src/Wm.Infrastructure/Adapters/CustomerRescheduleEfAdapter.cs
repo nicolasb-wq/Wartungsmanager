@@ -60,7 +60,8 @@ public sealed class CustomerRescheduleEfAdapter(WmDbContext ctx, ITenantContext 
                 select new RescheduleView(
                     c.DisplayName, a.Label, t.Status, t.DueFrom, t.DueUntil,
                     t.ScheduledStart, o.Name, t.CustomerRequestedDate,
-                    o.LegalImpressum, o.LegalDatenschutz)
+                    o.LegalImpressum, o.LegalDatenschutz,
+                    t.RescheduleRevokedBefore)   // Z-5: Widerrufs-Wasserzeichen
             ).SingleOrDefaultAsync(ct), ct);
     }
 

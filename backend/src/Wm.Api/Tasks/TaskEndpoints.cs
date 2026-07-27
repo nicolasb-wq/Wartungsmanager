@@ -1,3 +1,4 @@
+using Wm.Infrastructure.Audit;
 using Wm.Api.Common;
 using Wm.Domain.Maintenance;
 using Wm.Domain.Maintenance.Application;
@@ -108,6 +109,21 @@ public static class TaskEndpoints
             var outcome = new BulkOutcomeDto(i.TaskId, i.Success, i.Error,
                 i.Conflicts.Select(c => new ConflictDto(c.ExistingTaskId, c.OverlapStart, c.OverlapEnd)).ToList());
             return Results.Ok(outcome);
+        }).RequireAuthorization("office");
+
+        // POST /tasks/{id}/reschedule-link/revoke — Z-5: alle bereits verschickten
+        // Verschiebe-Links dieser Aufgabe abschalten. Braucht man, wenn die Erinnerung an
+        // die falsche Adresse ging oder ein Kunde meldet, dass jemand Fremdes den Link hat.
+        // Vorher gab es dafür KEINEN Weg: ein einmal verschickter Link galt ewig.
+        // Auditiert, weil es eine sicherheitsrelevante Handlung ist.
+        api.MapPost("/tasks/{id:guid}/reschedule-link/revoke", async (
+            Guid id, TaskQueryRepository repo, AuditLogger audit, IClock clock,
+            HttpContext http, CancellationToken ct) =>
+        {
+            if (!await repo.RevokeRescheduleLinksAsync(id, clock.Now, ct)) return Results.NotFound();
+            await audit.AppendAsync(http.ActorUserId(), "task.reschedule_link_revoked", "task",
+                id.ToString(), "Verschiebe-Links dieser Aufgabe widerrufen", ct);
+            return Results.NoContent();
         }).RequireAuthorization("office");
     }
 }

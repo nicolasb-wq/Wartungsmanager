@@ -51,6 +51,12 @@ public sealed record TaskStatusInfo(Guid TaskId, Guid PlanId, TaskStatus Status,
 public interface IClock
 {
     DateOnly Today { get; }
+
+    /// <summary>Z-5: Aktueller Zeitpunkt (UTC) — gebraucht für den Ablauf des
+    /// Verschiebe-Tokens, der auf Sekunden genau ist. Der Standard leitet ihn aus
+    /// <see cref="Today"/> ab (Mitternacht), sodass Test-Uhren deterministisch bleiben,
+    /// ohne dass jede von ihnen etwas ergänzen muss. Die Produktiv-Uhr überschreibt ihn.</summary>
+    DateTimeOffset Now => new(Today.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 }
 
 /// <summary>

@@ -377,6 +377,8 @@ export interface TasksApi {
    * (success=false + conflicts), der alte Slot bleibt dann erhalten.
    */
   reschedule(item: BulkScheduleItem): Promise<BulkScheduleOutcome>
+  /** Z-5: alle bereits verschickten Verschiebe-Links dieser Aufgabe ungültig machen. */
+  revokeRescheduleLink(taskId: string): Promise<void>
 }
 
 // ---- Objekte, Anlagen, Katalog (AP 3.2 / 3.3) ----

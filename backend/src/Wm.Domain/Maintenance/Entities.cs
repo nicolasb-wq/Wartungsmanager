@@ -35,5 +35,8 @@ public class MaintenanceTask : ITenantEntity
     /// <summary>ADR-0049: vom Kunden online gewünschtes Verschiebe-Datum (Büro bestätigt).</summary>
     public DateOnly? CustomerRequestedDate { get; set; }
     public DateTimeOffset? CustomerRequestedAt { get; set; }
+    /// <summary>Z-5: Verschiebe-Links, die VOR diesem Zeitpunkt ausgestellt wurden, sind
+    /// ungültig. null = nie widerrufen (Migration 052).</summary>
+    public DateTimeOffset? RescheduleRevokedBefore { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }

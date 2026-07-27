@@ -23,7 +23,7 @@ namespace Wm.IntegrationTests.Api;
 public sealed class RescheduleEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
 {
     private byte[] ServerSecret => Factory.Services.GetRequiredService<FeedOptions>().Secret;
-    private string Token(Guid taskId) => RescheduleToken.Create(taskId, ServerSecret);
+    private string Token(Guid taskId) => RescheduleToken.Create(taskId, ServerSecret, DateTimeOffset.UtcNow);
 
     private async Task<(Guid OrgId, Guid TaskId, DateOnly DueFrom, DateOnly DueUntil)> SeedDueTask()
     {

@@ -97,6 +97,7 @@ foreach (var (name, test) in IcsFeedServiceTests.All) Run(name, test);
 
 Console.WriteLine("\n=== Login-loses Verschieben (ADR-0049) ===");
 foreach (var (name, test) in RescheduleTests.All) Run(name, test);
+foreach (var (name, test) in RescheduleWiderrufTests.All) Run(name, test);
 
 Console.WriteLine("\n=== Techniker-Auslastung (ADR-0051 ④a) ===");
 foreach (var (name, test) in TechnicianWorkloadTests.All) Run(name, test);

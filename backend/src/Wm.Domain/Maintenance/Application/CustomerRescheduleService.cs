@@ -3,6 +3,24 @@ using TaskStatus = Wm.Domain.Maintenance.TaskStatus;
 namespace Wm.Domain.Maintenance.Application;
 
 /// <summary>
+/// Z-5 — Lebensdauer und Übergangsfrist des Verschiebe-Tokens.
+///
+/// <paramref name="Lifetime"/>: Wie lange ein AUSGESTELLTER Link gilt. 90 Tage sind großzügig
+/// gewählt: die Erinnerung geht 7/2/1 Tage vor Fälligkeit raus, der Kunde soll auch nach dem
+/// Urlaub noch reagieren können — aber eben nicht in zwei Jahren noch.
+///
+/// <paramref name="AcceptLegacy"/>: Alt-Token (Format ohne Ausstellzeitpunkt) weiter annehmen.
+/// Steht auf true, damit bereits verschickte Erinnerungs-Mails beim Aufspielen dieser Version
+/// nicht schlagartig tote Links enthalten. NACH der Übergangsfrist auf false stellen
+/// (deploy/.env: Reschedule__AcceptLegacyTokens=false) — steht in GO-LIVE.md. Jede Nutzung
+/// eines Alt-Tokens wird protokolliert, man sieht also, wann keine mehr kommen.
+/// </summary>
+public sealed record RescheduleTokenOptions(TimeSpan Lifetime, bool AcceptLegacy)
+{
+    public static readonly RescheduleTokenOptions Default = new(TimeSpan.FromDays(90), true);
+}
+
+/// <summary>
 /// ADR-0049 — login-loses Verschieben durch den Kunden (Etappe ②). Der Endpoint läuft
 /// AUSSERHALB der Auth-Middleware; dieser Service trägt die Sicherheitslast:
 ///  1. HMAC-Signatur prüfen (RescheduleToken)
@@ -11,9 +29,29 @@ namespace Wm.Domain.Maintenance.Application;
 /// Der Wunsch ist ein REQUEST — das Büro bestätigt ihn; kein direktes Umbuchen über den
 /// öffentlichen Pfad (kein Doppelbuchungs-Risiko). Fehlerfälle liefern KEINE Details
 /// (kein Enumerations-Signal): ungültiger/abgelaufener Token ⇒ einheitlich „Denied".
+///
+/// Z-5 (Etappe 6) ergänzt zwei Prüfungen: der Token LÄUFT AB (Ausstellzeitpunkt steckt
+/// signiert im Token), und er lässt sich WIDERRUFEN (Wasserzeichen an der Aufgabe).
 /// </summary>
-public sealed class CustomerRescheduleService(ICustomerReschedulePort port, byte[] secret, IClock clock)
+public sealed class CustomerRescheduleService(
+    ICustomerReschedulePort port, byte[] secret, IClock clock,
+    RescheduleTokenOptions? tokenOptions = null, Action<Guid>? onLegacyToken = null)
 {
+    private readonly RescheduleTokenOptions _tok = tokenOptions ?? RescheduleTokenOptions.Default;
+
+    /// <summary>Signatur + Ablauf. Null ⇒ abgelehnt (ohne Angabe des Grundes nach außen).</summary>
+    private RescheduleToken.Parsed? Pruefe(string token)
+        => RescheduleToken.TryValidate(token, secret, clock.Now, _tok.Lifetime, _tok.AcceptLegacy);
+
+    /// <summary>
+    /// Z-5 — Widerruf. Ein Token ist widerrufen, wenn die Aufgabe ein Wasserzeichen trägt und
+    /// der Token NICHT nachweislich danach ausgestellt wurde. Alt-Token können ihr Alter nicht
+    /// belegen und sind bei gesetztem Wasserzeichen deshalb IMMER tot — jede andere Auslegung
+    /// würde den Widerruf aushebeln.
+    /// </summary>
+    private static bool Widerrufen(RescheduleToken.Parsed p, RescheduleView v)
+        => v.RevokedBefore is { } grenze && (p.IssuedAt is null || p.IssuedAt < grenze);
+
     public abstract record ViewResult
     {
         public sealed record Ok(RescheduleView View, IReadOnlyList<DateOnly> Suggestions,
@@ -30,9 +68,12 @@ public sealed class CustomerRescheduleService(ICustomerReschedulePort port, byte
 
     public async Task<ViewResult> GetAsync(string token, CancellationToken ct = default)
     {
-        if (!RescheduleToken.TryValidate(token, secret, out var taskId)) return new ViewResult.Denied();
+        if (Pruefe(token) is not { } parsed) return new ViewResult.Denied();
+        var taskId = parsed.TaskId;
         var view = await port.GetViewAsync(taskId, ct);
         if (view is null || !RescheduleWindow.IsReschedulable(view.Status)) return new ViewResult.Denied();
+        if (Widerrufen(parsed, view)) return new ViewResult.Denied();
+        if (parsed.IsLegacy) onLegacyToken?.Invoke(taskId);
 
         var today = clock.Today;
         var minDate = RescheduleWindow.MinDate(view.DueFrom, today);
@@ -46,9 +87,12 @@ public sealed class CustomerRescheduleService(ICustomerReschedulePort port, byte
 
     public async Task<SubmitResult> SubmitAsync(string token, DateOnly date, CancellationToken ct = default)
     {
-        if (!RescheduleToken.TryValidate(token, secret, out var taskId)) return new SubmitResult.Denied();
+        if (Pruefe(token) is not { } parsed) return new SubmitResult.Denied();
+        var taskId = parsed.TaskId;
         var view = await port.GetViewAsync(taskId, ct);
         if (view is null) return new SubmitResult.Denied();
+        if (Widerrufen(parsed, view)) return new SubmitResult.Denied();
+        if (parsed.IsLegacy) onLegacyToken?.Invoke(taskId);
         if (!RescheduleWindow.IsReschedulable(view.Status))
             return new SubmitResult.Invalid("Dieser Termin kann nicht mehr online verschoben werden.");
         if (!RescheduleWindow.IsAllowed(date, view.DueFrom, view.DueUntil, clock.Today))
@@ -67,7 +111,11 @@ public sealed record RescheduleView(
     // A3 (ADR-0068): Rechtstexte des Betriebs — auf einer öffentlichen Kundenseite
     // gehören Impressum + Datenschutz rechtlich hin. Aus dem bereits im Org-Scope
     // gejointen organization-Datensatz; null, wenn der Betrieb sie nicht gepflegt hat.
-    string? Impressum = null, string? Datenschutz = null);
+    string? Impressum = null, string? Datenschutz = null,
+    // Z-5: NICHT für die Anzeige — Widerrufs-Wasserzeichen der Aufgabe. Liegt hier, weil der
+    // Adapter die Aufgabe ohnehin schon liest; ein zweiter Port-Aufruf wäre eine Abfrage mehr
+    // auf einem öffentlichen, unauthentifizierten Pfad.
+    DateTimeOffset? RevokedBefore = null);
 
 /// <summary>
 /// Reine Regeln fürs Verschiebe-Fenster (unit-getestet). Der Kunde darf innerhalb des
