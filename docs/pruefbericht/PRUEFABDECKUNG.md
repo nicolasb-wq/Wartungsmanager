@@ -10,9 +10,12 @@ wenn der Durchgang die Datei wirklich gelesen/ausgeführt hat.
   P4 durch grüne Testsuiten ausgeführt; P5 Familien-Mustersuche gelaufen. `⚠️` = Fund in
   `FEHLERLISTE.md` (alle behoben).
 - **SQL-/Integrations-Tests:** strukturell gesichtet und **ausgeführt** (grün) → P4 ✅.
-- **Frontend (`frontend/src/**`):** Testebene P4 grün (Vitest 246, `tsc -b`). Tiefe P1–P3 in v2
-  nur für eine Teilmenge (HTTP-Client, Offline-Speicher) erneut geprüft; die Fläche wurde in
-  früheren Sitzungen auditiert. **Ehrlich offen** für eine v2-Tiefenprüfung → Etappe C/Restliste.
+- **Frontend (`frontend/src/**`):** **Zyklus-1-Tiefenprüfung ABGESCHLOSSEN** (v4, 2026-07-27):
+  gesamte Fläche paketweise durch 5 Subagenten (pages ×2, api, lib, components+auth) durch die
+  Brillen Logik/Sicherheit/Daten. 43 Funde → alle mit Endzustand in `FEHLERLISTE.md` (Abschnitt
+  „Zyklus 1 — Frontend-Tiefenprüfung"): 1 kritisch (Tenant-Isolation) + Hoch/Mittel/Leicht
+  **behoben**, wenige **kein-Fehler** (verifiziert unkritisch) bzw. **entscheidung-nötig**
+  (Client-Fehler-Telemetrie). P4 grün (Vitest 250, `tsc -b`).
 - **`deploy/`, `frontend/android`, `frontend/ios`, `docs/`:** noch nicht v2-tief geprüft
   (Android/iOS: Etappe D/E; Deploy: Etappe F).
 
@@ -25,7 +28,7 @@ Legende: `☐` offen · `✅` geprüft ohne Fund · `⚠️` Fund (behoben) · `
 | `.claude/rules/ui-design.md` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `.dockerignore` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `.editorconfig` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `.github/workflows/ci.yml` | ☐ | ☐ | ☐ | ☐ | ☐ |
+| `.github/workflows/ci.yml` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `.gitignore` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `CLAUDE.md` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `NEXT.md` | ☐ | ☐ | ☐ | ☐ | ☐ |
@@ -34,11 +37,11 @@ Legende: `☐` offen · `✅` geprüft ohne Fund · `⚠️` Fund (behoben) · `
 | `Wartungsmanager-starten.bat` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `Wartungsmanager-stoppen.bat` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `backend/Wartungsmanager.slnx` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `backend/tools/render-pdf.mjs` | ☐ | ☐ | ☐ | ☐ | ☐ |
+| `backend/tools/render-pdf.mjs` | ⚠️ | ✅ | ✅ | ✅ | ✅ |
 | `dev-down.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `dev-up.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `docker-compose.yml` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `run-all-tests.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
+| `run-all-tests.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### backend/src/Wm.Api  (42)
 
@@ -407,10 +410,10 @@ Legende: `☐` offen · `✅` geprüft ohne Fund · `⚠️` Fund (behoben) · `
 | `deploy/api-entrypoint.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `deploy/api.package.json` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `deploy/backup-crypt-drill.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/backup.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
+| `deploy/backup.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `deploy/compose.local.yml` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `deploy/compose.prod.yml` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/migrate.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
+| `deploy/migrate.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `deploy/offsite-sync.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `deploy/pg-init-replication.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `deploy/pitr-drill.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |

@@ -610,3 +610,64 @@ Dashboard zeigt beim Laden/Fehler stilles „0"; schmutziges Formular geht bei K
 verloren in Kunden/Vertrag-Dialogen; Mandant nicht in der App-Hülle sichtbar; diverse
 Politur). Diese sind in `GERAETE-CHECKLISTE.md` als Zustandsmatrix + Restliste festgehalten und
 werden in Etappe B/C-Politur abgearbeitet.
+
+---
+
+## Zyklus 1 — Frontend-Tiefenprüfung (Totalprüfung v4, 2026-07-27)
+
+Ganze `frontend/src/**`-Fläche paketweise durch 5 Subagenten (pages ×2, api, lib,
+components+auth) durch die Brillen Logik/Sicherheit/Daten geprüft. Jeder Fund unten
+hat GENAU EINEN Endzustand: **behoben** / **kein-Fehler** (verifiziert unkritisch) /
+**entscheidung-nötig**. Belegt: `tsc -b` grün, Vitest 250 grün nach jeder Charge.
+
+### A — Kritisch
+| ID | Ort | Befund | Endzustand |
+|---|---|---|---|
+| FE-K1 | `auth/AuthContext.tsx`, `api/offlineReads.ts`, `lib/idb.ts`, `api/offline.ts` | **Tenant-Isolation:** logout/becomeAnonymous leerten nur den Query-Cache, NICHT IndexedDB (reads/assets/Entwürfe/Fotos/Outboxen). Nächster Nutzer am Gerät konnte offline Kunden-/Aufgabenliste + Rolle der Vorsitzung lesen; Outbox flushte unter neuer Anmeldung. Von 3 Audits unabhängig bestätigt. | **behoben** (Identitätswechsel→voller Offline-Wipe, Sync-Pause beim Sitzungswechsel; Test `idb.test.ts`) |
+
+### B — Hoch
+| ID | Ort | Befund | Endzustand |
+|---|---|---|---|
+| FE-H1 | `auth/AuthContext.tsx:102` | logout awaitet authApi.logout() ohne try/catch → Netzfehler übersprang lokales Abmelden | **behoben** (try/catch) |
+| FE-H2 | `api/index.ts:36` | useReal fail-open: Mock-App bei fehlendem VITE_API_MODE | **behoben** (Prod-Mock-Warnung; Dockerfile.frontend setzt real → real-Deploy nicht betroffen) |
+| FE-H3 | `api/http/client.ts:45` | kein refresh-and-retry auf 401 | **kein-Fehler** (proaktiver 12-min-Refresh-Timer im AuthContext erneuert vor Ablauf; bewusste Architektur) |
+| FE-H4 | `components/MaterialPicker.tsx`, `components/WartungsFotos.tsx` | fehlender isError-Zweig → Ladefehler sah aus wie „leer" | **behoben** |
+
+### C — Mittel
+| ID | Ort | Befund | Endzustand |
+|---|---|---|---|
+| FE-M1 | `api/http/client.ts:116/179` | JSON.parse ohne Guard auf 2xx | **behoben** (`parseOkBody`→ApiError) |
+| FE-M2 | `pages/Techniker.tsx:50` | Division durch capacityPerWeek==0 → Infinity%/NaN% | **behoben** (hasCapacity-Guard + Hinweis) |
+| FE-M3 | `pages/Plan.tsx:107` | Techniker-Query ohne Lade/Fehler → Fehler als „keine Techniker" | **behoben** |
+| FE-M4 | `pages/LagerDetail.tsx:176` | save-Mutation ohne isError | **behoben** |
+| FE-M5 | `pages/Kunden.tsx:230/195` | Formular create/update + Löschen ohne Fehler-Feedback | **behoben** |
+| FE-M6 | `pages/Aufgaben.tsx:76` | starten() try/finally ohne catch | **behoben** (Aktionsfehler-Banner) |
+| FE-M7 | `lib/useModalA11y.ts:16/24` | Fokus nicht in Dialog geholt (Falle umgehbar); fixed-pos aus Tab-Zyklus | **behoben** |
+| FE-M8 | `api/http/httpApis.ts:444` | completedOn aus Gerätezeit statt Berlin (Basis Folge-Fälligkeit) | **behoben** (`berlinDay()` Intl, Test) |
+
+### D — Leicht
+| ID | Ort | Befund | Endzustand |
+|---|---|---|---|
+| FE-L1 | `components/ListStates.tsx:39/49` | Aktions-Knöpfe ohne type=button → Submit in Formularen | **behoben** |
+| FE-L2 | `pages/VertragDetail.tsx:139` | billNow-Banner las stale c.nextInvoiceOn | **behoben** (billNow.data) |
+| FE-L3 | `pages/Verkaufschancen.tsx:103` | Status-select nicht disabled während pending | **behoben** |
+| FE-L4 | `Send{Document,Reminder}Dialog.tsx` | E-Mail-Regex ohne Domain-Punkt („a@b") | **behoben** |
+| FE-L5 | `pages/Protokoll.tsx:295` | addPhoto try/finally ohne catch | **behoben** |
+| FE-L6 | `pages/Rechnungen.tsx`, `pages/Vertraege.tsx` | Kundensuche ohne isError | **behoben** |
+| FE-L7 | `pages/Einstellungen.tsx:1029` | requestDeletion sendet ungetrimmt (Gate trimmt) | **behoben** |
+| FE-L8 | `components/UnterschriftCanvas.tsx:15` | kein Resize-Listener → Signatur nach Rotation versetzt | **behoben** (ResizeObserver, nur solange leer) |
+| FE-L9 | `lib/money.ts:5/13` | Math.round vs Backend AwayFromZero bei NEGATIVEN Cent | **behoben** (`roundHalfAwayFromZero`, Test) |
+| FE-L10 | `lib/reminderLeadDays.ts:10` | Number akzeptierte „0x10"/„1e1" | **behoben** (nur Dezimalziffern, Test) |
+| FE-L11 | `pages/{AngebotDetail,RechnungDetail,KundenDetail,VertragDetail,LagerDetail}.tsx` | Ladefehler als „nicht gefunden" getarnt, kein Retry | **behoben** (Skelett + LoadError, 404 getrennt) |
+| FE-L12 | `pages/Einstellungen.tsx` (Datenaufbewahrung/Aktivitätsprotokoll/Benutzer) | Fehler ohne Retry bzw. gar kein Fehlerzustand | **behoben** |
+| FE-L13 | `pages/{Auswertungen,KundenDetail}.tsx` | reiner Tagesdatum als UTC geparst, lokal angezeigt → Tagesrutsch westlich Berlins | **behoben** (Anzeige in UTC) |
+| FE-L14 | `pages/Einsatzplan.tsx` (Vier-Zustände-Umbau) | „Keine aktiven Techniker" erschien neben LoadError | **behoben** |
+| FE-L15 | `components/ErrorBoundary.tsx:18` | nur console.error, keine Fern-Telemetrie | **entscheidung-nötig** (Client-Error-Reporting-Endpoint ist Produkt-/Infra-Entscheidung beim selbstgehosteten Single-Tenant-Betrieb; siehe offene Frage) |
+| FE-L16 | `pages/AngebotDetail.tsx:154` | Array-Index als key für editierbare Positionszeilen | **kein-Fehler** (Eingaben voll kontrolliert über `lines`-State; Splice reordert korrekt, kein DOM-Zustandsverlust) |
+| FE-L17 | `lib/plan.ts:65` (slotIso/localDay) | Geräte-Zeitzone als Berlin-Ersatz in der Techniker-Tagesansicht | **kein-Fehler** (bewusste Technikerzeit-Sicht, DE-only Nutzerbasis Gerät==Berlin; persistenz-relevanter Pfad completedOn ist mit `berlinDay` fest auf Berlin — FE-M8) |
+| FE-L18 | diverse Anzeige-Formatter (Aufgaben fmtSlot, Einsatzplan today0) | toLocale* ohne timeZone Europe/Berlin | **kein-Fehler** (reine Anzeige, Gerät==Berlin für DE-Nutzer; datenwirksame Tage sind Berlin-fest) |
+
+**Offene Frage (entscheidung-nötig, FE-L15):** Soll ein Client-seitiges Fehler-Reporting
+(z. B. ein `/client-errors`-Endpoint) gebaut werden, damit Render-Abstürze auf Feldgeräten
+diagnostizierbar werden? Beim selbstgehosteten Einzelbetrieb ohne Telemetrie-Dienst ist das
+eine bewusste Produktentscheidung, kein reiner Bugfix.

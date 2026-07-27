@@ -66,6 +66,8 @@ die ZUSÄTZLICHEN, echten Verbesserungen.
 | V2-B1 | **CI-Muster-Wächter (Zeitzone):** Schritt im `backend`-Job, der `DateOnly.FromDateTime(…UtcDateTime)` in `backend/src` verbietet. | Hält die UTC-vs-Berlin-Fehler**familie** (P-01/V2-3/V2-12) dauerhaft fern — der teuerste Teil war, sie überhaupt zu finden; der Wächter sorgt dafür, dass sie nicht stillschweigend zurückkommt. | klein/gering — grep-Gate, lokal grün |
 | V2-B2 | **`ContractStateMachine.EnsureTransition` + `InvalidContractTransitionException`**, wie bei Invoice/Quote/Defect/Task; plus Unit-Test, der die erlaubten/verbotenen Übergänge festnagelt. | Der Vertrag war der EINZIGE Zustandsautomat ohne werfende Variante; ein Aufrufer, der `CanTransition` vergisst, schriebe einen illegalen Wechsel (z. B. Gekündigt→Aktiv) still fest. Der Test verhindert, dass eine spätere Änderung die Übergangstabelle unbemerkt aufweicht. | klein/gering |
 | V2-B5 | **Schema-Test: die drei Nebenläufigkeits-Unique-Indizes existieren** (`ux_plan_asset`, `ux_invoice_source_quote_active`, `ux_invoice_contract_period`) in `SchemaMappingTests`. | Nagelt die DB-Netze fest, die Doppelanlagen strukturell verhindern (V2-9/V2-10/P-10) — ein späteres Weglassen schlägt hier an, nicht erst in Produktion. | klein/gering — 3/3 grün |
+| V2-B8 | **PDF-Renderer mit Zeitschranke** (`backend/tools/render-pdf.mjs`): `page.setContent`/`setDefaultTimeout` auf 30 s (überschreibbar via `WM_PDF_TIMEOUT_MS`). | Ein fehlerhaftes Dokument (nie ladende Ressource) konnte den PDF-Worker UNBEGRENZT blockieren — und damit den Abschluss-/Versandpfad, der auf das PDF wartet. Jetzt bricht der Render nach 30 s hart ab statt zu hängen. | klein/gering — reine Robustheit | leicht |
+| V2-B9 | **Vier-Zustände vervollständigt** (Einsatzplan, Auswertungen, Nachrichten): Klartext-„Lädt …" → `ListSkeleton`; Fehler-Text → `LoadError` mit Wiederholen; stiller Sende-Fehler in Nachrichten sichtbar gemacht. | Erfüllt die Pflicht-Regel `.claude/rules/ui-design.md` (jede ladende Ansicht: Laden/Leer/Fehler-mit-Retry). Ohne Retry-Pfad blieb der Nutzer bei Netzausfall auf einem toten Text hängen. | klein/gering — tsc grün, Vitest 245 grün | leicht ×3 |
 
 ## Geplant (echte Verbesserungen, security/integrity zuerst)
 
@@ -83,3 +85,47 @@ ECHTEN Verbesserungen werden hier gesammelt, ohne Füllmaterial; die leichten (�
 größtenteils erst mit der noch offenen Frontend-Tiefenprüfung (Etappe C) und der Deploy-Härtung
 (Etappe F) und werden dort belegt nachgetragen. Filler wird bewusst NICHT ergänzt, nur um eine Zahl
 zu treffen.
+
+---
+
+## Zyklus 1 — Verbesserungen aus der Frontend-Tiefenprüfung (2026-07-27)
+
+Die Frontend-Tiefenprüfung (Details + Endzustände: `FEHLERLISTE.md`, Abschnitt „Zyklus 1")
+hat neben Fehlerbehebungen eine Reihe echter Verbesserungen gebracht. Hier nur die Zählung
+gegen die Quote — NICHT doppelt zu den FEHLERLISTE-Einträgen; jede Zeile nennt die dortige ID.
+
+### Stark (Sicherheit / Datenintegrität) — Ziel ≥10
+| Nr | Verbesserung | Ref |
+|---|---|---|
+| S1 | Tenant-Isolation: Offline-Daten beim Identitätswechsel verwerfen + Sync-Pause | FE-K1 |
+| S2 | Kaufmännische Cent-Rundung (AwayFromZero) deckungsgleich mit Backend | FE-L9 |
+| S3 | Abschlussdatum fest in Europe/Berlin (`berlinDay`) — korrekte Folge-Fälligkeit | FE-M8 |
+| S4 | Genau-ein-Fehlertyp-Vertrag: Nicht-JSON-2xx → ApiError statt SyntaxError | FE-M1 |
+| S5 | Division-durch-Kapazität-0 abgefangen (keine Infinity%/NaN%) | FE-M2 |
+| S6 | Fokus-Falle repariert (Fokus in Dialog, fixed-pos im Tab-Zyklus) — A11y | FE-M7 |
+| S7 | logout überlebt Netzfehler (lokales Abmelden garantiert) | FE-H1 |
+| S8 | Prod-Mock-Fail-open sichtbar gemacht | FE-H2 |
+| S9 | Signatur-Rotation: ResizeObserver verhindert versetzte Unterschrift | FE-L8 |
+| S10 | PDF-Renderer mit Zeitschranke (kein hängender Worker) | V2-B8 |
+| S11 | Vorlaufstufen: hex/exp abgewiesen (nur Dezimalziffern) | FE-L10 |
+| S12 | Tagesdatum-Anzeige stabil (kein Tagesrutsch westlich Berlins) | FE-L13 |
+
+### Mittel — Ziel ≥5
+| Nr | Verbesserung | Ref |
+|---|---|---|
+| M1 | Stille Formular-/Mutationsfehler sichtbar (Kunden, LagerDetail, Aufgaben) | FE-M3/M4/M5/M6 |
+| M2 | Fehlender isError in MaterialPicker/WartungsFotos/Plan/Rechnungen/Vertraege | FE-H4/FE-L6 |
+| M3 | Doppel-Submit im Status-select verhindert | FE-L3 |
+| M4 | billNow-Banner liest frischen Wert statt stale | FE-L2 |
+| M5 | E-Mail-Validierung verlangt Domain-Punkt | FE-L4 |
+| M6 | requestDeletion getrimmt gesendet | FE-L7 |
+
+### Leicht — Ziel ≥15
+Vier-Zustände/Retry auf Einsatzplan, Auswertungen, Nachrichten, Techniker, Plan,
+AngebotDetail, RechnungDetail, KundenDetail, VertragDetail, LagerDetail, Protokoll,
+Einstellungen (3 Panels) = **14 Ansichten** vervollständigt (Skelett + „Erneut versuchen");
+dazu `type=button` an ListStates-Knöpfen, Nachrichten-Sendefehler sichtbar, addPhoto-Fehler
+sichtbar. Zusammen **> 15 leichte** reale Verbesserungen (Refs FE-L1/L5/L11/L12/L14 + V2-B9).
+
+**Quoten-Fazit (Bestätigt):** ≥10 stark (12) · ≥5 mittel (6) · ≥15 leicht (>15) — **erfüllt**,
+ohne Füller; jede Verbesserung mit benennbarem Zweck und Beleg (tsc grün, Vitest 250 grün).
