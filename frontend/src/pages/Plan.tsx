@@ -6,6 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { tasksApi } from '../api'
+import { cachedTaskList, cachedTechnicians } from '../api/offlineReads'
 import { useAuth } from '../auth/AuthContext'
 import type { BulkScheduleOutcome, Technician } from '../api/types'
 import { statusLabel } from '../lib/ampel'
@@ -90,9 +91,22 @@ export default function Plan() {
   const qc = useQueryClient()
   const { isOffice } = useAuth()   // Umterminieren ist Büro/Dispo (ADR-0014); Techniker sieht den Kalender nur lesend
   const HEUTE = localDay(new Date())   // lokaler Tag im Render (kein Modul-Konstant, das über Mitternacht veraltet)
-  const aufgabenQ = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
+  // Zweitprüfung Etappe 6 (Z-34): MUSS `cachedTaskList` sein, nicht `tasksApi.list`.
+  // React Query schlüsselt seinen Cache allein über den queryKey. Fünf Seiten teilen sich
+  // ['tasks']; wer den Abruf ZUERST auslöst, bestimmt die Abruffunktion, alle anderen
+  // bekommen die Daten, ohne ihre eigene je auszuführen. Mit der ungecachten Variante hier
+  // hiess das: wer über die Übersicht einsteigt (die Startseite!) und dann auf „Heute" geht,
+  // bekommt die Aufgabenliste NIE in den Offline-Speicher gespiegelt — der Monteur fährt
+  // ohne Daten los, ohne dass irgendetwas darauf hinweist.
+  const aufgabenQ = useQuery({
+    queryKey: ['tasks'], queryFn: cachedTaskList, networkMode: 'always',
+  })
   const tasks = aufgabenQ.data
-  const { data: techniker } = useQuery({ queryKey: ['technicians'], queryFn: tasksApi.technicians })
+  // Z-34, zweite Fundstelle: auch hier muss die GECACHTE Variante stehen — sonst hängt es
+  // an der Reihenfolge der Seitenaufrufe, ob die Technikerliste offline verfügbar ist.
+  const { data: techniker } = useQuery({
+    queryKey: ['technicians'], queryFn: cachedTechnicians, networkMode: 'always',
+  })
   const [ansicht, setAnsicht] = useState<'tag' | 'woche'>('tag')
   const [tag, setTag] = useState(HEUTE)
   const [edit, setEdit] = useState<EditState | null>(null)

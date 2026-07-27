@@ -2,7 +2,8 @@
 // Aufgaben plus eine schlichte /health-Statusanzeige der API.
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { contractsApi, customersApi, invoicesApi, tasksApi } from '../api'
+import { contractsApi, customersApi, invoicesApi } from '../api'
+import { cachedTaskList } from '../api/offlineReads'
 import { useAuth } from '../auth/AuthContext'
 import { RetentionNotice } from '../components/RetentionNotice'
 import { ampelFor } from '../lib/ampel'
@@ -30,7 +31,16 @@ export default function Dashboard() {
       ? { farbe: 'text-(--color-overdue)', text: 'nicht erreichbar' }
       : { farbe: 'text-(--color-ok)', text: data!.status }
 
-  const { data: tasks } = useQuery({ queryKey: ['tasks'], queryFn: tasksApi.list })
+  // Zweitprüfung Etappe 6 (Z-34): MUSS `cachedTaskList` sein, nicht `tasksApi.list`.
+  // React Query schlüsselt seinen Cache allein über den queryKey. Fünf Seiten teilen sich
+  // ['tasks']; wer den Abruf ZUERST auslöst, bestimmt die Abruffunktion, alle anderen
+  // bekommen die Daten, ohne ihre eigene je auszuführen. Mit der ungecachten Variante hier
+  // hiess das: wer über die Übersicht einsteigt (die Startseite!) und dann auf „Heute" geht,
+  // bekommt die Aufgabenliste NIE in den Offline-Speicher gespiegelt — der Monteur fährt
+  // ohne Daten los, ohne dass irgendetwas darauf hinweist.
+  const { data: tasks } = useQuery({
+    queryKey: ['tasks'], queryFn: cachedTaskList, networkMode: 'always',
+  })
   // Datenaufbewahrung (ADR-0038): fällige Kandidaten dem Admin auf der Landeseite
   // zeigen. Nur für Admins abfragen (der Endpoint ist admin-gated).
   const { isAdmin, isOffice } = useAuth()
