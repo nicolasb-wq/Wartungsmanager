@@ -28,7 +28,7 @@ Legende: ☐ offen · ▶ teilweise · ✅ fertig+belegt
 | **B** Verbesserungen ≥10/≥5/≥15 umgesetzt | ✅ | ☐ | ☐ | **Quoten erfüllt** (12 stark / 6 mittel / >15 leicht) — VERBESSERUNGEN.md „Zyklus 1", ohne Füller, jede mit Beleg. |
 | **C** Design PC/Smartphone/Tablet, 4 Zustände, Touch, A11y, Formulare | ▶ | ☐ | ☐ | **Vier-Zustände auf 14 Ansichten umgesetzt** (Skelett+Retry), Fokus-Falle + Signatur-Rotation gefixt. Offen: manuelle Geräte-/Orientierungs-Sichtprüfung (Halte-Grenze ohne echtes Gerät). |
 | **D** Android baubar inkl. Tablet | ✅ | ☐ | ☐ | **`:app:assembleDebug` BUILD SUCCESSFUL belegt** (app-debug.apk 4,4 MB). Bug in build.gradle:36 behoben (AND-1). Egress-Annahme überholt (SDK 36+JDK 21 lokal). Tablet über responsive WebView. Signing: Konzept steht, Key = Halte-Ausnahme. |
-| **E** iOS bis Mac-Grenze + Store-Anforderungen recherchiert | ▶ | ☐ | ☐ | IOS-UEBERGABE existiert; **Store-Anforderungen nicht neu recherchiert**, iPad-Config nicht v4-geprüft. |
+| **E** iOS bis Mac-Grenze + Store-Anforderungen recherchiert | ✅ | ☐ | ☐ | Store-Anforderungen **neu gegengeprüft (27.07.)**, unverändert gültig; **iPad-Abschnitt ergänzt** (universell, keine Orientierungs-/Device-Sperre, responsive deckt iPad-Größen). Nativer Build = Mac-Grenze (blockiert-extern). |
 | **F** Deployment-Reife + GO-LIVE + Generalprobe | ✅ | ☐ | ☐ | Deploy-Härtung + Generalprobe belegt. Z2/Z3: erneut. |
 | **G** Bericht & Abschluss (erst nach Z3) | ☐ | — | ☐ | Berichte existieren; finaler Abschluss erst hinter dem Gate nach Z3. |
 
