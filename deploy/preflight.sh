@@ -65,15 +65,21 @@ esac
 # Die Mahnung eskalierte die Stufe, buchte die MAHNGEBÜHR und protokollierte „verschickt an kunde@…"
 # für ein Schreiben, das nie existierte. Die API bricht seit Etappe 1 ohne Mail:Host den Start ab
 # (außerhalb der Entwicklung), also muss der Preflight das ROT melden statt grün. ---
-if [ -n "$(get WM_MAIL_HOST)" ]; then
-  if [ -n "$(get WM_MAIL_FROM)" ]; then
-    ok "Mail-Versand konfiguriert (Host + Absender gesetzt)"
-  else
-    note "WM_MAIL_FROM fehlt — ohne Absenderadresse lehnt jeder Mailserver den Versand ab"
-  fi
-else
-  note "WM_MAIL_HOST fehlt — die API startet ohne SMTP-Server nicht (sonst würde jede Mahnung nur ins Log geschrieben, aber als verschickt samt Gebühr verbucht)"
-fi
+MAIL_HOST="$(get WM_MAIL_HOST)"
+MAIL_FROM="$(get WM_MAIL_FROM)"
+case "$MAIL_HOST" in
+  ""|*CHANGEME*)
+    note "WM_MAIL_HOST fehlt/Platzhalter — die API startet ohne SMTP-Server nicht (sonst würde jede Mahnung nur ins Log geschrieben, aber als verschickt samt Gebühr verbucht)" ;;
+  *)
+    # Absender muss gesetzt UND real sein: der Beispielwert wartung@example.de gehört niemandem,
+    # jeder seriöse Relay lehnt ihn ab oder markiert ihn als Spam — und zwar erst zur Versandzeit.
+    case "$MAIL_FROM" in
+      ""|*CHANGEME*|wartung@example.de)
+        note "WM_MAIL_FROM fehlt/Platzhalter — ohne gültige, dir gehörende Absenderadresse lehnt der Mailserver den Versand ab" ;;
+      *)
+        ok "Mail-Versand konfiguriert (Host + Absender gesetzt)" ;;
+    esac ;;
+esac
 
 echo
 if [ "$fail" -ne 0 ]; then

@@ -36,10 +36,16 @@
     }
 
     header {
-        # Schlanke, sinnvolle Defaults. HSTS setzt Caddy bei aktivem TLS selbst.
+        # Schlanke, sinnvolle Defaults.
         X-Content-Type-Options nosniff
         X-Frame-Options DENY
         Referrer-Policy strict-origin-when-cross-origin
+        # HSTS: Caddy sendet das NICHT von selbst (es macht nur die HTTP→HTTPS-Umleitung). Ohne
+        # diesen Header kann ein Angreifer im selben Netz (Café-/Hotel-WLAN) die ERSTE, getippte
+        # http://-Anfrage per sslstrip abfangen, bevor die Umleitung greift, und das Login-POST
+        # mitlesen. max-age 1 Jahr. Bei WM_DOMAIN=:80 (lokaler Test ohne TLS) ignorieren Browser
+        # den Header ohnehin — er schadet dort nicht.
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
         -Server
     }
 }

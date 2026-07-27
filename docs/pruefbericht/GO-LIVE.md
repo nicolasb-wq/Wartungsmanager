@@ -152,3 +152,32 @@ Ehrlich vorweg, damit es keine Überraschung wird:
   (`ZWEITPRUEFUNG.md`, Etappe 3); die Verdrahtung steht, der Nachweis fehlt.
 - **PITR-Drill nie gefahren.** Restore- und Verschlüsselungs-Drill sind grün, der
   Point-in-Time-Recovery-Drill steht aus.
+
+---
+
+## Totalprüfung v2 — Etappe F (2026-07-27)
+
+### Lokale Generalprobe (belegt)
+Frische Wegwerf-DB → **56 Migrationen sauber** empty→current → API (Release) gebaut + gestartet
+→ Durchstich grün: `/health` `{"status":"ok"}`, `/api/version` `{"api":"v1","minClient":"0.0.0"}`,
+`/auth/register` liefert einen JWT, `/me` liefert den Nutzer (Rolle admin, eigene Org). Das ist
+alles, was ohne Docker-Daemon lokal beweisbar ist; die echte Compose-Generalprobe braucht den Server.
+
+### Deploy-Konfig-Prüfung (`deploy/`, war vorher nicht v2-geprüft)
+Kein A-Blocker. Sauber bestätigt: Postgres nur intern (nur Caddy hat Host-Ports), migrate läuft
+fail-closed VOR der API (`service_completed_successfully`), Rollentrennung real (API bekommt nie
+das Superuser-Passwort), Code-Guards fail-closed (JWT/Feed/Migrator/**Mail** fehlen ⇒ Startabbruch),
+Backup/Restore/PITR sind ECHTE Round-Trip-Drills. Behoben:
+- **HSTS fehlte** (Caddy sendet es nicht von selbst — der Kommentar behauptete es). `Strict-Transport-Security`
+  ergänzt ⇒ schützt die erste getippte `http://`-Anfrage gegen sslstrip.
+- **„Mail optional"-Widerspruch**: Code bricht in Produktion ohne `WM_MAIL_HOST`/`WM_MAIL_FROM` ab,
+  aber `.env.example`/compose nannten Mail „optional". Doku auf **Pflicht** korrigiert, `WM_MAIL_HOST`
+  bekommt einen `CHANGEME`-Marker, `preflight` in den README-Erststart aufgenommen.
+- **preflight** weist jetzt Platzhalter-/Beispiel-Mailwerte ab (belegt: gegen `.env.example` ROT mit
+  Mail-Hinweis, gegen ein echtes `.env` GRÜN).
+- **Backup-Healthcheck** `start_period` 26h → 30h (erster automatischer Dump kann bis ~27h nach Deploy
+  liegen; kein Kaskaden-Effekt, aber sonst falsch-rot).
+
+### Braucht real Server/Domain (nicht hier beweisbar)
+Echte TLS-Ausstellung (ACME), `restore-drill.sh`/`pitr-drill.sh`/`offsite-sync.sh` einmal gegen echte
+Postgres + Bucket fahren (Skripte sind stimmig, aber manuell — `PILOT.md` sagt es), Compose-Gesamtlauf.

@@ -30,7 +30,12 @@ git clone <repo> && cd wartungsmanager
 cp deploy/.env.example deploy/.env
 # Secrets erzeugen und eintragen:
 #   openssl rand -base64 48   # je für JWT, Feed, DB-Passwörter
-$EDITOR deploy/.env           # mind. WM_DOMAIN + alle CHANGEME-Werte
+$EDITOR deploy/.env           # mind. WM_DOMAIN + Mail + alle CHANGEME-Werte
+
+# PFLICHT vor dem ersten Start: prüft, dass keine CHANGEME/Beispielwerte stehen bleiben.
+# Insbesondere Mail ist in Produktion NICHT optional — ohne WM_MAIL_HOST/WM_MAIL_FROM startet
+# die API nicht, und weil Caddy von einer gesunden API abhängt, käme die ganze Seite nicht hoch.
+bash deploy/preflight.sh
 
 docker compose --env-file deploy/.env -f deploy/compose.prod.yml up -d --build
 ```

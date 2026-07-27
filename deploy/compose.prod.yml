@@ -88,7 +88,9 @@ services:
       # auf die konfigurierte Domain; leer ⇒ die Mail enthält schlicht keinen Link.
       App__PublicBaseUrl: ${WM_PUBLIC_BASE_URL:-https://${WM_DOMAIN}}
       Jobs__Enabled: "true"
-      # Mail: ohne Host wird nur geloggt (B8-Fallback). Für echten Versand setzen.
+      # Mail: in PRODUKTION PFLICHT. Ist Mail__Host ODER Mail__FromEmail leer, bricht die API
+      # beim Start ab (kein stiller „nur geloggt, aber als verschickt verbucht"-Zustand). Da
+      # caddy von einer gesunden api abhängt, käme sonst die ganze Seite nicht hoch.
       # Keys müssen exakt zu MailOptions passen (FromEmail, UseTls) — sonst still ignoriert.
       Mail__Host: ${WM_MAIL_HOST:-}
       Mail__Port: ${WM_MAIL_PORT:-587}
@@ -162,7 +164,7 @@ services:
       interval: 30m
       timeout: 10s
       retries: 2
-      start_period: 26h
+      start_period: 30h
 
   # D3 — Off-Site-Spiegel der Backups (OPTIONAL, Profil "offsite"). Ein Server-
   # Ausfall darf nicht Daten UND Backup treffen. Non-invasiv: läuft NUR mit
