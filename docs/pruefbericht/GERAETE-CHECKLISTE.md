@@ -101,11 +101,12 @@ Kein Browser-Lauf möglich (Quellen-Review); die Zustandsmatrix ist best-effort 
 - **FE-3/B1:** farbloser Teilausfall-Banner (`--color-due` undefiniert) → `--color-warn`. ✅
 - **FE-1:** geteilter `['tasks']`-Schlüssel mit Overlay-Divergenz (Offline-Phantombuchungen). ✅
 - **FE-2:** „heute" als UTC- statt Berlin-Tag (Überfällig/Mahnen/Vorbelegungen). ✅
+- **B7:** Dashboard zeigte beim Laden/Fehler stilles „0/€0,00" → „…"/„—" + Retry-Banner. ✅
 
 ## Zustandsmatrix (L=Ladeskelett · E=Leer+Aktion · F=Filter-Leer+Reset · Err=Fehler-im-Bereich+Retry)
 | Ansicht | L | E | F | Err |
 |---|:--:|:--:|:--:|:--:|
-| Übersicht/Dashboard | ✗ (rohe 0, kein Skelett) | ⚠ nur /health | – | ✗ stilles „0" (B7) |
+| Übersicht/Dashboard | ✓ „…" beim Laden | ⚠ nur /health | – | ✓ Retry-Banner (B7 ✅) |
 | Aufgaben | ⚠ Text statt Skelett (B2) | ✓ | ⚠ ohne Reset (B4) | ✓ |
 | Heute | ✓ | ✓ | – | ✓ |
 | Kunden | ✓ | ✓ | ✓ | ✓ | ← Referenz („best-in-class") |
@@ -127,7 +128,6 @@ Kein Browser-Lauf möglich (Quellen-Review); die Zustandsmatrix ist best-effort 
 - **B5** Schmutziges Formular NICHT bei Klick außerhalb verwerfen + Escape/Fokusfalle
   (Kunden-/Vertrag-Dialog → `useModalA11y`).
 - **B6** Mandant (`orgName`) dauerhaft in der App-Hülle sichtbar.
-- **B7** Dashboard: Lade-/Fehlerzustand statt stillem „0 überfällig / €0,00".
 - **C1** Knopf-Ladezustand mit unveränderter Breite + Spinner erst nach 400 ms (`--spinner-delay`).
 - **C2** Formulare einspaltig (SPEC §8) — mehrere `grid-cols-2` in Formularen.
 - **C3** Monospace für Nummern/Datum in Tabellen konsistent.
