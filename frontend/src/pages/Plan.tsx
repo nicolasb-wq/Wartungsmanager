@@ -104,9 +104,10 @@ export default function Plan() {
   const tasks = aufgabenQ.data
   // Z-34, zweite Fundstelle: auch hier muss die GECACHTE Variante stehen — sonst hängt es
   // an der Reihenfolge der Seitenaufrufe, ob die Technikerliste offline verfügbar ist.
-  const { data: techniker } = useQuery({
+  const technikerQ = useQuery({
     queryKey: ['technicians'], queryFn: cachedTechnicians, networkMode: 'always',
   })
+  const techniker = technikerQ.data
   const [ansicht, setAnsicht] = useState<'tag' | 'woche'>('tag')
   const [tag, setTag] = useState(HEUTE)
   const [edit, setEdit] = useState<EditState | null>(null)
@@ -186,7 +187,13 @@ export default function Plan() {
           onRetry={() => void aufgabenQ.refetch()} />
       )}
 
-      {(techniker ?? []).length === 0 && (
+      {technikerQ.isError && (
+        <div className="mt-4">
+          <LoadError message="Die Technikerliste konnte nicht geladen werden."
+            onRetry={() => void technikerQ.refetch()} />
+        </div>
+      )}
+      {!technikerQ.isError && !technikerQ.isPending && (techniker ?? []).length === 0 && (
         <p className="mt-4 text-(--color-ink-muted)">
           Noch keine Techniker. Unter „Einstellungen → Benutzer" anlegen.
         </p>

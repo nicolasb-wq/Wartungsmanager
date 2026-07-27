@@ -63,9 +63,12 @@ export default function Aufgaben() {
   const [widerrufen, setWiderrufen] = useState<Set<string>>(() => new Set())
   async function linkWiderrufen(t: MaintenanceTask) {
     setWiderrufeLaeuft(t.id)
+    setAktionsFehler(null)
     try {
       await tasksApi.revokeRescheduleLink(t.id)
       setWiderrufen((s) => new Set(s).add(t.id))
+    } catch (e) {
+      setAktionsFehler(e instanceof ApiError ? e.message : 'Der Verschiebe-Link konnte nicht widerrufen werden.')
     } finally {
       setWiderrufeLaeuft(null)
     }
@@ -75,10 +78,13 @@ export default function Aufgaben() {
   // Aufgabenliste beginnen. Wiedereinstieg zuerst (laufender Entwurf), sonst neu.
   async function starten(task: MaintenanceTask) {
     setStarting(task.id)
+    setAktionsFehler(null)
     try {
       const laufend = await protocolsApi.findDraftByTask(task.id)
       const p = laufend ?? await protocolsApi.start(task.id, crypto.randomUUID())
       navigate(`/protokoll/${p.id}`)
+    } catch (e) {
+      setAktionsFehler(e instanceof ApiError ? e.message : 'Die Wartung konnte nicht gestartet werden.')
     } finally {
       setStarting(null)
     }
