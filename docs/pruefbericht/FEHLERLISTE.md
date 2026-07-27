@@ -671,3 +671,24 @@ hat GENAU EINEN Endzustand: **behoben** / **kein-Fehler** (verifiziert unkritisc
 (z. B. ein `/client-errors`-Endpoint) gebaut werden, damit Render-Abstürze auf Feldgeräten
 diagnostizierbar werden? Beim selbstgehosteten Einzelbetrieb ohne Telemetrie-Dienst ist das
 eine bewusste Produktentscheidung, kein reiner Bugfix.
+
+---
+
+## Zyklus 1 — Etappe D (Android baubar), 2026-07-27
+
+| ID | Ort | Befund | Endzustand |
+|---|---|---|---|
+| AND-1 | `frontend/android/app/build.gradle:36` | **Android-Debug-Build brach ab** („A problem occurred evaluating project ':app'. Value is null") unter AGP 8.13/Gradle 8.14. Ursache: Inline-Groovy `versionCode (System.getenv('WM_VERSION_CODE') ?: '1') as Integer`. | **behoben** — Version als eigene defs + `Integer.parseInt`. BELEGT: `:app:assembleDebug` BUILD SUCCESSFUL, `app-debug.apk` 4,4 MB (de.wartungsmanager.app, minSdk 24/target 36, launchbare MainActivity). |
+
+**Umgebungs-Korrektur (Bestätigt):** Die frühere Annahme „Android-Build durch Egress
+(dl.google.com 403) blockiert" ist **überholt**. In dieser Umgebung: Android-SDK 36 unter
+`/opt/android-sdk`, JDK 21, Egress zu dl.google.com (302) und Maven funktionieren; der volle
+Gradle-Lauf (90 Tasks) lädt Distribution + Abhängigkeiten und baut das APK durch.
+
+**Tablet:** Capacitor rendert die responsive Web-App in der System-WebView; keine
+Orientierungs-/Größen-Sperre im Manifest → Tablet + Hoch/Querformat sind durch die responsive
+Oberfläche (375–1440 px geprüft) abgedeckt. Kein tabletspezifischer Build nötig.
+
+**Signing:** Konzept steht (build.gradle liest keystore.properties bzw. WM_KEYSTORE_*-Env;
+`docs/ANDROID-RELEASE.md`). Kein Keystore erzeugt — Schlüsselverlust ist unumkehrbar, das ist
+eine Halte-Ausnahme (Nutzerentscheidung nötig: Name + Passwort-Verwahrung).
