@@ -875,3 +875,65 @@ gehen würde, inklusive Serverabgleich statt Bildschirm-Glaube.
 Datenschutzerklärung** und im **Data-Safety-Formular bei Google** benennen. Google erlaubt die
 Ausnahme, aber nur wenn sie dasteht. *Ich bin kein Anwalt* — Fristen und Formulierung gehören
 fachlich abgesegnet. Der Text im Löschdialog nennt sie bereits, die Datenschutzerklärung ist deine.
+
+### Was die Suche nach dem letzten roten Test noch zutage gefördert hat
+
+Nach Z-5 und Z-25 war `offline-browse-e2e` im Volllauf sporadisch rot. Die Jagd danach
+hat **vier weitere Befunde** ergeben, zwei davon echte Produktfehler. Der Reihe nach,
+weil der Weg zeigt, warum man einen roten Test nicht wegdrehen darf.
+
+**Z-31 — Testsonde legte die Datenbank falsch an, und mein eigener Fix war zu hart.**
+Die Sonde öffnete `indexedDB.open('wm-offline')` ohne Version. Das legt eine nicht
+vorhandene Datenbank bei Version 1 an — ohne Stores, also genau das, was der Kommentar
+in der Datei zu verhindern behauptete. Gewinnt die Sonde das Rennen, muss die App von 1
+auf 6 hochziehen, und solange die Sonden-Verbindung offen ist, ist das Upgrade blockiert.
+Dazu kam: mein `onblocked`-Zweig aus Z-26 lehnte **sofort** ab. Im Betrieb heißt
+blockiert aber meist „ein zweiter Tab mit der alten Version nach einem Deploy" — der
+bricht gleich weg, und dann feuert `onsuccess` doch noch. Jetzt: kurze Gnadenfrist,
+danach aufgeben. Der Hänger, den Z-26 behoben hat, bleibt ausgeschlossen.
+
+**Z-32 — das Log des Dev-Servers war immer weg.** Dev- und beide Preview-Server
+schrieben in **dieselbe** Datei; der letzte gewann. Ausgerechnet das Log des Servers,
+unter dem die meisten E2E laufen, war am Ende jedes Laufs überschrieben. Das hat diese
+Suche unnötig verlängert. Jetzt bekommt jedes Profil sein eigenes Log.
+
+**Z-33 — ein gescheitertes Cache-Schreiben kippte den erfolgreichen Abruf.**
+In `createCachedRead` stand `await store.set(...)` im **selben `try`** wie der Abruf.
+Scheiterte das Spiegeln in den Offline-Cache (IndexedDB voll, Verbindung weg,
+Speicher-Richtlinie des Browsers), riss es den **erfolgreichen** Lesevorgang mit: der
+Nutzer sah einen Ladefehler, obwohl der Server sauber geantwortet hatte. Der Cache ist
+ein Zugewinn, keine Vorbedingung. Testbelegt, rot gegen den alten Code.
+
+**Z-34 — gleicher `queryKey`, verschiedene Abruffunktion. Der eigentliche Fehler.**
+
+React Query schlüsselt seinen Cache **allein über den queryKey**. Fünf Seiten teilen
+sich `['tasks']`, aber mit zwei verschiedenen Abruffunktionen:
+
+| Seite | Abruffunktion | Offline-Spiegel |
+|---|---|---|
+| Dashboard, Plan | `tasksApi.list` | **nein** |
+| Heute, Aufgaben, Einsatzplan | `cachedTaskList` | ja |
+
+Wer den Abruf **zuerst** auslöst, bestimmt die Funktion; alle anderen bekommen die Daten,
+ohne ihre eigene je auszuführen. Konkret: **wer über die Übersicht einsteigt — die
+Startseite — und dann auf „Heute" geht, bekommt die Aufgabenliste nie in den
+Offline-Speicher gespiegelt.** Der Monteur fährt ohne Daten los, und nichts weist darauf
+hin. Das ist genau das Versprechen, das die App im Funkloch geben soll.
+
+Die Messung passte exakt: `GET /api/v1/tasks` lieferte **200**, die Datenbank stand mit
+Version 6 und allen Stores da, der Schlüssel `tasks` war leer — und in der Konsole
+**keine** Schreibfehler-Warnung, weil gar nicht geschrieben wurde. Erst dieses
+*Fehlen* einer Meldung war der Hinweis; Z-33 hatte die Warnung überhaupt erst möglich
+gemacht.
+
+Korrektur: alle Beobachter desselben Schlüssels nutzen dieselbe Abruffunktion. Dazu eine
+**statische Prüfung** (`GleicherQueryKey.test.ts`), die auf Anhieb eine **zweite**
+Fundstelle aufdeckte — `['technicians']` wurde in `Plan.tsx` ungecacht geholt, während
+drei andere Seiten die gecachte Variante nutzen.
+
+**Dritte Fundstelle derselben Familie.** Nach P-06 (Erstprüfung) und Z-30 bei
+Knopfbeschriftungen ist das nun zum dritten Mal dasselbe Muster: *derselbe Bezeichner,
+unterschiedlich benutzt, und der Unterschied fällt nur unter bestimmten Reihenfolgen
+auf.* Deshalb steht dagegen wieder eine Prüfung und nicht nur eine Korrektur.
+
+**Abschlussserie nach Z-34:** vier Vollläufe hintereinander, alle grün, 32/32 E2E.

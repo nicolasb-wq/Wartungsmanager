@@ -31,6 +31,8 @@ Jede Zeile nennt, **womit** sie belegt ist. Nichts steht hier, weil es plausibel
 | Keine zwei Knöpfe mit gleichem Namen auf einer Seite (Screenreader + Testbarkeit) | statische Prüfung über alle Seiten (Z-30); rot mit wieder eingebauter Dublette |
 | **Konto- und Betriebslöschung in der App** (Store-Pflicht Apple + Google) | 7 Integrationstests + `konto-loeschen-e2e` im echten Browser (Z-25) |
 | **Verschiebe-Link läuft ab und lässt sich widerrufen** | 11 Unit- + 7 Integrationstests (Z-5); Mutationsprobe für den Widerruf |
+| **Offline-Spiegel greift unabhängig davon, über welche Seite man einsteigt** | statische Prüfung über alle `queryKey` (Z-34); deckte gleich eine zweite Fundstelle auf |
+| Ein gescheitertes Cache-Schreiben kippt nicht den erfolgreichen Abruf | Vitest-Fall (Z-33), gegen den alten Code rot |
 
 ### Mandantentrennung
 
@@ -67,8 +69,8 @@ Jede Zeile nennt, **womit** sie belegt ist. Nichts steht hier, weil es plausibel
 
 ### Testabdeckung insgesamt
 
-321 Integration · 277 Unit · **239 Vitest** · 5 SQL-Suiten · **31 Browser-E2E** · 2 Disaster-Drills.
-**Abschluss: vier Vollläufe hintereinander grün**, alle sechs Ebenen, 31/31 E2E.
+**328 Integration** · 288 Unit · **246 Vitest** · 5 SQL-Suiten · **32 Browser-E2E** · 2 Disaster-Drills.
+**Abschluss: vier Vollläufe hintereinander grün**, alle sechs Ebenen, 32/32 E2E.
 
 **Zur Verlässlichkeit dieser Zahlen — das gehört dazu.** Der Gesamtlauf war in dieser Etappe
 mehrfach sporadisch rot, und die Suche danach hat drei echte Fehler gefunden (Z-26 und Z-29 im
