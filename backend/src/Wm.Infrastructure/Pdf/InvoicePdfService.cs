@@ -51,7 +51,7 @@ public sealed class InvoicePdfService(WmDbContext ctx, IProtocolPdfRenderer rend
                 IsDraft: head.Status == InvoiceStatus.Draft,
                 IsCancelled: head.Status == InvoiceStatus.Cancelled,
                 IsPaid: head.Status == InvoiceStatus.Paid,
-                CreatedOn: DateOnly.FromDateTime(head.CreatedAt.UtcDateTime),
+                CreatedOn: Wm.Domain.Common.WmZone.LocalDate(head.CreatedAt),  // V2-12: Berliner Tag
                 IssuedOn: head.IssuedOn, DueOn: head.DueOn, PaidOn: head.PaidOn,
                 CustomerName: head.CustomerName,
                 CustomerAddress: JoinAddress(head.Street, head.PostalCode, head.City),

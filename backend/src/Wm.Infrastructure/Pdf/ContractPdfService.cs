@@ -40,7 +40,7 @@ public sealed class ContractPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
             var model = new ContractHtmlDocument.Model(
                 OrgName: head.OrgName, Number: head.Number,
                 IsDraft: head.Status == ContractStatus.Draft, StatusLabel: StatusLabel(head.Status),
-                CreatedOn: DateOnly.FromDateTime(head.CreatedAt.UtcDateTime),
+                CreatedOn: Wm.Domain.Common.WmZone.LocalDate(head.CreatedAt),  // V2-12: Berliner Tag
                 CustomerName: head.CustomerName, CustomerAddress: JoinAddress(head.Street, head.PostalCode, head.City),
                 Title: head.Title, Notes: head.Notes,
                 TermMonths: head.TermMonths, StartOn: head.StartOn, EndOn: head.EndOn,

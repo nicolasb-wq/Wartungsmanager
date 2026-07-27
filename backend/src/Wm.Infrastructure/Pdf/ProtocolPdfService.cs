@@ -77,7 +77,7 @@ public sealed class ProtocolPdfService(WmDbContext ctx, IProtocolPdfRenderer ren
                 AssetLabel: head.AssetLabel,
                 AssetLocation: JoinAddress(head.PropStreet, head.PropPlz, head.PropCity),
                 TechnicianName: string.IsNullOrWhiteSpace(techName) ? "—" : techName!,
-                CompletedOn: DateOnly.FromDateTime((head.CompletedAt ?? DateTimeOffset.UtcNow).UtcDateTime),
+                CompletedOn: Wm.Domain.Common.WmZone.LocalDate(head.CompletedAt ?? DateTimeOffset.UtcNow),  // V2-12: Berliner Tag
                 Items: items.Select(i => i.ToContent()).ToList(),
                 Defects: defects.Select(d => new ProtocolHtmlDocument.DefectView(
                     d.Description, d.Severity, d.RepairRecommended,

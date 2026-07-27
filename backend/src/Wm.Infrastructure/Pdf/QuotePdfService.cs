@@ -50,7 +50,7 @@ public sealed class QuotePdfService(WmDbContext ctx, IProtocolPdfRenderer render
                 OrgName: head.OrgName,
                 Number: head.Number,
                 IsDraft: head.Status == Domain.Sales.QuoteStatus.Draft,
-                CreatedOn: DateOnly.FromDateTime(head.CreatedAt.UtcDateTime),
+                CreatedOn: Wm.Domain.Common.WmZone.LocalDate(head.CreatedAt),  // V2-12: Berliner Tag
                 CustomerName: head.CustomerName,
                 CustomerAddress: JoinAddress(head.Street, head.PostalCode, head.City),
                 Title: head.Title,

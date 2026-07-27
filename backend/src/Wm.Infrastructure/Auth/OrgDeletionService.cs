@@ -66,7 +66,10 @@ public sealed class OrgDeletionService(WmDbContext ctx, ITenantContext tenant)
             if (!string.Equals(org.Name.Trim(), (confirmName ?? "").Trim(), StringComparison.Ordinal))
                 return (RequestResult.NameMismatch, (DateOnly?)null);
 
-            var effective = DateOnly.FromDateTime(now.UtcDateTime).AddDays(GraceDays);
+            // v2-Fund V2-12 (V2-3-Familie): der Berliner Kalendertag, nicht der UTC-Tag. Sonst wäre
+            // die Löschfrist um einen Tag verschoben, wenn der Antrag kurz nach Berliner Mitternacht
+            // kommt — und die Fälligkeitsprüfung (ExecuteIfDueAsync) vergleicht gegen den Berlin-Tag.
+            var effective = Wm.Domain.Common.WmZone.LocalDate(now).AddDays(GraceDays);
             org.DeletionRequestedAt = now;
             org.DeletionRequestedBy = actorUserId;
             org.DeletionEffectiveOn = effective;

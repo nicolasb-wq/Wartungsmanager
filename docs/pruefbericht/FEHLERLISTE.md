@@ -526,3 +526,35 @@ V2-10 (Unique `invoice(source_quote_id)`).
 
 Damit sind **alle 11 v2-Funde** aus Etappe A (Pässe 1–3) behoben. Migrationskette 054–056 wendet
 sauber empty→current an (auf Wegwerf-DB verifiziert).
+
+---
+
+## Etappe A · Pass 5 (Frische-Augen-Regression, „Fehler kommen in Familien")
+
+Mustersuche nach denselben Fehlerklassen wie oben. Ergebnisse:
+
+### V2-12 · NIEDRIG · V2-3-Familie: UTC-statt-Berlin-Kalendertag an fünf weiteren Stellen
+- **Stellen:** `Auth/OrgDeletionService.cs:69`, `Pdf/ProtocolPdfService.cs:80`,
+  `Pdf/ContractPdfService.cs:43`, `Pdf/QuotePdfService.cs:53`, `Pdf/InvoicePdfService.cs:54`.
+- **Befund (Bestätigt):** Alle bildeten einen Kalendertag mit `DateOnly.FromDateTime(x.UtcDateTime)`
+  statt `WmZone.LocalDate(x)` — dasselbe Anti-Muster wie V2-3/P-01. Die PDF-Stellen zeigen
+  „erstellt/abgeschlossen am" auf kundenseitigen Belegen (nahe Mitternacht ein Tag daneben);
+  `OrgDeletionService` berechnet die **Löschfrist** aus dem UTC-Tag, VERGLEICHT sie aber gegen den
+  Berlin-Tag (`ExecuteIfDueAsync`) — eine echte Inkonsistenz (Frist um einen Tag verschoben, wenn
+  der Antrag kurz nach Berliner Mitternacht kommt).
+- **Korrektur:** alle fünf auf `WmZone.LocalDate(...)` umgestellt. Danach: keine
+  `FromDateTime(…UtcDateTime)`-Stelle mehr in `backend/src` — Familie geschlossen.
+- **Status:** behoben.
+
+### Weitere Familien geprüft — sauber
+- **V2-5-Familie (`CREATE TEMP TABLE _protos ON COMMIT DROP` in einer Schleife):** nur
+  `anonymize_customer` (jetzt re-entrant, 054) wird von `anonymize_organization` in einer Schleife
+  gerufen. Keine andere schleifengerufene Funktion legt eine gleichnamige TEMP-Tabelle an.
+- **V2-8-Familie (Mailversand INNERHALB `InTxAsync`):** außer dem behobenen
+  `ContractReminderService` sendet keine weitere Stelle im Tx-Block. `InvoiceReminderService`
+  trennt Senden und Persistieren bereits bewusst; `TechnicianMessageRepository.SendAsync` ist ein
+  reiner DB-Schreibvorgang (keine E-Mail).
+- **V2-9/V2-10-Familie (Check-then-insert ohne Unique-Rückhalt):** die übrigen `AnyAsync`-Prüfungen
+  sind FK-/Existenzprüfungen (Kunde/Techniker existiert) — ein Rennen ergibt dort nur eine gültige
+  Id, keine Doppelanlage. Die beiden Eindeutigkeits-Rennen (Angebot→Rechnung, Plan je Anlage) sind
+  mit 055 geschlossen.
