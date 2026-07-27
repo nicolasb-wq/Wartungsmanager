@@ -160,7 +160,10 @@ services:
     # mindestens ein Lauf ist ausgefallen. start_period deckt den ersten Tag nach dem Deployment ab
     # (da existiert der Marker noch nicht, und das ist in Ordnung).
     healthcheck:
-      test: ["CMD-SHELL", "test -f /backups/.last-success && [ $(( $(date +%s) - $(cat /backups/.last-success) )) -lt 129600 ]"]
+      # $$ statt $: Compose interpoliert den Test-String beim Parsen — ein einfaches $ würde die
+      # Kommando-Substitution zerstören, sodass der Healthcheck nie korrekt greift. $$ liefert dem
+      # Shell-Prozess ein literales $ (dokumentierte Compose-Regel).
+      test: ["CMD-SHELL", "test -f /backups/.last-success && [ $$(( $$(date +%s) - $$(cat /backups/.last-success) )) -lt 129600 ]"]
       interval: 30m
       timeout: 10s
       retries: 2
@@ -172,7 +175,7 @@ services:
   # Voraussetzung: RCLONE_REMOTE in .env + eine rclone.conf unter ./rclone/.
   # (Alternative ohne Container: deploy/offsite-sync.sh per Host-Cron, siehe README.)
   offsite:
-    image: rclone/rclone:latest
+    image: rclone/rclone:1.68          # gepinnt (nicht :latest) — Version bewusst anheben
     restart: unless-stopped
     profiles: ["offsite"]
     depends_on:
@@ -183,13 +186,23 @@ services:
       BACKUP_DIR: /backups
       WAL_ARCHIVE: /wal_archive          # PITR-Set (Basis-Backups + WAL) mitspiegeln
       RCLONE_CONFIG: /config/rclone/rclone.conf
+      OFFSITE_STATE_DIR: /state          # Erfolgsmarke für den Healthcheck (schreibbar)
     volumes:
       - backups:/backups:ro
       - wal_archive:/wal_archive:ro
+      - offsite_state:/state
       - ./offsite-sync.sh:/usr/local/bin/offsite-sync.sh:ro
       - ${RCLONE_CONFIG_DIR:-./rclone}:/config/rclone:ro
     # Täglich spiegeln. offsite-sync.sh ist POSIX-sh (läuft im rclone-Alpine-Image).
     entrypoint: ["/bin/sh", "-c", "while true; do offsite-sync.sh || echo 'offsite-sync fehlgeschlagen'; sleep 86400; done"]
+    # Z-11-Analogon: ein dauerhaft scheiternder Off-Site-Lauf soll rot werden, nicht „Up" zeigen.
+    # Täglicher Lauf ⇒ 50 h ohne Erfolg heißt: mindestens einer ist ausgefallen.
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /state/.last-success && [ $$(( $$(date +%s) - $$(cat /state/.last-success) )) -lt 180000 ]"]
+      interval: 30m
+      timeout: 10s
+      retries: 2
+      start_period: 26h
 
 volumes:
   pgdata:
@@ -197,3 +210,4 @@ volumes:
   caddy_config:
   backups:
   wal_archive:   # PITR: fortlaufend archivierte WAL-Segmente + physische Basis-Backups
+  offsite_state:   # Erfolgsmarke des Off-Site-Spiegels (Healthcheck)

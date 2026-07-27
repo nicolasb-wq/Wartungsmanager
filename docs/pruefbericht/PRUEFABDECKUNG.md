@@ -26,7 +26,7 @@ Legende: `☐` offen · `✅` geprüft ohne Fund · `⚠️` Fund (behoben) · `
 | Datei | P1 | P2 | P3 | P4 | P5 |
 |---|:--:|:--:|:--:|:--:|:--:|
 | `.claude/rules/ui-design.md` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `.dockerignore` | ☐ | ☐ | ☐ | ☐ | ☐ |
+| `.dockerignore` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `.editorconfig` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `.github/workflows/ci.yml` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `.gitignore` | ☐ | ☐ | ☐ | ☐ | ☐ |
@@ -38,9 +38,9 @@ Legende: `☐` offen · `✅` geprüft ohne Fund · `⚠️` Fund (behoben) · `
 | `Wartungsmanager-stoppen.bat` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `backend/Wartungsmanager.slnx` | ☐ | ☐ | ☐ | ☐ | ☐ |
 | `backend/tools/render-pdf.mjs` | ⚠️ | ✅ | ✅ | ✅ | ✅ |
-| `dev-down.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `dev-up.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `docker-compose.yml` | ☐ | ☐ | ☐ | ☐ | ☐ |
+| `dev-down.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `dev-up.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `docker-compose.yml` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `run-all-tests.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### backend/src/Wm.Api  (42)
@@ -400,27 +400,27 @@ Legende: `☐` offen · `✅` geprüft ohne Fund · `⚠️` Fund (behoben) · `
 
 | Datei | P1 | P2 | P3 | P4 | P5 |
 |---|:--:|:--:|:--:|:--:|:--:|
-| `deploy/.env.example` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/Caddyfile` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/Dockerfile.api` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/Dockerfile.backup` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/Dockerfile.frontend` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/PILOT.md` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/README.md` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/api-entrypoint.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/api.package.json` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/backup-crypt-drill.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
+| `deploy/.env.example` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/Caddyfile` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/Dockerfile.api` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/Dockerfile.backup` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/Dockerfile.frontend` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/PILOT.md` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/README.md` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/api-entrypoint.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/api.package.json` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/backup-crypt-drill.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `deploy/backup.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `deploy/compose.local.yml` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/compose.prod.yml` | ☐ | ☐ | ☐ | ☐ | ☐ |
+| `deploy/compose.local.yml` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/compose.prod.yml` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `deploy/migrate.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `deploy/offsite-sync.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/pg-init-replication.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/pitr-drill.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/preflight.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/restore-drill.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/restore.sh` | ☐ | ☐ | ☐ | ☐ | ☐ |
-| `deploy/smoke-test.mjs` | ☐ | ☐ | ☐ | ☐ | ☐ |
+| `deploy/offsite-sync.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/pg-init-replication.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/pitr-drill.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/preflight.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/restore-drill.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/restore.sh` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `deploy/smoke-test.mjs` | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### docs  (93)
 

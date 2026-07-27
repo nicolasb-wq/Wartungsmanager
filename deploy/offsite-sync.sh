@@ -36,6 +36,21 @@ DRYRUN=""
 CONFIG=""
 [ -n "${RCLONE_CONFIG:-}" ] && CONFIG="--config ${RCLONE_CONFIG}"
 
+# Zweitprüfung Totalprüfung v4 (Deploy-Audit): VOR dem Spiegeln absichern. Im 'sync'-Modus
+# löscht rclone im Ziel alles, was lokal fehlt. Ist das lokale Verzeichnis leer (Volume nicht
+# gemountet, Rotations-Bug), spiegelte 'sync' diese Leere und LÖSCHTE damit die letzte Off-Site-
+# Kopie — und der Gegenzähler unten trifft nur bei lokal>0, hätte es also NICHT bemerkt. Ein
+# leeres Quellverzeichnis darf im sync-Modus nie einen Löschlauf auslösen.
+if [ "$MODE" = "sync" ] && [ -z "$DRYRUN" ]; then
+  vorab="$(find "$BACKUP_DIR" -maxdepth 1 -type f \
+            \( -name 'wartungsmanager-*.sql.gz' -o -name 'wartungsmanager-*.sql.gz.age' \) | wc -l)"
+  if [ "$vorab" -eq 0 ]; then
+    echo "❌ ABBRUCH: lokal liegen KEINE Dumps — im sync-Modus würde rclone sonst ALLE"
+    echo "   Off-Site-Kopien löschen. Mount/Rotation prüfen, oder OFFSITE_MODE=copy setzen."
+    exit 1
+  fi
+fi
+
 echo ">> rclone $MODE $BACKUP_DIR -> $REMOTE (wartungsmanager-*.sql.gz und *.sql.gz.age)"
 # Zweitprüfung Etappe 1 (Z-10): Der Filter kannte NUR 'wartungsmanager-*.sql.gz'. Mit gesetztem
 # age-Empfänger — der in .env.example ausdrücklich EMPFOHLENEN Konfiguration — heißen die Dumps
@@ -71,11 +86,25 @@ fi
 # ist ein EIGENER Unterpfad ($REMOTE/pitr), damit der 'sync'-Modus des Dump-
 # Spiegels oben (anderer Pfad) diese Dateien nicht als „überzählig" löscht.
 if [ -n "${WAL_ARCHIVE:-}" ] && [ -d "${WAL_ARCHIVE:-/nonexistent}" ]; then
-  echo ">> rclone $MODE $WAL_ARCHIVE -> $REMOTE/pitr (WAL + Basis-Backups)"
-  # shellcheck disable=SC2086
-  rclone "$MODE" "$WAL_ARCHIVE" "$REMOTE/pitr" \
-    --transfers 4 --checksum -v $DRYRUN $CONFIG
-  echo "✅ Off-Site-Spiegel PITR aktuell: $WAL_ARCHIVE -> $REMOTE/pitr ($MODE)"
+  # Gleiche Absicherung wie oben: ein leeres WAL-Archiv darf im sync-Modus nicht das
+  # entfernte pitr/-Set löschen.
+  if [ "$MODE" = "sync" ] && [ -z "$DRYRUN" ] \
+     && [ -z "$(find "$WAL_ARCHIVE" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+    echo "⚠️  WAL-Archiv leer — PITR-Spiegel übersprungen (sync würde sonst das entfernte pitr/ leeren)."
+  else
+    echo ">> rclone $MODE $WAL_ARCHIVE -> $REMOTE/pitr (WAL + Basis-Backups)"
+    # shellcheck disable=SC2086
+    rclone "$MODE" "$WAL_ARCHIVE" "$REMOTE/pitr" \
+      --transfers 4 --checksum -v $DRYRUN $CONFIG
+    echo "✅ Off-Site-Spiegel PITR aktuell: $WAL_ARCHIVE -> $REMOTE/pitr ($MODE)"
+  fi
+fi
+
+# Erfolgsmarke schreiben (falls ein beschreibbares Zustandsverzeichnis konfiguriert ist) —
+# damit ein dauerhaft scheiternder Off-Site-Lauf per Healthcheck rot wird, statt „Up" zu zeigen
+# (gleiche Absicherung wie beim Backup-Dienst, Z-11). Ohne OFFSITE_STATE_DIR bleibt es ein No-op.
+if [ -n "${OFFSITE_STATE_DIR:-}" ] && [ -d "$OFFSITE_STATE_DIR" ] && [ -w "$OFFSITE_STATE_DIR" ]; then
+  date +%s > "$OFFSITE_STATE_DIR/.last-success"
 fi
 
 echo "✅ Off-Site-Spiegel aktuell: $BACKUP_DIR -> $REMOTE ($MODE)"

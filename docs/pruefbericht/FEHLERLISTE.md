@@ -692,3 +692,22 @@ Oberfläche (375–1440 px geprüft) abgedeckt. Kein tabletspezifischer Build n�
 **Signing:** Konzept steht (build.gradle liest keystore.properties bzw. WM_KEYSTORE_*-Env;
 `docs/ANDROID-RELEASE.md`). Kein Keystore erzeugt — Schlüsselverlust ist unumkehrbar, das ist
 eine Halte-Ausnahme (Nutzerentscheidung nötig: Name + Passwort-Verwahrung).
+
+---
+
+## Zyklus 1 — Deploy/Ops-Tiefenprüfung (Totalprüfung v4, 2026-07-27)
+
+Subagent über `deploy/**` (Dockerfiles, Compose, bash), `docker-compose.yml`, dev-Skripte,
+`.dockerignore`. 7 Funde, alle behoben. `backup.sh`/`migrate.sh` waren vorab known-good (nicht erneut).
+
+| ID | Ort | Schwere | Befund | Endzustand |
+|---|---|---|---|---|
+| OPS-1 | `deploy/offsite-sync.sh:50` | **hoch** | Default `OFFSITE_MODE=sync`: bei leerem lokalem `/backups` (Mount-/Rotationsfehler) spiegelt `rclone sync` die Leere und LÖSCHT alle Off-Site-Kopien; der Gegenzähler greift erst NACH dem Löschen und nur bei lokal>0. | **behoben** — Vorab-Guard: leeres Quellverzeichnis bricht den sync ab (Dump- UND WAL-Set). |
+| OPS-2 | `deploy/compose.prod.yml:163` | mittel | Backup-Healthcheck nutzt `$(…)` unescaped → Compose interpoliert beim Parsen, Kommando-Substitution zerbricht → Healthcheck greift nie korrekt. | **behoben** — `$$` (literales `$` an die Shell). |
+| OPS-3 | `deploy/compose.prod.yml:192` | mittel | Off-Site-Dienst schluckt Fehler zu Exit 0, KEIN Healthcheck → dauerhaft scheiternder Spiegel zeigt „Up" (dieselbe Unsichtbarkeits-Klasse wie Z-11 beim Backup). | **behoben** — Erfolgsmarke `/state/.last-success` in offsite-sync.sh + Healthcheck (50 h) + `offsite_state`-Volume. |
+| OPS-4 | `docker-compose.yml:9` | mittel | Dev-Postgres (triviales Passwort) auf `0.0.0.0:5432`, ebenso Mailpit 1025/8025 — im lokalen Netz erreichbar. | **behoben** — an `127.0.0.1` gebunden. |
+| OPS-5 | `deploy/compose.prod.yml:175` | mittel | Off-Site-Dienst `rclone/rclone:latest` — einziges ungepinntes Image (Supply-Chain/Drift). | **behoben** — auf `1.68` gepinnt. |
+| OPS-6 | `deploy/smoke-test.mjs:49` | leicht | Smoke-Test legt je Lauf eine Wegwerf-Org + Datensätze an, löscht sie nie → Junk-Mandanten häufen sich (README zeigt auf Prod-Domain). | **behoben** — Selbst-Aufräumen: Org am Ende zur Löschung vormerken (30-Tage-Anonymisierung); Fehlschlag macht Smoke-Test nicht rot. |
+| OPS-7 | `.dockerignore:12` | leicht | `**/*.sql.gz` ausgeschlossen, aber NICHT `**/*.sql.gz.age` — ein verschlüsselter Dump käme in den Build-Kontext. | **behoben** — `*.sql.gz.age`, `*.jks`, `keystore.properties` ergänzt. |
+
+Syntax belegt: `sh -n offsite-sync.sh` OK, `node --check smoke-test.mjs` OK, YAML beider Compose-Dateien parst.

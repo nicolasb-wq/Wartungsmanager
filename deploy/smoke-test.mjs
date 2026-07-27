@@ -106,6 +106,17 @@ try {
   if (buf.length < 1000) throw new Error(`PDF verdächtig klein (${buf.length} Bytes).`)
   ok(`PDF gerendert: ${buf.length} Bytes`)
 
+  // 8) Aufräumen: die Wegwerf-Org zur Löschung vormerken, damit wiederholte Smoke-Läufe
+  // (z. B. nach jedem Deploy gegen die Produktions-URL) nicht dauerhaft Junk-Mandanten
+  // anhäufen. Löst die 30-Tage-Anonymisierung aus (Bestätigung per Betriebsname). Ein
+  // Fehlschlag hier macht den Smoke-Test NICHT rot — der Kernpfad war grün.
+  try {
+    await call('POST', '/api/v1/org/deletion', { body: { confirmName: `Smoke ${stamp}` } })
+    ok('Wegwerf-Org zur Löschung vorgemerkt (30-Tage-Anonymisierung)')
+  } catch (e) {
+    console.warn(`   ⚠ Aufräumen fehlgeschlagen (Org „Smoke ${stamp}" bitte manuell entfernen): ${e?.message ?? e}`)
+  }
+
   console.log('\n✅ SMOKE-TEST GRÜN — die Instanz ist arbeitsfähig (inkl. PDF-Rendering).')
   process.exit(0)
 } catch (err) {
