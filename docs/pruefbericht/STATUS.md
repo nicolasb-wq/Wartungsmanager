@@ -24,7 +24,7 @@ Legende: ☐ offen · ▶ teilweise · ✅ fertig+belegt
 | Etappe | Z1 | Z2 | Z3 | Kurzstand |
 |---|:--:|:--:|:--:|---|
 | **0** CI reparieren | ✅ | ☐ | ☐ | CI grün belegt (Run #83). Z2/Z3: erneut prüfen. |
-| **A** 5 Brillen, ganze Codebasis, Arbeitspakete, PRUEFABDECKUNG | ▶ | ☐ | ☐ | Backend/Migrationen tief; **Frontend-Tiefenprüfung Z1 ABGESCHLOSSEN** (5 Subagenten, 43 Funde, alle mit Endzustand in FEHLERLISTE); CI/Root-Skripte/Deploy-kritische geprüft. Offen: Config-Kleinkram, Container, docs-Fläche. |
+| **A** 5 Brillen, ganze Codebasis, Arbeitspakete, PRUEFABDECKUNG | ✅ | ☐ | ☐ | Backend/Migrationen + **Frontend (43 Funde)** + **CI/Root-Skripte** + **Deploy/Ops (7 Funde)** + Container/Root-Config tief geprüft, alle mit Endzustand. Nur `docs/`-Prosa (ADRs/Runbooks) nicht zeilenweise — kein Code. |
 | **B** Verbesserungen ≥10/≥5/≥15 umgesetzt | ✅ | ☐ | ☐ | **Quoten erfüllt** (12 stark / 6 mittel / >15 leicht) — VERBESSERUNGEN.md „Zyklus 1", ohne Füller, jede mit Beleg. |
 | **C** Design PC/Smartphone/Tablet, 4 Zustände, Touch, A11y, Formulare | ▶ | ☐ | ☐ | **Vier-Zustände auf 14 Ansichten umgesetzt** (Skelett+Retry), Fokus-Falle + Signatur-Rotation gefixt. Offen: manuelle Geräte-/Orientierungs-Sichtprüfung (Halte-Grenze ohne echtes Gerät). |
 | **D** Android baubar inkl. Tablet | ✅ | ☐ | ☐ | **`:app:assembleDebug` BUILD SUCCESSFUL belegt** (app-debug.apk 4,4 MB). Bug in build.gradle:36 behoben (AND-1). Egress-Annahme überholt (SDK 36+JDK 21 lokal). Tablet über responsive WebView. Signing: Konzept steht, Key = Halte-Ausnahme. |
