@@ -6,6 +6,7 @@ import { contractsApi, customersApi, invoicesApi } from '../api'
 import { cachedTaskList } from '../api/offlineReads'
 import { useAuth } from '../auth/AuthContext'
 import { RetentionNotice } from '../components/RetentionNotice'
+import { LoadError } from '../components/ListStates'
 import { ampelFor } from '../lib/ampel'
 import { localDay } from '../lib/plan'
 import { formatCents } from '../lib/money'
@@ -38,23 +39,36 @@ export default function Dashboard() {
   // hiess das: wer über die Übersicht einsteigt (die Startseite!) und dann auf „Heute" geht,
   // bekommt die Aufgabenliste NIE in den Offline-Speicher gespiegelt — der Monteur fährt
   // ohne Daten los, ohne dass irgendetwas darauf hinweist.
-  const { data: tasks } = useQuery({
+  const tasksQ = useQuery({
     queryKey: ['tasks'], queryFn: cachedTaskList, networkMode: 'always',
   })
+  const tasks = tasksQ.data
   // Datenaufbewahrung (ADR-0038): fällige Kandidaten dem Admin auf der Landeseite
   // zeigen. Nur für Admins abfragen (der Endpoint ist admin-gated).
   const { isAdmin, isOffice } = useAuth()
   // Finanzüberblick (Offene Posten) — nur fürs Büro (der Endpoint ist office-gated).
-  const { data: open } = useQuery({
+  const openQ = useQuery({
     queryKey: ['invoices', 'open'], queryFn: () => invoicesApi.openItems(), enabled: isOffice,
   })
+  const open = openQ.data
   const { data: retention } = useQuery({
     queryKey: ['retention'], queryFn: customersApi.retentionCandidates, enabled: isAdmin,
   })
   // Wiederkehrender Umsatz (P6) — nur fürs Büro.
-  const { data: rev } = useQuery({
+  const revQ = useQuery({
     queryKey: ['contract-summary'], queryFn: () => contractsApi.summary(), enabled: isOffice,
   })
+  const rev = revQ.data
+  // v2-Design-Fund B7: Beim Laden/Fehler zeigten die Kacheln stilles „0 überfällig"/„€0,00" —
+  // ein Fehler las sich als Entwarnung (genau der Fehler, der auf Aufgaben/Heute/Plan schon
+  // behoben ist). Deshalb: Zahlen erst bei geladenen Daten; sonst „…"/„—" und ein Retry-Banner.
+  const kachel = (q: { isPending: boolean; isError: boolean }, wert: string) =>
+    q.isPending ? '…' : q.isError ? '—' : wert
+  const kachelnFehler = tasksQ.isError || (isOffice && (openQ.isError || revQ.isError))
+  const kachelnNeu = () => {
+    void tasksQ.refetch()
+    if (isOffice) { void openQ.refetch(); void revQ.refetch() }
+  }
   const today = localDay(new Date())   // lokaler Tag (nicht UTC) — konsistent zu Plan/Aufgaben
   const ueberfaellig = (tasks ?? []).filter(
     (t) => ampelFor(t.status, t.dueUntil, t.dueFrom, today) === 'overdue').length
@@ -69,16 +83,20 @@ export default function Dashboard() {
 
       {isAdmin && <RetentionNotice count={retention?.customers.length ?? 0} />}
 
+      {kachelnFehler && (
+        <LoadError message="Einige Kennzahlen konnten nicht geladen werden." onRetry={kachelnNeu} />
+      )}
+
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <Link to="/aufgaben"
           className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4 hover:border-(--color-accent)">
           <p className="text-sm text-(--color-ink-muted)">Fällig diesen Monat</p>
-          <p className="mt-1 text-2xl font-semibold text-(--color-warn)">{faellig}</p>
+          <p className="mt-1 text-2xl font-semibold text-(--color-warn)">{kachel(tasksQ, String(faellig))}</p>
         </Link>
         <Link to="/aufgaben"
           className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4 hover:border-(--color-accent)">
           <p className="text-sm text-(--color-ink-muted)">Überfällig</p>
-          <p className="mt-1 text-2xl font-semibold text-(--color-overdue)">{ueberfaellig}</p>
+          <p className="mt-1 text-2xl font-semibold text-(--color-overdue)">{kachel(tasksQ, String(ueberfaellig))}</p>
         </Link>
       </div>
       {/* Finanzüberblick — nur Büro. Offene Posten + davon überfällig, verlinkt in die Liste. */}
@@ -87,7 +105,8 @@ export default function Dashboard() {
           <Link to="/offene-posten"
             className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4 hover:border-(--color-accent)">
             <p className="text-sm text-(--color-ink-muted)">Offene Rechnungen</p>
-            <p className="mt-1 text-2xl font-semibold tabular-nums">{formatCents(open?.openTotalCents ?? 0)}</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums">
+              {kachel(openQ, formatCents(open?.openTotalCents ?? 0))}</p>
             <p className="text-xs text-(--color-ink-muted)">{open?.count ?? 0} offen</p>
           </Link>
           <Link to="/offene-posten"
@@ -95,7 +114,7 @@ export default function Dashboard() {
             <p className="text-sm text-(--color-ink-muted)">Davon überfällig</p>
             <p className={`mt-1 text-2xl font-semibold tabular-nums ${
               (open?.overdueCount ?? 0) > 0 ? 'text-(--color-overdue)' : ''}`}>
-              {formatCents(open?.overdueOpenCents ?? 0)}
+              {kachel(openQ, formatCents(open?.overdueOpenCents ?? 0))}
             </p>
             <p className="text-xs text-(--color-ink-muted)">{open?.overdueCount ?? 0} überfällig</p>
           </Link>
