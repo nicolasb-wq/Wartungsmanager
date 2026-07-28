@@ -15,6 +15,10 @@ public class AppUser : ITenantEntity
     public required string Email { get; set; }
     public required string DisplayName { get; set; }
     public UserRole Role { get; set; }
+    /// <summary>Rollen-Etappe B: bei Rolle Kunde die Verknüpfung zu genau EINEM Kunden-Datensatz
+    /// (sonst null). Der Portal-Pfad begrenzt alle Daten des Kunden-Logins auf diese Id.
+    /// Invariante per DB-CHECK (Migration 058): kunde ⟺ customer_id gesetzt.</summary>
+    public Guid? CustomerId { get; set; }
     public string? PasswordHash { get; set; }   // verwaltet von ASP.NET Identity (AP 2.1)
     public bool IsActive { get; set; } = true;
     /// <summary>AP 5.3: ICS-Feed-Widerruf — hochzählen macht alte Feed-URLs ungültig (Migration 010).</summary>

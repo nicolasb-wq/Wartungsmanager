@@ -19,6 +19,7 @@ using Wm.Api.Defects;
 using Wm.Api.Diagnostics;
 using Wm.Api.Feed;
 using Wm.Api.Jobs;
+using Wm.Api.Portal;
 using Wm.Api.Protocols;
 using Wm.Api.Reschedule;
 using Wm.Api.Sales;
@@ -117,6 +118,20 @@ builder.Services.AddAuthorization(o =>
     o.AddPolicy("admin", p => p.RequireRole("admin"));
     o.AddPolicy("billing", p => p.RequireRole("admin", "office", "geschaeftsfuehrer"));
     o.AddPolicy("office", p => p.RequireRole("admin", "office", "geschaeftsfuehrer", "disponent"));
+    // Etappe B: Kundenportal — NUR Rolle Kunde. Die Endpunkte sind rein lesend und begrenzen
+    // jede Query auf die customer_id aus dem JWT; kein Zugriff auf Büro-/Faktura-/Admin-Flächen.
+    o.AddPolicy("portal", p => p.RequireRole("kunde"));
+    // „any": jede eingeloggte Rolle (auch Kunde). Bewusst nur für /me (Rollen-Bootstrap des
+    // Frontends) — nirgends sonst, weil die Standardrichtlinie den Kunden sonst überall aussperrt.
+    o.AddPolicy("any", p => p.RequireAuthenticatedUser());
+    // SICHERHEITSNETZ (Etappe B): Der Kunde darf AUSSCHLIESSLICH das Portal (+ /me) sehen. Viele
+    // Feldarbeits-Endpunkte tragen nur `RequireAuthorization()` (jede eingeloggte Rolle) und sind
+    // org-, aber nicht kundengescoped — ein Kunde käme dort an fremde Daten. Deshalb schließt die
+    // Standardrichtlinie die Rolle Kunde generell aus; Portal (+ /me) heben das gezielt wieder auf.
+    o.DefaultPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .RequireAssertion(c => !c.User.IsInRole("kunde"))
+        .Build();
 });
 
 // --- ICS-Feed (§8): HMAC-Secret + Service mit Secret verdrahten ---
@@ -450,6 +465,7 @@ app.MapDefectEndpoints();
 app.MapQuoteEndpoints();   // D1 (ADR-0060): Angebote aus Mängeln
 app.MapInvoiceEndpoints();   // D2 (ADR-0063): Rechnungen aus Angeboten
 app.MapContractEndpoints();   // ADR-0076: Wartungsverträge
+app.MapPortalEndpoints();   // Rollen-Etappe B: Kundenportal (nur Rolle Kunde, rein lesend)
 Wm.Api.Reports.ReportsEndpoints.MapReportsEndpoints(app);   // D4 (ADR-0065): Auswertungen
 Wm.Api.Inventory.MaterialEndpoints.MapMaterialEndpoints(app);   // D3 (ADR-0066): Lager
 app.MapJobEndpoints();

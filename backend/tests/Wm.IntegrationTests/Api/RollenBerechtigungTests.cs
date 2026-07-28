@@ -74,13 +74,14 @@ public sealed class RollenBerechtigungTests(PostgresFixture fx) : ApiTestBase(fx
     }
 
     [Fact]
-    public async Task Rolle_Kunde_ist_noch_nicht_vergebbar()
+    public async Task Rolle_Kunde_verlangt_einen_Kunden()
     {
+        // Kunde IST vergebbar (Etappe B), aber nur MIT verknüpftem Kunden. Ohne ⇒ 422.
+        // Die vollständige Portal-Isolation prüft PortalIsolationTests.
         var admin = await RegisterClientAsync();
         var resp = await admin.PostAsJsonAsync("/api/v1/users",
             new { email = $"k-{Guid.NewGuid():N}@test.de", displayName = "Kunde", role = "kunde", password = "kunde-123456" });
 
-        // Validierungsfehler ⇒ 422 (ProblemDetails-Filter), nicht 201.
         Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
     }
 }

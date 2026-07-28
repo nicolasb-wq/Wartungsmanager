@@ -264,6 +264,8 @@ public sealed class EnumRoundtripTests(PostgresFixture fx)
             Email = $"{dbText}@testbetrieb.de",   // UNIQUE (org, email)
             DisplayName = "Test-User",
             Role = value,
+            // Etappe B: DB-CHECK verlangt für Rolle Kunde einen customer_id (sonst NULL).
+            CustomerId = value == UserRole.Kunde ? g.CustomerId : null,
         };
         await using (var ctx = fx.CreateContext(tenant))
             await TestData.InTx(ctx, async () => { ctx.Add(user); await ctx.SaveChangesAsync(); });

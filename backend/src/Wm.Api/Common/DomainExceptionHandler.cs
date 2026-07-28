@@ -72,6 +72,13 @@ public sealed class DomainExceptionHandler(
             // Letzter-Admin-Schutz (V2-B7): ein Betrieb darf nie ohne aktiven Admin dastehen.
             Wm.Infrastructure.Auth.LastAdminException
                 => (StatusCodes.Status409Conflict, ex.Message, "Letzter Administrator"),
+            // Etappe B: Kundenzugang. „Bereits verknüpft" ist ein Konflikt; ein Rollenwechsel
+            // zu/von Kunde über die normale Änderung ist ein Eingabefehler (422). „Kunde nicht
+            // gefunden" fällt über die generische *NotFoundException-Regel unten auf 404.
+            Wm.Infrastructure.Auth.CustomerAlreadyLinkedException
+                => (StatusCodes.Status409Conflict, ex.Message, "Zugang existiert bereits"),
+            Wm.Infrastructure.Auth.KundeRoleTransitionException
+                => (StatusCodes.Status422UnprocessableEntity, ex.Message, "Rolle nicht änderbar"),
             _ when ex.GetType().Name.EndsWith("NotFoundException", StringComparison.Ordinal)
                 => (StatusCodes.Status404NotFound, ex.Message, "Nicht gefunden"),
             _ when pg is { SqlState: PostgresErrorCodes.RaiseException }

@@ -13,7 +13,9 @@ public sealed record UserDto(
 }
 
 public sealed record CreateUserRequest(
-    string? Email, string? DisplayName, string? Role, string? Password, int? WeeklyCapacity);
+    string? Email, string? DisplayName, string? Role, string? Password, int? WeeklyCapacity,
+    // Etappe B: nur für Rolle „kunde" — der verknüpfte Kunden-Datensatz.
+    Guid? CustomerId);
 public sealed record UpdateUserRequest(
     string? DisplayName, string? Role, bool IsActive, int? WeeklyCapacity);
 public sealed record SetPasswordRequest(string? Password);
@@ -45,13 +47,15 @@ public static class UserEndpoints
                 .Check(req.WeeklyCapacity is null or (>= 1 and <= 200), "weeklyCapacity",
                     "Die Kapazität muss leer oder zwischen 1 und 200 Terminen/Woche liegen.")
                 .Check(TryRole(req.Role, out var role), "role", RoleError)
-                .Check(role != UserRole.Kunde, "role", "Die Rolle „Kunde“ ist noch nicht verfügbar.");
+                .Check(role != UserRole.Kunde || req.CustomerId is not null, "customerId",
+                    "Für einen Kundenzugang bitte den zugehörigen Kunden angeben.");
             if (v.ToResult() is { } problem) return problem;
 
             try
             {
                 var user = await svc.CreateAsync(
-                    req.Email!.Trim(), req.DisplayName!.Trim(), role, req.Password!, req.WeeklyCapacity, ct);
+                    req.Email!.Trim(), req.DisplayName!.Trim(), role, req.Password!, req.WeeklyCapacity,
+                    req.CustomerId, ct);
                 await audit.AppendAsync(http.ActorUserId(), "user.created", "app_user", user.Id.ToString(),
                     $"Benutzer {user.DisplayName} ({user.Email}) als {RoleLabel(user.Role)} angelegt.", ct);
                 return Results.Created($"/api/v1/users/{user.Id}", UserDto.From(user));
@@ -71,8 +75,7 @@ public static class UserEndpoints
                 .Require("displayName", req.DisplayName, "Der Name darf nicht leer sein.")
                 .Check(req.WeeklyCapacity is null or (>= 1 and <= 200), "weeklyCapacity",
                     "Die Kapazität muss leer oder zwischen 1 und 200 Terminen/Woche liegen.")
-                .Check(TryRole(req.Role, out var role), "role", RoleError)
-                .Check(role != UserRole.Kunde, "role", "Die Rolle „Kunde“ ist noch nicht verfügbar.");
+                .Check(TryRole(req.Role, out var role), "role", RoleError);
             if (v.ToResult() is { } problem) return problem;
 
             // Selbst-Aussperr-Schutz: die eigene Admin-Rolle/Aktivierung nicht entziehen.
