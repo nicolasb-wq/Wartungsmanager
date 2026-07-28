@@ -4,8 +4,13 @@
 // Design-System Schritt 3: verwandte Bereiche unter „Planung" und „Verkauf"
 // gruppiert (Sidebar zeigt max. Bereiche, Unterseiten als Tab-Leiste am Seitenkopf,
 // SPEC §3). Die Pfade der Unterseiten bleiben unverändert (Lesezeichen/Links gültig).
-import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
-import { useEffect, useState } from 'react'
+import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  Search, Home, Users, ClipboardList, CalendarDays, FileText, Receipt, FileSignature,
+  Package, BarChart3, Settings, Moon, Sun, LogOut, Plus, MessageSquare,
+} from 'lucide-react'
+import { CommandPalette, type Command } from './ui/CommandPalette'
 import { useAuth } from './auth/AuthContext'
 import { useOfflineStatus } from './api/offline'
 import Anmelden from './pages/Anmelden'
@@ -111,9 +116,60 @@ export default function App() {
   const [dark, setDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
   )
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const navigate = useNavigate()
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
   }, [dark])
+
+  // Command Palette global öffnen: ⌘K / Strg+K überall; „/" nur wenn kein Eingabefeld fokussiert
+  // ist und kein Dialog offen (ui-design.md-Tastaturregel). MUSS vor den frühen Returns stehen.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen((o) => !o); return }
+      const el = document.activeElement
+      const typing = el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+      const dialogOpen = !!document.querySelector('[role="dialog"]')
+      if (e.key === '/' && !typing && !dialogOpen) { e.preventDefault(); setPaletteOpen(true) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Kommandos der Palette — rollengefiltert (nur erlaubte Ziele/Aktionen). „Springen zu" = Navigation,
+  // „Aktionen" = Schnellaktionen. v1 ohne Datensuche (Kunde/Anlage/Seriennummer folgt mit Such-Endpoint).
+  const isTechRole = me?.role === 'technician'
+  const paletteCommands = useMemo<Command[]>(() => {
+    const office = isOffice
+    const jump = (id: string, label: string, to: string, icon: ReactNode, keywords?: string): Command =>
+      ({ id, label, group: 'Springen zu', icon, keywords, run: () => navigate(to) })
+    const action = (id: string, label: string, run: () => void, icon: ReactNode, keywords?: string): Command =>
+      ({ id, label, group: 'Aktionen', icon, keywords, run })
+
+    const cmds: Command[] = []
+    // Aktionen (rollenabhängig)
+    if (office) cmds.push(action('neu-kunde', 'Neuer Kunde', () => navigate('/kunden'), <Plus size={18} />, 'anlegen crm'))
+    cmds.push(action('neu-aufgabe', 'Zu den Aufgaben', () => navigate('/aufgaben'), <ClipboardList size={18} />, 'auftrag wartung'))
+    if (office) cmds.push(action('neu-rechnung', 'Zu den Rechnungen', () => navigate('/rechnungen'), <Receipt size={18} />, 'faktura'))
+    cmds.push(action('dark', dark ? 'Helles Design' : 'Dunkles Design', () => setDark((d) => !d), dark ? <Sun size={18} /> : <Moon size={18} />, 'theme farbmodus'))
+    cmds.push(action('logout', 'Abmelden', () => void logout(), <LogOut size={18} />, 'ausloggen'))
+
+    // Springen zu (Navigation)
+    cmds.push(jump('go-home', 'Übersicht', '/', <Home size={18} />, 'dashboard start'))
+    if (isTechRole) cmds.push(jump('go-heute', 'Heute', '/heute', <CalendarDays size={18} />, 'einsätze'))
+    cmds.push(jump('go-kunden', 'Kunden', '/kunden', <Users size={18} />, 'crm'))
+    cmds.push(jump('go-aufgaben', 'Aufgaben', '/aufgaben', <ClipboardList size={18} />, 'planung wartung'))
+    cmds.push(jump('go-plan', 'Plan', '/plan', <CalendarDays size={18} />, 'kalender'))
+    cmds.push(jump('go-chancen', 'Chancen', '/chancen', <FileText size={18} />, 'verkauf'))
+    if (office) cmds.push(jump('go-angebote', 'Angebote', '/angebote', <FileText size={18} />, 'verkauf'))
+    if (office) cmds.push(jump('go-rechnungen', 'Rechnungen', '/rechnungen', <Receipt size={18} />, 'faktura'))
+    if (office) cmds.push(jump('go-vertraege', 'Verträge', '/vertraege', <FileSignature size={18} />, 'wartungsvertrag'))
+    if (office) cmds.push(jump('go-lager', 'Lager', '/lager', <Package size={18} />, 'material'))
+    if (office) cmds.push(jump('go-auswertungen', 'Auswertungen', '/auswertungen', <BarChart3 size={18} />, 'reports statistik'))
+    if (isTechRole) cmds.push(jump('go-nachrichten', 'Nachrichten', '/nachrichten', <MessageSquare size={18} />))
+    cmds.push(jump('go-einstellungen', 'Einstellungen', '/einstellungen', <Settings size={18} />, 'profil'))
+    return cmds
+  }, [isOffice, isTechRole, navigate, dark, logout])
   // Aggregierter Offline-/Sync-Zustand für den app-weiten Indikator (ADR-0039).
   // MUSS vor den frühen Returns stehen (Regeln der Hooks).
   const offline = useOfflineStatus()
@@ -163,10 +219,21 @@ export default function App() {
       <a href="#hauptinhalt" className="skip-link">Zum Inhalt springen</a>
       {/* Sidebar (Desktop) */}
       <aside className="shell-sidebar hidden border-r border-(--color-line) bg-(--color-surface-raised) p-3 md:block">
-        <div className="mb-6 flex items-center gap-2 px-1">
+        <div className="mb-4 flex items-center gap-2 px-1">
           <span className="plakette text-(--color-accent)" aria-hidden="true">WM</span>
           <span className="font-semibold">Wartungsmanager</span>
         </div>
+        {/* Command Palette öffnen (⌘K/„/"). Sucht & springt; rollengefiltert. */}
+        <button
+          type="button"
+          onClick={() => setPaletteOpen(true)}
+          data-testid="shell-command-open"
+          className="mb-6 flex w-full items-center gap-2 rounded border border-(--color-line) px-3 py-2 text-left text-sm text-(--color-ink-muted) hover:text-(--color-ink)"
+        >
+          <Search size={16} aria-hidden="true" />
+          <span className="flex-1">Suchen &amp; Befehle</span>
+          <kbd className="rounded border border-(--color-line) px-1.5 py-0.5 font-mono text-2xs">⌘K</kbd>
+        </button>
         <nav className="space-y-1" aria-label="Hauptnavigation">
           {entries.map((e) => isGroup(e) ? (
             // Gruppe: führt auf die erste Unterseite; aktiv, wenn eine Unterseite offen ist.
@@ -288,6 +355,13 @@ export default function App() {
           )
         })}
       </nav>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        commands={paletteCommands}
+        placeholder="Kunde, Anlage, Auftrag, Seriennummer …"
+      />
     </div>
   )
 }
