@@ -31,6 +31,7 @@ import Auswertungen from './pages/Auswertungen'
 import Lager from './pages/Lager'
 import LagerDetail from './pages/LagerDetail'
 import Nachrichten from './pages/Nachrichten'
+import UiPreview from './pages/UiPreview'
 
 // `office` ⇒ nur Büro/Admin, `tech` ⇒ nur Techniker (ADR-0051/0052).
 type NavLeaf = { to: string; label: string; office?: boolean; tech?: boolean }
@@ -255,6 +256,8 @@ export default function App() {
           <Route path="protokoll/:protocolId" element={<Protokoll />} />
           <Route path="chancen" element={<Verkaufschancen />} />
           <Route path="einstellungen" element={<Einstellungen />} />
+          {/* Design-Phase 0: interne Primitive-Vorschau (nicht in der Navigation). */}
+          <Route path="ui-preview" element={<UiPreview />} />
           {/* Prüfbefund: Es gab KEINE Catch-all-Route — ein Tippfehler in der URL
               rendert sonst eine leere Shell ohne jede Rückmeldung. */}
           <Route path="*" element={<SeiteNichtGefunden />} />

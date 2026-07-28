@@ -38,6 +38,14 @@ body {
   font-family: var(--font-sans);
 }
 
+/* Design-Phase 0: echte Überschriften-Elemente tragen die Marken-Headline (Archivo).
+   Body-Text bleibt system-ui (Performance/Offline). Größen/Gewichte steuern weiter die
+   Tailwind-Klassen der Seiten — hier nur die Schriftfamilie. */
+h1, h2, h3, h4 {
+  font-family: var(--font-heading);
+  letter-spacing: -0.011em;
+}
+
 /* Signatur-Element: runde "Wartungsplakette" als Status-Badge */
 .plakette {
   display: inline-flex;
