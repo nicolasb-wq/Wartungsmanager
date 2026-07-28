@@ -1,12 +1,18 @@
-// Übersicht (AP 4.4): Kacheln „Fällig diesen Monat" / „Überfällig" aus den
-// Aufgaben plus eine schlichte /health-Statusanzeige der API.
+// Übersicht (Design-Phase: Dashboard) — rollenbasierte Kennzahlen als KPI-Kacheln plus
+// die „Braucht deine Entscheidung"-Warteschlange (Konzept): die dringlichsten Posten aus
+// Aufgaben, Rechnungen und Verträgen an einer Stelle, jeder mit direktem Weg zur Handlung.
+// Rein additiv: dieselben Datenquellen wie zuvor, keine neuen Endpunkte. Die Rollen-Gates
+// (isOffice/isAdmin) sind nur Anzeige — die echte Rechteprüfung bleibt serverseitig.
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import { ChevronRight } from 'lucide-react'
 import { contractsApi, customersApi, invoicesApi } from '../api'
 import { cachedTaskList } from '../api/offlineReads'
 import { useAuth } from '../auth/AuthContext'
 import { RetentionNotice } from '../components/RetentionNotice'
+import StatusBadge, { type StatusTone } from '../components/StatusBadge'
 import { LoadError } from '../components/ListStates'
+import { Card, Metric } from '../ui'
 import { ampelFor } from '../lib/ampel'
 import { localDay } from '../lib/plan'
 import { formatCents } from '../lib/money'
@@ -17,6 +23,22 @@ async function fetchHealth(): Promise<{ status: string }> {
   const res = await fetch('/health')
   if (!res.ok) throw new Error(`API antwortet mit ${res.status}`)
   return res.json()
+}
+
+// Tagesdatum als Kicker („Dienstag, 28. Juli") — Europe/Berlin, deutsche Schreibweise.
+function heuteLabel(): string {
+  return new Intl.DateTimeFormat('de-DE', {
+    weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Berlin',
+  }).format(new Date())
+}
+
+interface Decision {
+  id: string
+  to: string
+  title: string
+  meta: string
+  tone: StatusTone
+  tag: string
 }
 
 export default function Dashboard() {
@@ -77,9 +99,32 @@ export default function Dashboard() {
     (t) => t.status === 'due' && t.dueFrom.slice(0, 7) === today.slice(0, 7)
       && ampelFor(t.status, t.dueUntil, t.dueFrom, today) !== 'overdue').length
 
+  // Entscheidungs-Warteschlange: dringlichste zuerst (überfällig → fällig → Hinweis). Nur
+  // Posten, die es wirklich gibt; jede Rolle sieht nur ihre. Leer ⇒ Ruhe-Zustand unten.
+  const decisions: Decision[] = []
+  if (ueberfaellig > 0)
+    decisions.push({ id: 'tasks-over', to: '/aufgaben', tone: 'over', tag: 'Überfällig',
+      title: `${ueberfaellig} überfällige ${ueberfaellig === 1 ? 'Wartung' : 'Wartungen'}`,
+      meta: 'Frist überschritten — bitte terminieren' })
+  if (isOffice && (open?.overdueCount ?? 0) > 0)
+    decisions.push({ id: 'inv-over', to: '/offene-posten', tone: 'over', tag: 'Zahlung',
+      title: `${open!.overdueCount} überfällige ${open!.overdueCount === 1 ? 'Rechnung' : 'Rechnungen'}`,
+      meta: `${formatCents(open!.overdueOpenCents)} offen` })
+  if (faellig > 0)
+    decisions.push({ id: 'tasks-due', to: '/aufgaben', tone: 'due', tag: 'Fällig',
+      title: `${faellig} ${faellig === 1 ? 'Wartung' : 'Wartungen'} fällig diesen Monat`,
+      meta: 'Noch nicht terminiert' })
+  if (isOffice && (rev?.expiring.length ?? 0) > 0)
+    decisions.push({ id: 'contracts', to: '/vertraege', tone: 'due', tag: 'Vertrag',
+      title: `${rev!.expiring.length} ${rev!.expiring.length === 1 ? 'Vertrag läuft' : 'Verträge laufen'} bald aus`,
+      meta: 'In den nächsten 90 Tagen' })
+
   return (
-    <section>
-      <h1 className="text-xl font-semibold">Übersicht</h1>
+    <section className="space-y-6">
+      <header>
+        <p className="text-2xs font-semibold uppercase tracking-wider text-(--color-ink-muted)">{heuteLabel()}</p>
+        <h1 className="text-xl font-semibold">Übersicht</h1>
+      </header>
 
       {isAdmin && <RetentionNotice count={retention?.customers.length ?? 0} />}
 
@@ -87,67 +132,82 @@ export default function Dashboard() {
         <LoadError message="Einige Kennzahlen konnten nicht geladen werden." onRetry={kachelnNeu} />
       )}
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <Link to="/aufgaben"
-          className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4 hover:border-(--color-accent)">
-          <p className="text-sm text-(--color-ink-muted)">Fällig diesen Monat</p>
-          <p className="mt-1 text-2xl font-semibold text-(--color-warn)">{kachel(tasksQ, String(faellig))}</p>
+      {/* KPI-Kacheln (rollenabhängig). Metric trägt Ton als Farbe UND Text (Design-Regel 2). */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Link to="/aufgaben" className="rounded-(--radius-lg) transition-colors hover:opacity-90">
+          <Card elevation="sm" className="h-full">
+            <Metric tone="warn" value={kachel(tasksQ, String(faellig))} label="Fällig diesen Monat"
+              sub="Wartungen mit Frist im laufenden Monat" />
+          </Card>
         </Link>
-        <Link to="/aufgaben"
-          className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4 hover:border-(--color-accent)">
-          <p className="text-sm text-(--color-ink-muted)">Überfällig</p>
-          <p className="mt-1 text-2xl font-semibold text-(--color-overdue)">{kachel(tasksQ, String(ueberfaellig))}</p>
+        <Link to="/aufgaben" className="rounded-(--radius-lg) transition-colors hover:opacity-90">
+          <Card elevation="sm" className="h-full">
+            <Metric tone={ueberfaellig > 0 ? 'over' : 'neutral'} value={kachel(tasksQ, String(ueberfaellig))}
+              label="Überfällig" sub="Frist bereits überschritten" />
+          </Card>
         </Link>
+        {isOffice && (<>
+          <Link to="/offene-posten" className="rounded-(--radius-lg) transition-colors hover:opacity-90" data-testid="dashboard-finanzen">
+            <Card elevation="sm" className="h-full">
+              <Metric tone={(open?.overdueCount ?? 0) > 0 ? 'over' : 'neutral'}
+                value={kachel(openQ, formatCents(open?.openTotalCents ?? 0))}
+                label="Offene Rechnungen"
+                sub={`${open?.count ?? 0} offen · ${open?.overdueCount ?? 0} überfällig`} />
+            </Card>
+          </Link>
+          {(rev?.activeCount ?? 0) > 0 ? (
+            <Link to="/vertraege" className="rounded-(--radius-lg) transition-colors hover:opacity-90" data-testid="dashboard-vertragsumsatz">
+              <Card elevation="sm" className="h-full">
+                <Metric tone="ok" value={formatCents(rev!.mrrCents)} label="Wiederkehrender Umsatz"
+                  sub={`MRR · ${formatCents(rev!.arrCents)} ARR · ${rev!.activeCount} aktiv`} />
+              </Card>
+            </Link>
+          ) : (
+            <Card elevation="sm" className="h-full">
+              <Metric value={kachel(revQ, String(rev?.activeCount ?? 0))} label="Aktive Verträge"
+                sub="Noch keine laufenden Wartungsverträge" />
+            </Card>
+          )}
+        </>)}
       </div>
-      {/* Finanzüberblick — nur Büro. Offene Posten + davon überfällig, verlinkt in die Liste. */}
-      {isOffice && (
-        <div className="mt-4 grid gap-3 sm:grid-cols-2" data-testid="dashboard-finanzen">
-          <Link to="/offene-posten"
-            className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4 hover:border-(--color-accent)">
-            <p className="text-sm text-(--color-ink-muted)">Offene Rechnungen</p>
-            <p className="mt-1 text-2xl font-semibold tabular-nums">
-              {kachel(openQ, formatCents(open?.openTotalCents ?? 0))}</p>
-            <p className="text-xs text-(--color-ink-muted)">{open?.count ?? 0} offen</p>
-          </Link>
-          <Link to="/offene-posten"
-            className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4 hover:border-(--color-accent)">
-            <p className="text-sm text-(--color-ink-muted)">Davon überfällig</p>
-            <p className={`mt-1 text-2xl font-semibold tabular-nums ${
-              (open?.overdueCount ?? 0) > 0 ? 'text-(--color-overdue)' : ''}`}>
-              {kachel(openQ, formatCents(open?.overdueOpenCents ?? 0))}
-            </p>
-            <p className="text-xs text-(--color-ink-muted)">{open?.overdueCount ?? 0} überfällig</p>
-          </Link>
-        </div>
-      )}
 
-      {/* Wiederkehrender Umsatz aus Wartungsverträgen — nur Büro. */}
-      {isOffice && (rev?.activeCount ?? 0) > 0 && (
-        <div className="mt-4 grid gap-3 sm:grid-cols-2" data-testid="dashboard-vertragsumsatz">
-          <Link to="/vertraege"
-            className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4 hover:border-(--color-accent)">
-            <p className="text-sm text-(--color-ink-muted)">Wiederkehrender Umsatz</p>
-            <p className="mt-1 text-2xl font-semibold tabular-nums text-(--color-ok)">{formatCents(rev!.mrrCents)}</p>
-            <p className="text-xs text-(--color-ink-muted)">MRR · {formatCents(rev!.arrCents)} ARR · {rev!.activeCount} aktiv</p>
-          </Link>
-          <Link to="/auswertungen"
-            className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4 hover:border-(--color-accent)">
-            <p className="text-sm text-(--color-ink-muted)">Verträge laufen bald aus</p>
-            <p className={`mt-1 text-2xl font-semibold tabular-nums ${
-              rev!.expiring.length > 0 ? 'text-(--color-warn)' : ''}`}>{rev!.expiring.length}</p>
-            <p className="text-xs text-(--color-ink-muted)">in den nächsten 90 Tagen</p>
-          </Link>
+      {/* „Braucht deine Entscheidung" — die dringlichsten Posten mit direktem Weg zur Handlung.
+          Bewusst KEIN Card-Primitive: Kopf und Zeilen sollen randlos bis zur Kante laufen. */}
+      <div className="overflow-hidden rounded-(--radius-lg) border border-(--color-line) bg-(--color-surface-raised) shadow-(--shadow-sm)">
+        <div className="flex items-center justify-between border-b border-(--color-line) px-4 py-3">
+          <h2 className="text-2xs font-semibold uppercase tracking-wider text-(--color-ink-muted)">Braucht deine Entscheidung</h2>
+          <span className="text-xs text-(--color-ink-muted)">{decisions.length === 0 ? 'nichts offen' : `${decisions.length} offen`}</span>
         </div>
-      )}
+        {decisions.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm text-(--color-ink-muted)">
+            Nichts Dringendes. Für heute liegt nichts in der Warteschlange.
+          </p>
+        ) : (
+          <ul>
+            {decisions.map((d) => (
+              <li key={d.id}>
+                <Link to={d.to}
+                  className="flex items-center gap-3 border-b border-(--color-line) px-4 py-3 last:border-b-0 hover:bg-(--color-surface)">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-(--color-ink)">{d.title}</p>
+                    <p className="truncate text-xs text-(--color-ink-muted)">{d.meta}</p>
+                  </div>
+                  <StatusBadge tone={d.tone} label={d.tag} />
+                  <ChevronRight size={16} aria-hidden="true" className="text-(--color-ink-muted)" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
-      <div className="mt-4 flex items-center gap-3 rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
+      <div className="flex items-center gap-3 rounded-(--radius-lg) border border-(--color-line) bg-(--color-surface-raised) p-4">
         <span className={`plakette ${zustand.farbe}`}>API</span>
         <div>
           <p className="text-sm text-(--color-ink-muted)">Backend-Verbindung</p>
           <p className="font-medium">{zustand.text}</p>
         </div>
       </div>
-
     </section>
   )
 }
