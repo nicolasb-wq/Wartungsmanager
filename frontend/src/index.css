@@ -69,6 +69,13 @@ h1, h2, h3, h4 {
   border-radius: 2px;
 }
 
+/* Design-Phase 1: auf der IMMER dunklen Navigationsschiene würde der Petrol-Fokusring
+   (var(--color-accent)) zu wenig Kontrast tragen. Hier ein heller Ring (Token --nav-focus),
+   damit Regel 5 (sichtbarer :focus-visible) auch auf dunklem Grund erfüllt bleibt. */
+.nav-rail :focus-visible {
+  outline-color: var(--nav-focus);
+}
+
 /* Skip-Link: erste Tab-Station jeder Seite, springt zum Hauptinhalt. Optisch weg,
    bis er den Fokus bekommt (kein display:none — sonst nicht fokussierbar). */
 .skip-link {

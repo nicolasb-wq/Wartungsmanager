@@ -39,6 +39,19 @@
 
   --focus-ring:     #0B5B63;
 
+  /* Navigationsschiene (Design-Phase 1, Konzept-Shell): IMMER dunkel — in hell UND
+     dunkel. Bewusst NUR hier in :root definiert und NICHT im .dark-Block überschrieben,
+     damit die Seitenleiste in beiden App-Modi identisch (dunkel) bleibt. Kontrast auf
+     --nav-bg geprüft: --nav-text 8.5:1, aktiver Eintrag (weiß auf Petrol) 9.4:1. */
+  --nav-bg:          #12161B;   /* Schienen-Fläche */
+  --nav-bg-hover:    #1D242D;   /* Eintrag: Hover */
+  --nav-bg-active:   #0B5B63;   /* Eintrag: aktiv (Petrol, modusunabhängig fixiert) */
+  --nav-text:        #AEB6C2;   /* Ruhetext, lesbar auf dunkel */
+  --nav-text-active: #FFFFFF;   /* aktiver/gehoverter Text */
+  --nav-line:        #242B34;   /* Trennlinien in der Schiene */
+  --nav-brand:       #FFFFFF;   /* Wortmarke */
+  --nav-focus:       #FFFFFF;   /* Fokusring auf der dunklen Schiene (hoher Kontrast) */
+
   /* Marken-Headline (Design-Phase 0, Entscheid §5): Archivo, self-hosted via @fontsource
      (kein Google-CDN → DSGVO-/Offline-sicher). Nur für Überschriften; Body bleibt system-ui. */
   --font-heading: 'Archivo', 'Inter', system-ui, sans-serif;

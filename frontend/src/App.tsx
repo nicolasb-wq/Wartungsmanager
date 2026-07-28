@@ -199,10 +199,31 @@ export default function App() {
     g.children.some((c) => pathname === c.to || pathname.startsWith(c.to + '/'))
   const activeGroup = entries.find((e): e is NavGroup => isGroup(e) && inGroup(e)) ?? null
 
-  const base = 'block rounded px-3 py-2 text-sm'
-  const activeCls = 'bg-(--color-accent) text-(--color-accent-ink) font-medium'
-  const idleCls = 'text-(--color-ink-muted) hover:text-(--color-ink)'
+  // Navigationsschiene (Design-Phase 1): immer dunkel. Aktiver Eintrag = Petrol-Pille,
+  // Ruhe-/Hover-Zustände über die --nav-*-Tokens (nur dort, nicht in --color-*).
+  const base = 'block rounded-(--radius-md) px-3 py-2 text-sm'
+  const activeCls = 'bg-(--nav-bg-active) text-(--nav-text-active) font-medium'
+  const idleCls = 'text-(--nav-text) hover:bg-(--nav-bg-hover) hover:text-(--nav-text-active)'
   const leafStyle = ({ isActive }: { isActive: boolean }) => `${base} ${isActive ? activeCls : idleCls}`
+
+  // Breadcrumb (Konzept-Kopfzeile): Wurzel = Bereich/Gruppe, Blatt = aktuelle Seite.
+  // Direkt aus NAV abgeleitet (robust auch auf Detailseiten via startsWith). Die Wurzel
+  // führt in den Bereich zurück; das Blatt ist reine Textangabe.
+  let crumbRoot = 'Übersicht'
+  let crumbLeaf: string | undefined
+  let crumbTo = '/'
+  for (const e of NAV) {
+    if (isGroup(e)) {
+      const child = e.children.find((c) => pathname === c.to || pathname.startsWith(c.to + '/'))
+      if (child) { crumbRoot = e.label; crumbLeaf = child.label; crumbTo = child.to; break }
+    } else if (pathname === e.to || (e.to !== '/' && pathname.startsWith(e.to + '/'))) {
+      crumbRoot = e.label; crumbLeaf = undefined; crumbTo = e.to; break
+    }
+  }
+  // Rollenlabel für den Nutzerblock am Schienenfuß (Anzeige; die echte Rechteprüfung
+  // bleibt serverseitig). „Büro" deckt admin/office ab, bis die 6 Rollen kommen.
+  const roleLabel = me?.role === 'admin' ? 'Administrator' : me?.role === 'technician' ? 'Monteur' : 'Büro'
+  const userName = me?.displayName || me?.email || 'Angemeldet'
 
   return (
     // Zweitprüfung Etappe 2 (Z-20): `1fr` hat implizit `min-width: auto` — die Spalte wächst also
@@ -214,26 +235,16 @@ export default function App() {
     // nicht gefunden, weil er nur die Übersicht prüft; die breiten Tabellenseiten waren nie in
     // einer schmalen Sidebar-Ansicht gemessen worden. `minmax(0,1fr)` erlaubt der Spalte, unter
     // min-content zu schrumpfen — dann greift das `overflow-x-auto` der Tabellen-Container.
-    <div className="min-h-dvh md:grid md:grid-cols-[13rem_minmax(0,1fr)]">
+    <div className="min-h-dvh md:grid md:grid-cols-[var(--sidebar-w)_minmax(0,1fr)]">
       {/* Skip-Link (A11y): erste Tab-Station, springt an den Hauptinhalt. */}
       <a href="#hauptinhalt" className="skip-link">Zum Inhalt springen</a>
-      {/* Sidebar (Desktop) */}
-      <aside className="shell-sidebar hidden border-r border-(--color-line) bg-(--color-surface-raised) p-3 md:block">
-        <div className="mb-4 flex items-center gap-2 px-1">
-          <span className="plakette text-(--color-accent)" aria-hidden="true">WM</span>
-          <span className="font-semibold">Wartungsmanager</span>
+      {/* Navigationsschiene (Desktop) — immer dunkel (nav-rail), pinnt auf Viewport-Höhe,
+          Nutzerblock/Steuerung sinken per mt-auto an den Fuß. */}
+      <aside className="nav-rail shell-sidebar hidden bg-(--nav-bg) p-3 text-(--nav-text) md:flex md:flex-col md:sticky md:top-0 md:h-dvh md:overflow-y-auto">
+        <div className="mb-6 flex min-w-0 items-center gap-2 px-1">
+          <span className="plakette shrink-0 text-(--nav-brand)" aria-hidden="true">WM</span>
+          <span className="min-w-0 truncate text-sm font-semibold text-(--nav-brand)">Wartungsmanager</span>
         </div>
-        {/* Command Palette öffnen (⌘K/„/"). Sucht & springt; rollengefiltert. */}
-        <button
-          type="button"
-          onClick={() => setPaletteOpen(true)}
-          data-testid="shell-command-open"
-          className="mb-6 flex w-full items-center gap-2 rounded border border-(--color-line) px-3 py-2 text-left text-sm text-(--color-ink-muted) hover:text-(--color-ink)"
-        >
-          <Search size={16} aria-hidden="true" />
-          <span className="flex-1">Suchen &amp; Befehle</span>
-          <kbd className="rounded border border-(--color-line) px-1.5 py-0.5 font-mono text-2xs">⌘K</kbd>
-        </button>
         <nav className="space-y-1" aria-label="Hauptnavigation">
           {entries.map((e) => isGroup(e) ? (
             // Gruppe: führt auf die erste Unterseite; aktiv, wenn eine Unterseite offen ist.
@@ -247,20 +258,56 @@ export default function App() {
             </NavLink>
           ))}
         </nav>
-        <button
-          onClick={() => setDark(!dark)}
-          aria-pressed={dark}
-          className="mt-8 w-full rounded border border-(--color-line) px-3 py-2 text-sm text-(--color-ink-muted) hover:text-(--color-ink)"
-        >
-          {dark ? 'Helles Design' : 'Dunkles Design'}
-        </button>
-        <button
-          onClick={() => void logout()}
-          className="mt-2 w-full rounded border border-(--color-line) px-3 py-2 text-sm text-(--color-ink-muted) hover:text-(--color-ink)"
-        >
-          Abmelden
-        </button>
+
+        {/* Fuß der Schiene: Nutzerblock (Anzeige) + Design-Umschalter + Abmelden. */}
+        <div className="mt-auto pt-6">
+          <div className="mb-3 border-t border-(--nav-line) pt-3">
+            <div className="truncate px-1 text-sm font-medium text-(--nav-text-active)">{userName}</div>
+            <div className="px-1 text-2xs text-(--nav-text)">{roleLabel} · {me?.orgName}</div>
+          </div>
+          <button
+            onClick={() => setDark(!dark)}
+            aria-pressed={dark}
+            className="flex w-full items-center gap-2 rounded-(--radius-md) px-3 py-2 text-sm text-(--nav-text) hover:bg-(--nav-bg-hover) hover:text-(--nav-text-active)"
+          >
+            {dark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+            {dark ? 'Helles Design' : 'Dunkles Design'}
+          </button>
+          <button
+            onClick={() => void logout()}
+            className="mt-1 flex w-full items-center gap-2 rounded-(--radius-md) px-3 py-2 text-sm text-(--nav-text) hover:bg-(--nav-bg-hover) hover:text-(--nav-text-active)"
+          >
+            <LogOut size={16} aria-hidden="true" />
+            Abmelden
+          </button>
+        </div>
       </aside>
+
+      {/* Inhaltsspalte: Kopfzeile (Breadcrumb + Suche) über dem Hauptinhalt. min-w-0,
+          damit breite Tabellen in ihrem Container scrollen statt die Seite zu sprengen. */}
+      <div className="flex min-w-0 flex-col">
+      {/* Kopfzeile (Desktop): Breadcrumb links, Command-Palette-Auslöser rechts (Konzept). */}
+      <header className="sticky top-0 z-(--z-sticky) hidden h-(--topbar-h) items-center gap-4 border-b border-(--color-line) bg-(--color-surface-raised) px-6 md:flex">
+        <nav aria-label="Brotkrumen" className="flex min-w-0 items-center gap-2 text-sm">
+          <NavLink to={crumbTo} className="truncate text-(--color-ink-muted) hover:text-(--color-ink)">{crumbRoot}</NavLink>
+          {crumbLeaf && (<>
+            <span aria-hidden="true" className="text-(--color-ink-muted) opacity-60">/</span>
+            <span aria-current="page" className="truncate font-semibold text-(--color-ink)">{crumbLeaf}</span>
+          </>)}
+        </nav>
+        <div className="flex-1" />
+        {/* Command Palette öffnen (⌘K/„/"). Sucht & springt; rollengefiltert. */}
+        <button
+          type="button"
+          onClick={() => setPaletteOpen(true)}
+          data-testid="shell-command-open"
+          className="flex h-8 w-72 max-w-[40vw] items-center gap-2 rounded-(--radius-md) border border-(--color-line) bg-(--color-surface) px-3 text-left text-sm text-(--color-ink-muted) hover:border-(--border-strong)"
+        >
+          <Search size={15} aria-hidden="true" />
+          <span className="flex-1 truncate">Kunde, Anlage, Auftrag …</span>
+          <kbd className="rounded border border-(--color-line) px-1.5 py-0.5 font-mono text-2xs">⌘K</kbd>
+        </button>
+      </header>
 
       <main id="hauptinhalt" tabIndex={-1} className="shell-main p-4 pb-20 md:p-8 md:pb-8 focus:outline-none">
         {offline.text && (
@@ -330,6 +377,7 @@ export default function App() {
           <Route path="*" element={<SeiteNichtGefunden />} />
         </Routes>
       </main>
+      </div>
 
       {/* Bottom-Tabs (Mobil) — Bereiche wie in der Sidebar; Unterseiten über die Tab-Leiste oben. */}
       <nav aria-label="Hauptnavigation (mobil)"
