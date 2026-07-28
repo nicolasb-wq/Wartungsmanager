@@ -63,6 +63,8 @@ public sealed class EnumRoundtripTests(PostgresFixture fx)
     {
         [UserRole.Admin] = "admin", [UserRole.Office] = "office",
         [UserRole.Technician] = "technician",
+        [UserRole.Geschaeftsfuehrer] = "geschaeftsfuehrer",
+        [UserRole.Disponent] = "disponent", [UserRole.Kunde] = "kunde",
     };
 
     private static TheoryData<TEnum, string> Cases<TEnum>(Dictionary<TEnum, string> expected)

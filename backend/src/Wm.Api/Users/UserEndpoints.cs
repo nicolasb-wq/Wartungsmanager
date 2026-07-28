@@ -44,7 +44,8 @@ public static class UserEndpoints
                 .Check(req.Password is { Length: >= 10 }, "password", "Das Passwort braucht mindestens 10 Zeichen.")
                 .Check(req.WeeklyCapacity is null or (>= 1 and <= 200), "weeklyCapacity",
                     "Die Kapazität muss leer oder zwischen 1 und 200 Terminen/Woche liegen.")
-                .Check(TryRole(req.Role, out var role), "role", "Ungültige Rolle (admin, office oder technician).");
+                .Check(TryRole(req.Role, out var role), "role", RoleError)
+                .Check(role != UserRole.Kunde, "role", "Die Rolle „Kunde“ ist noch nicht verfügbar.");
             if (v.ToResult() is { } problem) return problem;
 
             try
@@ -70,7 +71,8 @@ public static class UserEndpoints
                 .Require("displayName", req.DisplayName, "Der Name darf nicht leer sein.")
                 .Check(req.WeeklyCapacity is null or (>= 1 and <= 200), "weeklyCapacity",
                     "Die Kapazität muss leer oder zwischen 1 und 200 Terminen/Woche liegen.")
-                .Check(TryRole(req.Role, out var role), "role", "Ungültige Rolle (admin, office oder technician).");
+                .Check(TryRole(req.Role, out var role), "role", RoleError)
+                .Check(role != UserRole.Kunde, "role", "Die Rolle „Kunde“ ist noch nicht verfügbar.");
             if (v.ToResult() is { } problem) return problem;
 
             // Selbst-Aussperr-Schutz: die eigene Admin-Rolle/Aktivierung nicht entziehen.
@@ -108,14 +110,20 @@ public static class UserEndpoints
         });
     }
 
+    private const string RoleError =
+        "Ungültige Rolle (administrator, geschaeftsfuehrer, disponent, buero/office oder monteur/technician).";
+
     private static bool TryRole(string? wire, out UserRole role)
         => EnumWire.TryParse(wire, out role);
 
     private static string RoleLabel(UserRole role) => role switch
     {
         UserRole.Admin => "Administrator",
+        UserRole.Geschaeftsfuehrer => "Geschäftsführer",
+        UserRole.Disponent => "Disponent",
         UserRole.Office => "Büro",
-        UserRole.Technician => "Techniker",
+        UserRole.Technician => "Monteur",
+        UserRole.Kunde => "Kunde",
         _ => role.ToString(),
     };
 }

@@ -21,10 +21,14 @@ interface AuthState {
   status: 'loading' | 'anonymous' | 'authenticated'
   /** Profil des eingeloggten Nutzers (Rolle steuert z. B. die Benutzerverwaltung). */
   me: Me | null
+  /** Nur Administrator — Systemverwaltung (Benutzer, Org, Audit, DSGVO). */
   isAdmin: boolean
-  /** admin ODER office — darf Büro-/Dispo-Mutationen (CRM, Pläne, Terminierung,
-   * Verkaufschancen). Spiegelt die Backend-Policy „office" (ADR-0014). */
+  /** Tagesgeschäft: CRM, Anlagen, Planung/Dispo, Auswertungen, Lager. Spiegelt die
+   * Backend-Policy „office": Administrator, Geschäftsführer, Disponent, Büro. */
   isOffice: boolean
+  /** Verkauf/Faktura (Angebote, Rechnungen, Verträge). Spiegelt „billing": Administrator,
+   * Geschäftsführer, Büro — Disponent AUSGENOMMEN (plant, fakturiert nicht). */
+  canBill: boolean
   register(orgName: string, email: string, password: string): Promise<void>
   login(email: string, password: string): Promise<void>
   logout(): Promise<void>
@@ -170,10 +174,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('anonymous')
   }, [stopTimer, qc])
 
+  // Rolle → Berechtigung. Spiegelt exakt die Backend-Policies (Program.cs): eine
+  // abweichende Freigabe im Frontend führte nur zu 403 am Server, nie zu echtem Zugriff.
+  const role = me?.role
+  const isOffice = role === 'admin' || role === 'office'
+    || role === 'geschaeftsfuehrer' || role === 'disponent'
+  const canBill = role === 'admin' || role === 'office' || role === 'geschaeftsfuehrer'
+
   return (
     <AuthContext.Provider value={{
-      status, me, isAdmin: me?.role === 'admin',
-      isOffice: me?.role === 'admin' || me?.role === 'office',
+      status, me, isAdmin: role === 'admin', isOffice, canBill,
       register, login, logout, refreshMe: async () => { await loadMe() },
     }}>
       {children}

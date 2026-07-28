@@ -2,7 +2,7 @@
 // die „Braucht deine Entscheidung"-Warteschlange (Konzept): die dringlichsten Posten aus
 // Aufgaben, Rechnungen und Verträgen an einer Stelle, jeder mit direktem Weg zur Handlung.
 // Rein additiv: dieselben Datenquellen wie zuvor, keine neuen Endpunkte. Die Rollen-Gates
-// (isOffice/isAdmin) sind nur Anzeige — die echte Rechteprüfung bleibt serverseitig.
+// (canBill/isAdmin) sind nur Anzeige — die echte Rechteprüfung bleibt serverseitig.
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
@@ -67,10 +67,10 @@ export default function Dashboard() {
   const tasks = tasksQ.data
   // Datenaufbewahrung (ADR-0038): fällige Kandidaten dem Admin auf der Landeseite
   // zeigen. Nur für Admins abfragen (der Endpoint ist admin-gated).
-  const { isAdmin, isOffice } = useAuth()
+  const { isAdmin, canBill } = useAuth()
   // Finanzüberblick (Offene Posten) — nur fürs Büro (der Endpoint ist office-gated).
   const openQ = useQuery({
-    queryKey: ['invoices', 'open'], queryFn: () => invoicesApi.openItems(), enabled: isOffice,
+    queryKey: ['invoices', 'open'], queryFn: () => invoicesApi.openItems(), enabled: canBill,
   })
   const open = openQ.data
   const { data: retention } = useQuery({
@@ -78,7 +78,7 @@ export default function Dashboard() {
   })
   // Wiederkehrender Umsatz (P6) — nur fürs Büro.
   const revQ = useQuery({
-    queryKey: ['contract-summary'], queryFn: () => contractsApi.summary(), enabled: isOffice,
+    queryKey: ['contract-summary'], queryFn: () => contractsApi.summary(), enabled: canBill,
   })
   const rev = revQ.data
   // v2-Design-Fund B7: Beim Laden/Fehler zeigten die Kacheln stilles „0 überfällig"/„€0,00" —
@@ -86,10 +86,10 @@ export default function Dashboard() {
   // behoben ist). Deshalb: Zahlen erst bei geladenen Daten; sonst „…"/„—" und ein Retry-Banner.
   const kachel = (q: { isPending: boolean; isError: boolean }, wert: string) =>
     q.isPending ? '…' : q.isError ? '—' : wert
-  const kachelnFehler = tasksQ.isError || (isOffice && (openQ.isError || revQ.isError))
+  const kachelnFehler = tasksQ.isError || (canBill && (openQ.isError || revQ.isError))
   const kachelnNeu = () => {
     void tasksQ.refetch()
-    if (isOffice) { void openQ.refetch(); void revQ.refetch() }
+    if (canBill) { void openQ.refetch(); void revQ.refetch() }
   }
   const today = localDay(new Date())   // lokaler Tag (nicht UTC) — konsistent zu Plan/Aufgaben
   const ueberfaellig = (tasks ?? []).filter(
@@ -106,7 +106,7 @@ export default function Dashboard() {
     decisions.push({ id: 'tasks-over', to: '/aufgaben', tone: 'over', tag: 'Überfällig',
       title: `${ueberfaellig} überfällige ${ueberfaellig === 1 ? 'Wartung' : 'Wartungen'}`,
       meta: 'Frist überschritten — bitte terminieren' })
-  if (isOffice && (open?.overdueCount ?? 0) > 0)
+  if (canBill && (open?.overdueCount ?? 0) > 0)
     decisions.push({ id: 'inv-over', to: '/offene-posten', tone: 'over', tag: 'Zahlung',
       title: `${open!.overdueCount} überfällige ${open!.overdueCount === 1 ? 'Rechnung' : 'Rechnungen'}`,
       meta: `${formatCents(open!.overdueOpenCents)} offen` })
@@ -114,7 +114,7 @@ export default function Dashboard() {
     decisions.push({ id: 'tasks-due', to: '/aufgaben', tone: 'due', tag: 'Fällig',
       title: `${faellig} ${faellig === 1 ? 'Wartung' : 'Wartungen'} fällig diesen Monat`,
       meta: 'Noch nicht terminiert' })
-  if (isOffice && (rev?.expiring.length ?? 0) > 0)
+  if (canBill && (rev?.expiring.length ?? 0) > 0)
     decisions.push({ id: 'contracts', to: '/vertraege', tone: 'due', tag: 'Vertrag',
       title: `${rev!.expiring.length} ${rev!.expiring.length === 1 ? 'Vertrag läuft' : 'Verträge laufen'} bald aus`,
       meta: 'In den nächsten 90 Tagen' })
@@ -146,7 +146,7 @@ export default function Dashboard() {
               label="Überfällig" sub="Frist bereits überschritten" />
           </Card>
         </Link>
-        {isOffice && (<>
+        {canBill && (<>
           <Link to="/offene-posten" className="rounded-(--radius-lg) transition-colors hover:opacity-90" data-testid="dashboard-finanzen">
             <Card elevation="sm" className="h-full">
               <Metric tone={(open?.overdueCount ?? 0) > 0 ? 'over' : 'neutral'}

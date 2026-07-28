@@ -11,6 +11,7 @@ import {
   Package, BarChart3, Settings, Moon, Sun, LogOut, Plus, MessageSquare,
 } from 'lucide-react'
 import { CommandPalette, type Command } from './ui/CommandPalette'
+import { ROLE_LABEL } from './lib/roles'
 import { useAuth } from './auth/AuthContext'
 import { useOfflineStatus } from './api/offline'
 import Anmelden from './pages/Anmelden'
@@ -38,8 +39,9 @@ import LagerDetail from './pages/LagerDetail'
 import Nachrichten from './pages/Nachrichten'
 import UiPreview from './pages/UiPreview'
 
-// `office` ⇒ nur Büro/Admin, `tech` ⇒ nur Techniker (ADR-0051/0052).
-type NavLeaf = { to: string; label: string; office?: boolean; tech?: boolean }
+// `office` ⇒ Tagesgeschäft (Admin/GF/Disponent/Büro), `bill` ⇒ nur Verkauf/Faktura
+// (Admin/GF/Büro, Disponent ausgenommen), `tech` ⇒ nur Monteur (ADR-0051/0052).
+type NavLeaf = { to: string; label: string; office?: boolean; bill?: boolean; tech?: boolean }
 type NavGroup = { label: string; children: NavLeaf[] }
 type NavEntry = NavLeaf | NavGroup
 const isGroup = (e: NavEntry): e is NavGroup => 'children' in e
@@ -58,10 +60,10 @@ const NAV: NavEntry[] = [
   ] },
   { label: 'Verkauf', children: [
     { to: '/chancen', label: 'Chancen' },
-    { to: '/angebote', label: 'Angebote', office: true },
-    { to: '/rechnungen', label: 'Rechnungen', office: true },
-    { to: '/offene-posten', label: 'Offene Posten', office: true },
-    { to: '/vertraege', label: 'Verträge', office: true },
+    { to: '/angebote', label: 'Angebote', bill: true },
+    { to: '/rechnungen', label: 'Rechnungen', bill: true },
+    { to: '/offene-posten', label: 'Offene Posten', bill: true },
+    { to: '/vertraege', label: 'Verträge', bill: true },
   ] },
   { to: '/nachrichten', label: 'Nachrichten', tech: true },
   { to: '/lager', label: 'Lager', office: true },
@@ -93,6 +95,26 @@ function NurBuero({ children }: { children: React.ReactNode }) {
   )
 }
 
+/** Verkauf/Faktura (Angebote, Rechnungen, Verträge): nur Abrechnungs-Rollen (Admin, GF,
+ *  Büro). Der Disponent plant, fakturiert aber nicht — spiegelt die Backend-Policy „billing".
+ *  Wie NurBuero: klare Auskunft statt stiller Umleitung oder rohem 403. */
+function NurAbrechnung({ children }: { children: React.ReactNode }) {
+  const { canBill } = useAuth()
+  if (canBill) return <>{children}</>
+  return (
+    <section aria-labelledby="kein-zugriff-faktura" className="mx-auto max-w-lg py-10 text-center">
+      <h1 id="kein-zugriff-faktura" className="text-lg font-semibold">Kein Zugriff auf Verkauf &amp; Faktura</h1>
+      <p className="mt-2 text-sm text-(--color-ink-muted)">
+        Angebote, Rechnungen und Verträge sind der Geschäftsführung und dem Büro vorbehalten.
+        Planung und Disposition findest du unter „Aufgaben" und „Plan".
+      </p>
+      <NavLink to="/" className="mt-4 inline-block rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink)">
+        Zur Übersicht
+      </NavLink>
+    </section>
+  )
+}
+
 /** Auffangroute: ohne sie rendert ein Tippfehler in der URL eine leere Shell ohne Rückmeldung. */
 function SeiteNichtGefunden() {
   const { pathname } = useLocation()
@@ -111,7 +133,7 @@ function SeiteNichtGefunden() {
 }
 
 export default function App() {
-  const { status, logout, me, isOffice } = useAuth()
+  const { status, logout, me, isOffice, canBill } = useAuth()
   const { pathname } = useLocation()
   const [dark, setDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
@@ -141,6 +163,7 @@ export default function App() {
   const isTechRole = me?.role === 'technician'
   const paletteCommands = useMemo<Command[]>(() => {
     const office = isOffice
+    const bill = canBill
     const jump = (id: string, label: string, to: string, icon: ReactNode, keywords?: string): Command =>
       ({ id, label, group: 'Springen zu', icon, keywords, run: () => navigate(to) })
     const action = (id: string, label: string, run: () => void, icon: ReactNode, keywords?: string): Command =>
@@ -150,7 +173,7 @@ export default function App() {
     // Aktionen (rollenabhängig)
     if (office) cmds.push(action('neu-kunde', 'Neuer Kunde', () => navigate('/kunden'), <Plus size={18} />, 'anlegen crm'))
     cmds.push(action('neu-aufgabe', 'Zu den Aufgaben', () => navigate('/aufgaben'), <ClipboardList size={18} />, 'auftrag wartung'))
-    if (office) cmds.push(action('neu-rechnung', 'Zu den Rechnungen', () => navigate('/rechnungen'), <Receipt size={18} />, 'faktura'))
+    if (bill) cmds.push(action('neu-rechnung', 'Zu den Rechnungen', () => navigate('/rechnungen'), <Receipt size={18} />, 'faktura'))
     cmds.push(action('dark', dark ? 'Helles Design' : 'Dunkles Design', () => setDark((d) => !d), dark ? <Sun size={18} /> : <Moon size={18} />, 'theme farbmodus'))
     cmds.push(action('logout', 'Abmelden', () => void logout(), <LogOut size={18} />, 'ausloggen'))
 
@@ -161,15 +184,15 @@ export default function App() {
     cmds.push(jump('go-aufgaben', 'Aufgaben', '/aufgaben', <ClipboardList size={18} />, 'planung wartung'))
     cmds.push(jump('go-plan', 'Plan', '/plan', <CalendarDays size={18} />, 'kalender'))
     cmds.push(jump('go-chancen', 'Chancen', '/chancen', <FileText size={18} />, 'verkauf'))
-    if (office) cmds.push(jump('go-angebote', 'Angebote', '/angebote', <FileText size={18} />, 'verkauf'))
-    if (office) cmds.push(jump('go-rechnungen', 'Rechnungen', '/rechnungen', <Receipt size={18} />, 'faktura'))
-    if (office) cmds.push(jump('go-vertraege', 'Verträge', '/vertraege', <FileSignature size={18} />, 'wartungsvertrag'))
+    if (bill) cmds.push(jump('go-angebote', 'Angebote', '/angebote', <FileText size={18} />, 'verkauf'))
+    if (bill) cmds.push(jump('go-rechnungen', 'Rechnungen', '/rechnungen', <Receipt size={18} />, 'faktura'))
+    if (bill) cmds.push(jump('go-vertraege', 'Verträge', '/vertraege', <FileSignature size={18} />, 'wartungsvertrag'))
     if (office) cmds.push(jump('go-lager', 'Lager', '/lager', <Package size={18} />, 'material'))
     if (office) cmds.push(jump('go-auswertungen', 'Auswertungen', '/auswertungen', <BarChart3 size={18} />, 'reports statistik'))
     if (isTechRole) cmds.push(jump('go-nachrichten', 'Nachrichten', '/nachrichten', <MessageSquare size={18} />))
     cmds.push(jump('go-einstellungen', 'Einstellungen', '/einstellungen', <Settings size={18} />, 'profil'))
     return cmds
-  }, [isOffice, isTechRole, navigate, dark, logout])
+  }, [isOffice, canBill, isTechRole, navigate, dark, logout])
   // Aggregierter Offline-/Sync-Zustand für den app-weiten Indikator (ADR-0039).
   // MUSS vor den frühen Returns stehen (Regeln der Hooks).
   const offline = useOfflineStatus()
@@ -184,7 +207,7 @@ export default function App() {
   // Rollen-Gate + Gruppen-Auflösung: leere Gruppen entfallen, Ein-Kind-Gruppen werden
   // zum direkten Eintrag.
   const isTech = me?.role === 'technician'
-  const canSee = (l: NavLeaf) => (!l.office || isOffice) && (!l.tech || isTech)
+  const canSee = (l: NavLeaf) => (!l.office || isOffice) && (!l.bill || canBill) && (!l.tech || isTech)
   const entries: NavEntry[] = []
   for (const e of NAV) {
     if (isGroup(e)) {
@@ -222,7 +245,7 @@ export default function App() {
   }
   // Rollenlabel für den Nutzerblock am Schienenfuß (Anzeige; die echte Rechteprüfung
   // bleibt serverseitig). „Büro" deckt admin/office ab, bis die 6 Rollen kommen.
-  const roleLabel = me?.role === 'admin' ? 'Administrator' : me?.role === 'technician' ? 'Monteur' : 'Büro'
+  const roleLabel = ROLE_LABEL[me?.role ?? 'office'] ?? 'Büro'
   const userName = me?.displayName || me?.email || 'Angemeldet'
 
   return (
@@ -355,13 +378,13 @@ export default function App() {
           <Route path="plan" element={<Plan />} />
           <Route path="techniker" element={<NurBuero><Techniker /></NurBuero>} />
           <Route path="einsatzplan" element={<NurBuero><Einsatzplan /></NurBuero>} />
-          <Route path="angebote" element={<NurBuero><Angebote /></NurBuero>} />
-          <Route path="angebote/:id" element={<NurBuero><AngebotDetail /></NurBuero>} />
-          <Route path="rechnungen" element={<NurBuero><Rechnungen /></NurBuero>} />
-          <Route path="rechnungen/:id" element={<NurBuero><RechnungDetail /></NurBuero>} />
-          <Route path="offene-posten" element={<NurBuero><OffenePosten /></NurBuero>} />
-          <Route path="vertraege" element={<NurBuero><Vertraege /></NurBuero>} />
-          <Route path="vertraege/:id" element={<NurBuero><VertragDetail /></NurBuero>} />
+          <Route path="angebote" element={<NurAbrechnung><Angebote /></NurAbrechnung>} />
+          <Route path="angebote/:id" element={<NurAbrechnung><AngebotDetail /></NurAbrechnung>} />
+          <Route path="rechnungen" element={<NurAbrechnung><Rechnungen /></NurAbrechnung>} />
+          <Route path="rechnungen/:id" element={<NurAbrechnung><RechnungDetail /></NurAbrechnung>} />
+          <Route path="offene-posten" element={<NurAbrechnung><OffenePosten /></NurAbrechnung>} />
+          <Route path="vertraege" element={<NurAbrechnung><Vertraege /></NurAbrechnung>} />
+          <Route path="vertraege/:id" element={<NurAbrechnung><VertragDetail /></NurAbrechnung>} />
           <Route path="auswertungen" element={<NurBuero><Auswertungen /></NurBuero>} />
           <Route path="lager" element={<NurBuero><Lager /></NurBuero>} />
           <Route path="lager/:id" element={<NurBuero><LagerDetail /></NurBuero>} />

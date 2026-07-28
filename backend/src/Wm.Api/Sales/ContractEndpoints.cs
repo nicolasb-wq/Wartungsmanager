@@ -20,7 +20,7 @@ public static class ContractEndpoints
 {
     public static void MapContractEndpoints(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api/v1/contracts").RequireAuthorization("office");
+        var api = app.MapGroup("/api/v1/contracts").RequireAuthorization("billing");
 
         api.MapGet("/", async (int? page, int? pageSize, ServiceContractRepository repo, CancellationToken ct) =>
         {

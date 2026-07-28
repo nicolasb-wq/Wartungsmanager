@@ -22,7 +22,7 @@ public static class InvoiceEndpoints
 {
     public static void MapInvoiceEndpoints(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api/v1/invoices").RequireAuthorization("office");
+        var api = app.MapGroup("/api/v1/invoices").RequireAuthorization("billing");
 
         api.MapGet("/", async (int? page, int? pageSize, InvoiceRepository repo, CancellationToken ct) =>
         {

@@ -103,14 +103,20 @@ builder.Services
     });
 builder.Services.AddAuthorization(o =>
 {
-    // Rolle steckt als ClaimTypes.Role ("admin"/"office"/"technician") im JWT
-    // (TokenService). Drei Ebenen (ADR-0014):
-    //   admin   — Benutzer-/Org-Verwaltung, Audit.
-    //   office  — Büro-/Dispo-Arbeit: CRM-Schreiben, Pläne, Bulk-Terminierung,
-    //             CSV-Import, Verkaufschancen-Status. (admin ist eingeschlossen.)
-    //   (alle)  — Feldarbeit: Aufgabenstatus, Protokolle — nur `RequireAuthorization()`.
+    // Rolle steckt als ClaimTypes.Role im JWT (TokenService). Sechs Rollen (Konzept),
+    // abgebildet auf drei Berechtigungs-Policies. Die feineren Rollen sind additiv:
+    // bestehende Nutzer (admin/office/technician) behalten exakt ihre Rechte.
+    //   admin    — Systemverwaltung: Benutzer, Org, Audit, DSGVO. NUR Administrator.
+    //   billing  — Verkauf/Faktura: Angebote, Rechnungen, Verträge. Disponent AUSGENOMMEN
+    //              (plant, fakturiert aber nicht).
+    //   office   — Tagesgeschäft: CRM, Anlagen, Planung/Dispo, Bulk-Terminierung, CSV,
+    //              Auswertungen, Lager. Schließt Geschäftsführer + Disponent ein.
+    //   (alle)   — Feldarbeit: Aufgabenstatus, Protokolle — nur `RequireAuthorization()`.
+    // Rollen-Kürzel: administrator=admin, geschaeftsfuehrer=GF, disponent, buero=office,
+    // monteur=technician, kunde (Etappe B, noch ohne Rechte).
     o.AddPolicy("admin", p => p.RequireRole("admin"));
-    o.AddPolicy("office", p => p.RequireRole("admin", "office"));
+    o.AddPolicy("billing", p => p.RequireRole("admin", "office", "geschaeftsfuehrer"));
+    o.AddPolicy("office", p => p.RequireRole("admin", "office", "geschaeftsfuehrer", "disponent"));
 });
 
 // --- ICS-Feed (§8): HMAC-Secret + Service mit Secret verdrahten ---
