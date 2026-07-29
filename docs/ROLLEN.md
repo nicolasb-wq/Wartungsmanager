@@ -58,8 +58,14 @@ Datenbegrenzter Zugang: ein Kunden-Login sieht ausschließlich Daten des *eigene
 - Kundenzugang anlegen: verlangt einen gültigen, noch nicht verknüpften Kunden (422/404/409).
 - Isolationstests: Kunde A sieht nie Kunde B; kein Seitenausgang; kein Mandantenbruch.
 
+**Frontend (umgesetzt):**
+- Eigene, schmale **Portal-Oberfläche** (`KundePortal`): Kontakt + eigene Rechnungen mit den
+  vier Zuständen (Laden/Fehler/leer/Daten). Rollen-Routing in `App.tsx`: Rolle Kunde bekommt
+  das Portal statt der Büro-Shell.
+- Kunde in der Benutzerverwaltung **vergebbar** (Einstellungen) mit Pflicht-**Kundenauswahl**;
+  `portalApi` real + mock; Vitest für die Portal-Darstellung.
+
 **Offen (Folgeschritte):**
-- Frontend-Portal-Shell (Konzept-Nav) + Kunde in der Benutzerverwaltung vergebbar
-  (Kundenauswahl) + Rollen-Routing.
 - Weitere Portal-Sichten: eigene Aufträge/Anlagen (Join `task → plan → asset → property →
-  customer`), eigene Dokumente.
+  customer`), eigene Dokumente/Protokolle.
+- Konzept-Nav im Portal (mehrere Bereiche) statt Einzelseite.

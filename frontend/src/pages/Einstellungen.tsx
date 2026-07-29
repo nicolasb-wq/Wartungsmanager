@@ -876,15 +876,23 @@ function BenutzerAnlegen(props: { onClose: () => void; onSaved: () => void }) {
   const [role, setRole] = useState<UserRole>('technician')
   const [password, setPassword] = useState('')
   const [kapazitaet, setKapazitaet] = useState('')   // C2 (ADR-0057): leer ⇒ org-weiter Standard
+  const [customerId, setCustomerId] = useState('')   // Etappe B: nur für Rolle „kunde"
   const [fehler, setFehler] = useState<string | null>(null)
 
   const kapWert = kapazitaet.trim() === '' ? null : Math.trunc(Number(kapazitaet))
   const kapGueltig = kapWert === null || (Number.isFinite(kapWert) && kapWert >= 1 && kapWert <= 200)
 
+  // Kundenliste nur laden, wenn ein Kundenzugang angelegt wird (Etappe B).
+  const kundenQ = useQuery({
+    queryKey: ['customers', 'picker'], queryFn: () => customersApi.list('', 1, 200),
+    enabled: role === 'kunde',
+  })
+
   const create = useMutation({
     mutationFn: () => usersApi.create({
       email: email.trim(), displayName: displayName.trim(), role, password,
       weeklyCapacity: role === 'technician' ? kapWert : null,
+      customerId: role === 'kunde' ? customerId : undefined,
     }),
     onSuccess: props.onSaved,
     onError: (e) => setFehler(e instanceof ApiError ? e.message : 'Anlegen fehlgeschlagen.'),
@@ -892,6 +900,7 @@ function BenutzerAnlegen(props: { onClose: () => void; onSaved: () => void }) {
   const feld = 'mt-1 w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm'
   const label = 'mt-2 block text-sm text-(--color-ink-muted)'
   const bereit = displayName.trim() !== '' && email.trim() !== '' && password.length >= 10 && kapGueltig
+    && (role !== 'kunde' || customerId !== '')
 
   return (
     <div className="mt-3 rounded border border-(--color-accent) p-3">
@@ -917,6 +926,16 @@ function BenutzerAnlegen(props: { onClose: () => void; onSaved: () => void }) {
         <label className={label}>Kapazität (Termine/Woche, leer = Standard)
           <input className={feld} type="number" min={1} max={200} value={kapazitaet}
             placeholder="Standard" onChange={(e) => setKapazitaet(e.target.value)} />
+        </label>
+      )}
+      {role === 'kunde' && (
+        <label className={label}>Kunde * (Zugang wird auf diesen Kunden begrenzt)
+          <select className={feld} value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+            <option value="">Bitte wählen …</option>
+            {(kundenQ.data?.items ?? []).map((c) => (
+              <option key={c.id} value={c.id}>{c.displayName}</option>
+            ))}
+          </select>
         </label>
       )}
       {fehler && <p role="alert" className="mt-2 text-sm text-(--color-overdue)">{fehler}</p>}

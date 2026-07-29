@@ -16,5 +16,5 @@ export const ROLE_LABEL: Record<UserRole, string> = {
 // bewusst — die Rolle existiert im Modell, ist aber noch nicht scharfgeschaltet (Etappe B:
 // eigene Datenbegrenzung). Der Server weist ein „kunde" beim Anlegen/Ändern ebenfalls ab.
 export const ASSIGNABLE_ROLES: readonly UserRole[] = [
-  'geschaeftsfuehrer', 'disponent', 'office', 'technician', 'admin',
+  'geschaeftsfuehrer', 'disponent', 'office', 'technician', 'kunde', 'admin',
 ]
