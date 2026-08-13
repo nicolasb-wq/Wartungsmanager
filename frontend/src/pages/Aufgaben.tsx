@@ -217,6 +217,14 @@ export default function Aufgaben() {
   const sel = 'rounded border border-(--color-line) bg-(--color-surface-raised) px-2 py-2 text-sm'
   const laufend = zuweisen.isPending || terminieren.isPending
 
+  // §5 / ui-design.md „Leer nach Filterung": auf die weiteste Sicht zurücksetzen,
+  // damit garantiert wieder etwas erscheint (Status offen ist selbst ein Filter).
+  const filterZuruecksetzen = () => {
+    setStatusFilter('alle')
+    setMonatFilter('alle')
+    setPlzFilter('')
+  }
+
   return (
     <section>
       <h1 className="text-xl font-semibold">Aufgaben</h1>
@@ -371,10 +379,24 @@ export default function Aufgaben() {
                 erschien als „Keine Aufgaben für diese Filter." — die Dispo hätte geglaubt, es
                 stehe nichts an. Jetzt sind Laden, Fehler und die beiden Leerfälle
                 (gar keine Daten vs. keine Treffer für die Filter) unterscheidbar. */}
+            {/* §5 / ui-design.md „Laden": Skelett in endgültiger Zeilenhöhe statt
+                Klartext — kein Layoutsprung. sr-only-Status meldet es Screenreadern. */}
             {aufgabenQ.isPending && (
-              <tr><td className="p-3" colSpan={7}>
-                <span role="status" className="text-(--color-ink-muted)">Aufgaben werden geladen …</span>
-              </td></tr>
+              <>
+                <tr className="sr-only"><td colSpan={7} role="status">Aufgaben werden geladen …</td></tr>
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <tr key={`skeleton-${i}`} aria-hidden="true"
+                    className="border-b border-(--color-line) last:border-0" style={{ height: 'var(--row-h)' }}>
+                    <td className="p-3"><div className="h-3 w-4 animate-pulse rounded bg-(--color-line)" /></td>
+                    <td className="p-3"><div className="h-3 w-40 max-w-full animate-pulse rounded bg-(--color-line)" /></td>
+                    <td className="p-3"><div className="h-3 w-12 animate-pulse rounded bg-(--color-line)" /></td>
+                    <td className="hidden p-3 md:table-cell"><div className="h-3 w-24 animate-pulse rounded bg-(--color-line)" /></td>
+                    <td className="p-3"><div className="h-3 w-16 animate-pulse rounded bg-(--color-line)" /></td>
+                    <td className="hidden p-3 md:table-cell"><div className="h-3 w-28 animate-pulse rounded bg-(--color-line)" /></td>
+                    <td className="p-3" />
+                  </tr>
+                ))}
+              </>
             )}
             {aufgabenQ.isError && (
               <tr><td className="p-3" colSpan={7}>
@@ -393,7 +415,16 @@ export default function Aufgaben() {
               <tr><td className="p-3 text-(--color-ink-muted)" colSpan={7}>
                 {(tasks ?? []).length === 0
                   ? 'Noch keine Aufgaben vorhanden. Sie entstehen aus den Wartungsplänen der Anlagen.'
-                  : 'Keine Aufgabe passt zu diesen Filtern.'}
+                  : (
+                    <span className="flex flex-wrap items-center gap-2">
+                      Keine Aufgabe passt zu diesen Filtern.
+                      <button type="button" onClick={filterZuruecksetzen}
+                        data-testid="aufgaben-filter-reset"
+                        className="rounded border border-(--color-line) px-2 py-1 text-sm font-medium hover:border-(--color-accent)">
+                        Filter zurücksetzen
+                      </button>
+                    </span>
+                  )}
               </td></tr>
             )}
             {gefiltert.map((t) => {
