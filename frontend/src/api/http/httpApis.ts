@@ -503,3 +503,11 @@ export function createHttpTechnicians(): TechniciansApi {
     myUnreadCount: () => apiFetch<{ count: number }>('/me/messages/unread-count').then((r) => r.count),
   }
 }
+
+// Rollen-Etappe B: Kundenportal (nur Rolle „kunde", rein lesend, nur eigene Daten).
+export function createHttpPortal(): import('../types').PortalApi {
+  return {
+    me: () => apiFetch<import('../types').PortalMe>('/portal/me'),
+    invoices: () => apiFetch<import('../types').CustomerInvoices>('/portal/invoices'),
+  }
+}

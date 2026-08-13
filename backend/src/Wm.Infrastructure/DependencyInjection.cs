@@ -70,6 +70,7 @@ public static class DependencyInjection
         services.AddScoped<Repositories.ReportsRepository>();   // D4 (ADR-0065): Auswertungen
         services.AddScoped<Repositories.MaterialRepository>();   // D3 (ADR-0066): Lager
         services.AddScoped<Repositories.CustomerRepository>();
+        services.AddScoped<Repositories.PortalRepository>();   // Etappe B: Kundenportal
         services.AddScoped<Repositories.AssetsRepository>();
         services.AddScoped<Repositories.PlanRepository>();
         services.AddScoped<Repositories.TaskQueryRepository>();

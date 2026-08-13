@@ -38,17 +38,27 @@ public sealed class TokenService(AuthOptions options)
             IssuedAt = now,
             Expires = now.AddMinutes(options.AccessTokenMinutes),
             SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256),
-            Claims = new Dictionary<string, object>
-            {
-                // "org" ist DIE sicherheitskritische Claim: die Tenant-Middleware
-                // leitet daraus app.current_org ab — nie aus Request-Daten (Vertrag).
-                [JwtRegisteredClaimNames.Sub] = user.Id.ToString(),
-                ["org"] = user.OrganizationId.ToString(),
-                [ClaimTypes.Role] = user.Role.ToString().ToLowerInvariant(),
-                [JwtRegisteredClaimNames.Email] = user.Email,
-                [JwtRegisteredClaimNames.Jti] = Guid.NewGuid().ToString(),
-            },
+            Claims = BuildClaims(user),
         });
+    }
+
+    private static Dictionary<string, object> BuildClaims(AppUser user)
+    {
+        var claims = new Dictionary<string, object>
+        {
+            // "org" ist DIE sicherheitskritische Claim: die Tenant-Middleware
+            // leitet daraus app.current_org ab — nie aus Request-Daten (Vertrag).
+            [JwtRegisteredClaimNames.Sub] = user.Id.ToString(),
+            ["org"] = user.OrganizationId.ToString(),
+            [ClaimTypes.Role] = user.Role.ToString().ToLowerInvariant(),
+            [JwtRegisteredClaimNames.Email] = user.Email,
+            [JwtRegisteredClaimNames.Jti] = Guid.NewGuid().ToString(),
+        };
+        // Etappe B: der Kundenbezug des Portal-Logins. Nur bei Rolle Kunde gesetzt; die
+        // Portal-Queries begrenzen ausschließlich hierauf.
+        if (user.CustomerId is { } cust)
+            claims["cust"] = cust.ToString();
+        return claims;
     }
 
     /// <summary>256 Bit Zufall, Base64Url — geht als Cookie raus, nie in die DB.</summary>

@@ -38,6 +38,7 @@ import Lager from './pages/Lager'
 import LagerDetail from './pages/LagerDetail'
 import Nachrichten from './pages/Nachrichten'
 import UiPreview from './pages/UiPreview'
+import KundePortal from './pages/KundePortal'
 
 // `office` ⇒ Tagesgeschäft (Admin/GF/Disponent/Büro), `bill` ⇒ nur Verkauf/Faktura
 // (Admin/GF/Büro, Disponent ausgenommen), `tech` ⇒ nur Monteur (ADR-0051/0052).
@@ -203,6 +204,11 @@ export default function App() {
     return <div role="status" className="flex min-h-dvh items-center justify-center text-(--color-ink-muted)">Lädt …</div>
   if (status === 'anonymous')
     return <Anmelden />
+
+  // Rollen-Etappe B: Die Rolle Kunde bekommt eine EIGENE, schmale Oberfläche (Portal) —
+  // nicht die Büro-Shell. Der Server begrenzt die Daten zusätzlich hart auf den eigenen Kunden.
+  if (me?.role === 'kunde')
+    return <KundePortal />
 
   // Rollen-Gate + Gruppen-Auflösung: leere Gruppen entfallen, Ein-Kind-Gruppen werden
   // zum direkten Eintrag.

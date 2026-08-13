@@ -22,6 +22,6 @@ public static class MeEndpoints
                     detail: "Benutzer nicht gefunden.")
                 : Results.Ok(new MeDto(p.Id, p.Email, p.DisplayName, EnumWire.ToWire(p.Role),
                     p.OrganizationId, p.OrgName, p.ExternalMailTestMode));
-        }).RequireAuthorization();
+        }).RequireAuthorization("any");   // auch Kunde: das Frontend liest hier die Rolle (Etappe B)
     }
 }

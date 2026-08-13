@@ -194,6 +194,8 @@ export interface UserInput {
   password: string
   /** C2 (ADR-0057): optionale Kapazität (Termine/Woche); null/leer ⇒ org-weiter Standard. */
   weeklyCapacity?: number | null
+  /** Etappe B: nur für Rolle „kunde" — der verknüpfte Kunden-Datensatz. */
+  customerId?: string
 }
 
 export interface MeApi {
@@ -905,6 +907,25 @@ export interface CustomerInvoices {
   items: CustomerInvoiceRow[]
   openTotalCents: number
   overdueOpenCents: number
+}
+
+// Rollen-Etappe B: Kundenportal (Rolle „kunde", rein lesend, nur eigene Daten).
+export interface PortalMe {
+  customerId: string
+  displayName: string
+  email: string | null
+  phone: string | null
+  street: string | null
+  postalCode: string | null
+  city: string | null
+  orgName: string
+}
+
+export interface PortalApi {
+  /** Eigener Kontakt (Kunden-Datensatz des Logins) + Betriebsname. */
+  me(): Promise<PortalMe>
+  /** Eigene Rechnungen (nur gestellte) + offener Saldo. */
+  invoices(): Promise<CustomerInvoices>
 }
 
 export interface InvoicesApi {

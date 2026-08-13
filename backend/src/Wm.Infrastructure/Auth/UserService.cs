@@ -28,22 +28,39 @@ public sealed class UserService(WmDbContext ctx, IPasswordHasher<AppUser> hasher
     /// Doppelte E-Mail ⇒ DuplicateEmailException (Vertrag: 409).</summary>
     public async Task<AppUser> CreateAsync(
         string email, string displayName, UserRole role, string password, int? weeklyCapacity,
-        CancellationToken ct = default)
+        Guid? customerId = null, CancellationToken ct = default)
     {
         var user = new AppUser
         {
             Id = Guid.NewGuid(), Email = email, DisplayName = displayName, Role = role,
             WeeklyCapacity = weeklyCapacity,   // C2 (ADR-0057): null ⇒ org-weiter Standard
+            // Etappe B: der Kundenbezug gilt NUR für Rolle Kunde; sonst immer null (DB-CHECK).
+            CustomerId = role == UserRole.Kunde ? customerId : null,
         };
         user.PasswordHash = hasher.HashPassword(user, password);
         try
         {
             return await ctx.InTxAsync(async () =>
             {
+                // Kunden-Login: der verknüpfte Kunde muss in DIESER Org existieren (RLS scopt
+                // die Prüfung) und darf noch keinen Zugang haben (1 Login = 1 Kunde).
+                if (role == UserRole.Kunde)
+                {
+                    var c = customerId!.Value;
+                    if (!await ctx.Customers.AnyAsync(x => x.Id == c, ct))
+                        throw new CustomerNotFoundException();
+                    if (await ctx.Users.AnyAsync(u => u.CustomerId == c, ct))
+                        throw new CustomerAlreadyLinkedException();
+                }
                 ctx.Add(user);
                 await ctx.SaveChangesAsync(ct);
                 return user;
             }, ct);
+        }
+        catch (DbUpdateException ex) when (
+            ex.InnerException is PostgresException { SqlState: "23505", ConstraintName: "app_user_customer_id_uq" })
+        {
+            throw new CustomerAlreadyLinkedException();
         }
         catch (DbUpdateException ex) when (
             ex.InnerException is PostgresException { SqlState: "23505" })
@@ -86,6 +103,12 @@ public sealed class UserService(WmDbContext ctx, IPasswordHasher<AppUser> hasher
                 if (andereAktiveAdmins == 0) throw new LastAdminException();
             }
 
+            // Etappe B: Ein Rollenwechsel zu/von „Kunde" ist hier nicht erlaubt — er würde den
+            // Kundenbezug (customer_id) verwaisen lassen oder erforderlich machen. Kundenzugänge
+            // werden separat angelegt/entfernt. So bleibt der DB-CHECK (kunde ⟺ customer_id) intakt.
+            if ((user.Role == UserRole.Kunde) != (role == UserRole.Kunde))
+                throw new KundeRoleTransitionException();
+
             user.DisplayName = displayName;
             user.Role = role;
             user.IsActive = isActive;
@@ -123,3 +146,16 @@ public sealed class LastAdminException()
     : InvalidOperationException(
         "Der letzte aktive Administrator kann nicht deaktiviert oder degradiert werden — "
         + "ein Betrieb braucht immer mindestens einen aktiven Admin.");
+
+/// <summary>Etappe B: Der verknüpfte Kunde existiert nicht in dieser Org. Vertrag: 422.</summary>
+public sealed class CustomerNotFoundException()
+    : InvalidOperationException("Der angegebene Kunde wurde nicht gefunden.");
+
+/// <summary>Etappe B: Der Kunde hat bereits einen Portal-Zugang (1 Login = 1 Kunde). Vertrag: 409.</summary>
+public sealed class CustomerAlreadyLinkedException()
+    : InvalidOperationException("Für diesen Kunden besteht bereits ein Zugang.");
+
+/// <summary>Etappe B: Rollenwechsel zu/von „Kunde" wird über die normale Benutzeränderung nicht
+/// unterstützt (Kundenzugänge werden separat angelegt/entfernt). Vertrag: 422.</summary>
+public sealed class KundeRoleTransitionException()
+    : InvalidOperationException("Die Rolle „Kunde“ kann hier nicht gesetzt oder entzogen werden.");

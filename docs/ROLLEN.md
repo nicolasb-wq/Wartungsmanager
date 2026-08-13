@@ -42,8 +42,30 @@ Server, nie zu echtem Zugriff.
   altes „admin". Die neuen Rollen (Geschäftsführer, Disponent) sind schlicht zusätzlich
   vergebbare Optionen.
 
-## Etappe B (offen, eigenes Vorhaben)
+## Etappe B — „Kunde" (Backend umgesetzt, Frontend-Portal folgt)
 
-„Kunde" als datenbegrenzter Zugang: sieht ausschließlich Aufträge/Anlagen/Rechnungen des
-*eigenen* Kunden-Datensatzes (eigene RLS-Ebene, Endpunkt-Härtung, negative Tests). Bis dahin
-ist die Rolle nicht vergebbar — Anlegen/Ändern wird server- und frontendseitig abgewiesen.
+Datenbegrenzter Zugang: ein Kunden-Login sieht ausschließlich Daten des *eigenen* Kunden.
+
+**Umgesetzt (Backend, getestet):**
+- `app_user.customer_id` (Migration 058) mit Invariante `kunde ⟺ customer_id gesetzt` und
+  „1 Login = 1 Kunde" (Unique-Index). JWT trägt den Kundenbezug als Claim `cust`.
+- Kundenportal `/api/v1/portal/*` (Policy `portal`, nur Rolle Kunde, rein lesend):
+  `/portal/me` (eigener Kontakt), `/portal/invoices` (eigene Rechnungen). Jede Query
+  begrenzt hart auf die `customer_id` aus dem JWT.
+- **Sicherheitsnetz:** Die Standard-Autorisierung schließt die Rolle Kunde generell aus
+  (viele Feldarbeits-Endpunkte sind org-, aber nicht kundengescoped) — nur Portal + `/me`
+  heben das gezielt auf. Ein Kunde kommt an KEINE Büro-/Faktura-/Admin-/Feld-Flächen.
+- Kundenzugang anlegen: verlangt einen gültigen, noch nicht verknüpften Kunden (422/404/409).
+- Isolationstests: Kunde A sieht nie Kunde B; kein Seitenausgang; kein Mandantenbruch.
+
+**Frontend (umgesetzt):**
+- Eigene, schmale **Portal-Oberfläche** (`KundePortal`): Kontakt + eigene Rechnungen mit den
+  vier Zuständen (Laden/Fehler/leer/Daten). Rollen-Routing in `App.tsx`: Rolle Kunde bekommt
+  das Portal statt der Büro-Shell.
+- Kunde in der Benutzerverwaltung **vergebbar** (Einstellungen) mit Pflicht-**Kundenauswahl**;
+  `portalApi` real + mock; Vitest für die Portal-Darstellung.
+
+**Offen (Folgeschritte):**
+- Weitere Portal-Sichten: eigene Aufträge/Anlagen (Join `task → plan → asset → property →
+  customer`), eigene Dokumente/Protokolle.
+- Konzept-Nav im Portal (mehrere Bereiche) statt Einzelseite.

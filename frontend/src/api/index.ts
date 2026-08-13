@@ -19,18 +19,20 @@ import { createMockInvoices } from './mockInvoices'
 import { createMockContracts } from './mockContracts'
 import { createMockReports } from './mockReports'
 import { createMockMaterials } from './mockMaterials'
+import { createMockPortal } from './mockPortal'
 import {
   createHttpAuth, createHttpCustomers, createHttpTasks, createHttpAssets, createHttpProtocols,
   createHttpFeed, createHttpMe, createHttpUsers, createHttpOrgSettings, createHttpAudit,
   createHttpJobs, createHttpReschedule, createHttpTechnicians, createHttpQuotes,
   createHttpCompanyProfile, createHttpLegal, createHttpInvoices, createHttpContracts, createHttpReports, createHttpMaterials,
+  createHttpPortal,
 } from './http/httpApis'
 import { isNativePlatform } from './platform'
 import { capacitorSecureStore, webSessionStore } from './refreshStore'
 import type {
   AssetsApi, AuditApi, AuthApi, CustomersApi, FeedApi, JobsApi, MeApi, OrgSettingsApi, ProtocolsApi,
   RescheduleApi, TasksApi, TechniciansApi, UsersApi, QuotesApi, CompanyProfileApi, LegalApi, InvoicesApi,
-  ContractsApi, ReportsApi, MaterialsApi,
+  ContractsApi, ReportsApi, MaterialsApi, PortalApi,
 } from './types'
 
 const useReal = import.meta.env.VITE_API_MODE === 'real'
@@ -67,6 +69,7 @@ let invoicesApi: InvoicesApi
 let contractsApi: ContractsApi
 let reportsApi: ReportsApi
 let materialsApi: MaterialsApi
+let portalApi: PortalApi
 
 if (useReal) {
   // Stufe-2.2: In der nativen App (Capacitor) reist der Refresh-Token im Body und
@@ -95,6 +98,7 @@ if (useReal) {
   contractsApi = createHttpContracts()
   reportsApi = createHttpReports()
   materialsApi = createHttpMaterials()
+  portalApi = createHttpPortal()
 } else {
   authApi = createMockAuth()
   feedApi = createMockFeed()
@@ -164,10 +168,12 @@ if (useReal) {
     listQuotes: () => quotesApi.list(1, 500).then((p) => p.items),
     listDefects: () => protocolsApi.listDefects(),
   })
+  // Etappe B: Kundenportal-Mock (Demo-Kontakt + Demo-Rechnungen).
+  portalApi = createMockPortal()
 }
 
 export {
   authApi, customersApi, tasksApi, assetsApi, protocolsApi, feedApi, meApi, usersApi,
   orgSettingsApi, auditApi, jobsApi, rescheduleApi, techniciansApi, quotesApi, companyProfileApi,
-  legalApi, invoicesApi, contractsApi, reportsApi, materialsApi,
+  legalApi, invoicesApi, contractsApi, reportsApi, materialsApi, portalApi,
 }
