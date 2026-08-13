@@ -161,7 +161,10 @@ export interface RescheduleApi {
 }
 
 // ---- Benutzerverwaltung (AP 2.x) ----
-export type UserRole = 'admin' | 'office' | 'technician'
+// Sechs Rollen (Konzept). Die ersten drei sind die bisherigen Wire-Strings (unverändert,
+// keine Datenmigration). Anzeige-Namen: admin=Administrator, office=Büro, technician=Monteur.
+// „kunde" existiert im Modell, ist aber noch nicht vergebbar (Etappe B).
+export type UserRole = 'admin' | 'office' | 'technician' | 'geschaeftsfuehrer' | 'disponent' | 'kunde'
 
 /** Profil des eingeloggten Nutzers (GET /me) — die UI liest u. a. die Rolle. */
 export interface Me {

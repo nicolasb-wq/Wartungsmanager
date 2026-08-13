@@ -39,6 +39,22 @@
 
   --focus-ring:     #0B5B63;
 
+  /* Navigationsschiene (Design-Phase 1, Konzept-Shell): IMMER dunkel — in hell UND
+     dunkel. Bewusst NUR hier in :root definiert und NICHT im .dark-Block überschrieben,
+     damit die Seitenleiste in beiden App-Modi identisch (dunkel) bleibt. Kontrast auf
+     --nav-bg geprüft: --nav-text 8.5:1, aktiver Eintrag (weiß auf Petrol) 9.4:1. */
+  --nav-bg:          #12161B;   /* Schienen-Fläche */
+  --nav-bg-hover:    #1D242D;   /* Eintrag: Hover */
+  --nav-bg-active:   #0B5B63;   /* Eintrag: aktiv (Petrol, modusunabhängig fixiert) */
+  --nav-text:        #AEB6C2;   /* Ruhetext, lesbar auf dunkel */
+  --nav-text-active: #FFFFFF;   /* aktiver/gehoverter Text */
+  --nav-line:        #242B34;   /* Trennlinien in der Schiene */
+  --nav-brand:       #FFFFFF;   /* Wortmarke */
+  --nav-focus:       #FFFFFF;   /* Fokusring auf der dunklen Schiene (hoher Kontrast) */
+
+  /* Marken-Headline (Design-Phase 0, Entscheid §5): Archivo, self-hosted via @fontsource
+     (kein Google-CDN → DSGVO-/Offline-sicher). Nur für Überschriften; Body bleibt system-ui. */
+  --font-heading: 'Archivo', 'Inter', system-ui, sans-serif;
   --font-ui:   'Inter', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
@@ -71,6 +87,10 @@
 
   --shadow-dropdown: 0 4px 12px -2px rgb(16 24 40 / 0.10), 0 2px 4px -2px rgb(16 24 40 / 0.06);
   --shadow-modal:    0 20px 32px -8px rgb(16 24 40 / 0.18), 0 4px 8px -4px rgb(16 24 40 / 0.08);
+  /* Design-Phase 0 (Entscheid §5): gestuftes Elevations-Set für Karten/Panels. */
+  --shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 3px rgb(16 24 40 / 0.10);
+  --shadow-md: 0 3px 10px -2px rgb(16 24 40 / 0.12), 0 2px 6px -2px rgb(16 24 40 / 0.07);
+  --shadow-lg: 0 12px 32px -8px rgb(16 24 40 / 0.18), 0 4px 10px -4px rgb(16 24 40 / 0.08);
 
   --z-sticky: 10; --z-dropdown: 100; --z-modal: 200; --z-toast: 300;
 

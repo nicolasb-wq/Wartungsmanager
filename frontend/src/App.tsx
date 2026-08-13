@@ -4,8 +4,14 @@
 // Design-System Schritt 3: verwandte Bereiche unter „Planung" und „Verkauf"
 // gruppiert (Sidebar zeigt max. Bereiche, Unterseiten als Tab-Leiste am Seitenkopf,
 // SPEC §3). Die Pfade der Unterseiten bleiben unverändert (Lesezeichen/Links gültig).
-import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
-import { useEffect, useState } from 'react'
+import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  Search, Home, Users, ClipboardList, CalendarDays, FileText, Receipt, FileSignature,
+  Package, BarChart3, Settings, Moon, Sun, LogOut, Plus, MessageSquare,
+} from 'lucide-react'
+import { CommandPalette, type Command } from './ui/CommandPalette'
+import { ROLE_LABEL } from './lib/roles'
 import { useAuth } from './auth/AuthContext'
 import { useOfflineStatus } from './api/offline'
 import Anmelden from './pages/Anmelden'
@@ -31,9 +37,11 @@ import Auswertungen from './pages/Auswertungen'
 import Lager from './pages/Lager'
 import LagerDetail from './pages/LagerDetail'
 import Nachrichten from './pages/Nachrichten'
+import UiPreview from './pages/UiPreview'
 
-// `office` ⇒ nur Büro/Admin, `tech` ⇒ nur Techniker (ADR-0051/0052).
-type NavLeaf = { to: string; label: string; office?: boolean; tech?: boolean }
+// `office` ⇒ Tagesgeschäft (Admin/GF/Disponent/Büro), `bill` ⇒ nur Verkauf/Faktura
+// (Admin/GF/Büro, Disponent ausgenommen), `tech` ⇒ nur Monteur (ADR-0051/0052).
+type NavLeaf = { to: string; label: string; office?: boolean; bill?: boolean; tech?: boolean }
 type NavGroup = { label: string; children: NavLeaf[] }
 type NavEntry = NavLeaf | NavGroup
 const isGroup = (e: NavEntry): e is NavGroup => 'children' in e
@@ -52,10 +60,10 @@ const NAV: NavEntry[] = [
   ] },
   { label: 'Verkauf', children: [
     { to: '/chancen', label: 'Chancen' },
-    { to: '/angebote', label: 'Angebote', office: true },
-    { to: '/rechnungen', label: 'Rechnungen', office: true },
-    { to: '/offene-posten', label: 'Offene Posten', office: true },
-    { to: '/vertraege', label: 'Verträge', office: true },
+    { to: '/angebote', label: 'Angebote', bill: true },
+    { to: '/rechnungen', label: 'Rechnungen', bill: true },
+    { to: '/offene-posten', label: 'Offene Posten', bill: true },
+    { to: '/vertraege', label: 'Verträge', bill: true },
   ] },
   { to: '/nachrichten', label: 'Nachrichten', tech: true },
   { to: '/lager', label: 'Lager', office: true },
@@ -87,6 +95,26 @@ function NurBuero({ children }: { children: React.ReactNode }) {
   )
 }
 
+/** Verkauf/Faktura (Angebote, Rechnungen, Verträge): nur Abrechnungs-Rollen (Admin, GF,
+ *  Büro). Der Disponent plant, fakturiert aber nicht — spiegelt die Backend-Policy „billing".
+ *  Wie NurBuero: klare Auskunft statt stiller Umleitung oder rohem 403. */
+function NurAbrechnung({ children }: { children: React.ReactNode }) {
+  const { canBill } = useAuth()
+  if (canBill) return <>{children}</>
+  return (
+    <section aria-labelledby="kein-zugriff-faktura" className="mx-auto max-w-lg py-10 text-center">
+      <h1 id="kein-zugriff-faktura" className="text-lg font-semibold">Kein Zugriff auf Verkauf &amp; Faktura</h1>
+      <p className="mt-2 text-sm text-(--color-ink-muted)">
+        Angebote, Rechnungen und Verträge sind der Geschäftsführung und dem Büro vorbehalten.
+        Planung und Disposition findest du unter „Aufgaben" und „Plan".
+      </p>
+      <NavLink to="/" className="mt-4 inline-block rounded bg-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent-ink)">
+        Zur Übersicht
+      </NavLink>
+    </section>
+  )
+}
+
 /** Auffangroute: ohne sie rendert ein Tippfehler in der URL eine leere Shell ohne Rückmeldung. */
 function SeiteNichtGefunden() {
   const { pathname } = useLocation()
@@ -105,14 +133,66 @@ function SeiteNichtGefunden() {
 }
 
 export default function App() {
-  const { status, logout, me, isOffice } = useAuth()
+  const { status, logout, me, isOffice, canBill } = useAuth()
   const { pathname } = useLocation()
   const [dark, setDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
   )
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const navigate = useNavigate()
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
   }, [dark])
+
+  // Command Palette global öffnen: ⌘K / Strg+K überall; „/" nur wenn kein Eingabefeld fokussiert
+  // ist und kein Dialog offen (ui-design.md-Tastaturregel). MUSS vor den frühen Returns stehen.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen((o) => !o); return }
+      const el = document.activeElement
+      const typing = el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+      const dialogOpen = !!document.querySelector('[role="dialog"]')
+      if (e.key === '/' && !typing && !dialogOpen) { e.preventDefault(); setPaletteOpen(true) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Kommandos der Palette — rollengefiltert (nur erlaubte Ziele/Aktionen). „Springen zu" = Navigation,
+  // „Aktionen" = Schnellaktionen. v1 ohne Datensuche (Kunde/Anlage/Seriennummer folgt mit Such-Endpoint).
+  const isTechRole = me?.role === 'technician'
+  const paletteCommands = useMemo<Command[]>(() => {
+    const office = isOffice
+    const bill = canBill
+    const jump = (id: string, label: string, to: string, icon: ReactNode, keywords?: string): Command =>
+      ({ id, label, group: 'Springen zu', icon, keywords, run: () => navigate(to) })
+    const action = (id: string, label: string, run: () => void, icon: ReactNode, keywords?: string): Command =>
+      ({ id, label, group: 'Aktionen', icon, keywords, run })
+
+    const cmds: Command[] = []
+    // Aktionen (rollenabhängig)
+    if (office) cmds.push(action('neu-kunde', 'Neuer Kunde', () => navigate('/kunden'), <Plus size={18} />, 'anlegen crm'))
+    cmds.push(action('neu-aufgabe', 'Zu den Aufgaben', () => navigate('/aufgaben'), <ClipboardList size={18} />, 'auftrag wartung'))
+    if (bill) cmds.push(action('neu-rechnung', 'Zu den Rechnungen', () => navigate('/rechnungen'), <Receipt size={18} />, 'faktura'))
+    cmds.push(action('dark', dark ? 'Helles Design' : 'Dunkles Design', () => setDark((d) => !d), dark ? <Sun size={18} /> : <Moon size={18} />, 'theme farbmodus'))
+    cmds.push(action('logout', 'Abmelden', () => void logout(), <LogOut size={18} />, 'ausloggen'))
+
+    // Springen zu (Navigation)
+    cmds.push(jump('go-home', 'Übersicht', '/', <Home size={18} />, 'dashboard start'))
+    if (isTechRole) cmds.push(jump('go-heute', 'Heute', '/heute', <CalendarDays size={18} />, 'einsätze'))
+    cmds.push(jump('go-kunden', 'Kunden', '/kunden', <Users size={18} />, 'crm'))
+    cmds.push(jump('go-aufgaben', 'Aufgaben', '/aufgaben', <ClipboardList size={18} />, 'planung wartung'))
+    cmds.push(jump('go-plan', 'Plan', '/plan', <CalendarDays size={18} />, 'kalender'))
+    cmds.push(jump('go-chancen', 'Chancen', '/chancen', <FileText size={18} />, 'verkauf'))
+    if (bill) cmds.push(jump('go-angebote', 'Angebote', '/angebote', <FileText size={18} />, 'verkauf'))
+    if (bill) cmds.push(jump('go-rechnungen', 'Rechnungen', '/rechnungen', <Receipt size={18} />, 'faktura'))
+    if (bill) cmds.push(jump('go-vertraege', 'Verträge', '/vertraege', <FileSignature size={18} />, 'wartungsvertrag'))
+    if (office) cmds.push(jump('go-lager', 'Lager', '/lager', <Package size={18} />, 'material'))
+    if (office) cmds.push(jump('go-auswertungen', 'Auswertungen', '/auswertungen', <BarChart3 size={18} />, 'reports statistik'))
+    if (isTechRole) cmds.push(jump('go-nachrichten', 'Nachrichten', '/nachrichten', <MessageSquare size={18} />))
+    cmds.push(jump('go-einstellungen', 'Einstellungen', '/einstellungen', <Settings size={18} />, 'profil'))
+    return cmds
+  }, [isOffice, canBill, isTechRole, navigate, dark, logout])
   // Aggregierter Offline-/Sync-Zustand für den app-weiten Indikator (ADR-0039).
   // MUSS vor den frühen Returns stehen (Regeln der Hooks).
   const offline = useOfflineStatus()
@@ -127,7 +207,7 @@ export default function App() {
   // Rollen-Gate + Gruppen-Auflösung: leere Gruppen entfallen, Ein-Kind-Gruppen werden
   // zum direkten Eintrag.
   const isTech = me?.role === 'technician'
-  const canSee = (l: NavLeaf) => (!l.office || isOffice) && (!l.tech || isTech)
+  const canSee = (l: NavLeaf) => (!l.office || isOffice) && (!l.bill || canBill) && (!l.tech || isTech)
   const entries: NavEntry[] = []
   for (const e of NAV) {
     if (isGroup(e)) {
@@ -142,10 +222,31 @@ export default function App() {
     g.children.some((c) => pathname === c.to || pathname.startsWith(c.to + '/'))
   const activeGroup = entries.find((e): e is NavGroup => isGroup(e) && inGroup(e)) ?? null
 
-  const base = 'block rounded px-3 py-2 text-sm'
-  const activeCls = 'bg-(--color-accent) text-(--color-accent-ink) font-medium'
-  const idleCls = 'text-(--color-ink-muted) hover:text-(--color-ink)'
+  // Navigationsschiene (Design-Phase 1): immer dunkel. Aktiver Eintrag = Petrol-Pille,
+  // Ruhe-/Hover-Zustände über die --nav-*-Tokens (nur dort, nicht in --color-*).
+  const base = 'block rounded-(--radius-md) px-3 py-2 text-sm'
+  const activeCls = 'bg-(--nav-bg-active) text-(--nav-text-active) font-medium'
+  const idleCls = 'text-(--nav-text) hover:bg-(--nav-bg-hover) hover:text-(--nav-text-active)'
   const leafStyle = ({ isActive }: { isActive: boolean }) => `${base} ${isActive ? activeCls : idleCls}`
+
+  // Breadcrumb (Konzept-Kopfzeile): Wurzel = Bereich/Gruppe, Blatt = aktuelle Seite.
+  // Direkt aus NAV abgeleitet (robust auch auf Detailseiten via startsWith). Die Wurzel
+  // führt in den Bereich zurück; das Blatt ist reine Textangabe.
+  let crumbRoot = 'Übersicht'
+  let crumbLeaf: string | undefined
+  let crumbTo = '/'
+  for (const e of NAV) {
+    if (isGroup(e)) {
+      const child = e.children.find((c) => pathname === c.to || pathname.startsWith(c.to + '/'))
+      if (child) { crumbRoot = e.label; crumbLeaf = child.label; crumbTo = child.to; break }
+    } else if (pathname === e.to || (e.to !== '/' && pathname.startsWith(e.to + '/'))) {
+      crumbRoot = e.label; crumbLeaf = undefined; crumbTo = e.to; break
+    }
+  }
+  // Rollenlabel für den Nutzerblock am Schienenfuß (Anzeige; die echte Rechteprüfung
+  // bleibt serverseitig). „Büro" deckt admin/office ab, bis die 6 Rollen kommen.
+  const roleLabel = ROLE_LABEL[me?.role ?? 'office'] ?? 'Büro'
+  const userName = me?.displayName || me?.email || 'Angemeldet'
 
   return (
     // Zweitprüfung Etappe 2 (Z-20): `1fr` hat implizit `min-width: auto` — die Spalte wächst also
@@ -157,14 +258,15 @@ export default function App() {
     // nicht gefunden, weil er nur die Übersicht prüft; die breiten Tabellenseiten waren nie in
     // einer schmalen Sidebar-Ansicht gemessen worden. `minmax(0,1fr)` erlaubt der Spalte, unter
     // min-content zu schrumpfen — dann greift das `overflow-x-auto` der Tabellen-Container.
-    <div className="min-h-dvh md:grid md:grid-cols-[13rem_minmax(0,1fr)]">
+    <div className="min-h-dvh md:grid md:grid-cols-[var(--sidebar-w)_minmax(0,1fr)]">
       {/* Skip-Link (A11y): erste Tab-Station, springt an den Hauptinhalt. */}
       <a href="#hauptinhalt" className="skip-link">Zum Inhalt springen</a>
-      {/* Sidebar (Desktop) */}
-      <aside className="shell-sidebar hidden border-r border-(--color-line) bg-(--color-surface-raised) p-3 md:block">
-        <div className="mb-6 flex items-center gap-2 px-1">
-          <span className="plakette text-(--color-accent)" aria-hidden="true">WM</span>
-          <span className="font-semibold">Wartungsmanager</span>
+      {/* Navigationsschiene (Desktop) — immer dunkel (nav-rail), pinnt auf Viewport-Höhe,
+          Nutzerblock/Steuerung sinken per mt-auto an den Fuß. */}
+      <aside className="nav-rail shell-sidebar hidden bg-(--nav-bg) p-3 text-(--nav-text) md:flex md:flex-col md:sticky md:top-0 md:h-dvh md:overflow-y-auto">
+        <div className="mb-6 flex min-w-0 items-center gap-2 px-1">
+          <span className="plakette shrink-0 text-(--nav-brand)" aria-hidden="true">WM</span>
+          <span className="min-w-0 truncate text-sm font-semibold text-(--nav-brand)">Wartungsmanager</span>
         </div>
         <nav className="space-y-1" aria-label="Hauptnavigation">
           {entries.map((e) => isGroup(e) ? (
@@ -179,20 +281,56 @@ export default function App() {
             </NavLink>
           ))}
         </nav>
-        <button
-          onClick={() => setDark(!dark)}
-          aria-pressed={dark}
-          className="mt-8 w-full rounded border border-(--color-line) px-3 py-2 text-sm text-(--color-ink-muted) hover:text-(--color-ink)"
-        >
-          {dark ? 'Helles Design' : 'Dunkles Design'}
-        </button>
-        <button
-          onClick={() => void logout()}
-          className="mt-2 w-full rounded border border-(--color-line) px-3 py-2 text-sm text-(--color-ink-muted) hover:text-(--color-ink)"
-        >
-          Abmelden
-        </button>
+
+        {/* Fuß der Schiene: Nutzerblock (Anzeige) + Design-Umschalter + Abmelden. */}
+        <div className="mt-auto pt-6">
+          <div className="mb-3 border-t border-(--nav-line) pt-3">
+            <div className="truncate px-1 text-sm font-medium text-(--nav-text-active)">{userName}</div>
+            <div className="px-1 text-2xs text-(--nav-text)">{roleLabel} · {me?.orgName}</div>
+          </div>
+          <button
+            onClick={() => setDark(!dark)}
+            aria-pressed={dark}
+            className="flex w-full items-center gap-2 rounded-(--radius-md) px-3 py-2 text-sm text-(--nav-text) hover:bg-(--nav-bg-hover) hover:text-(--nav-text-active)"
+          >
+            {dark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+            {dark ? 'Helles Design' : 'Dunkles Design'}
+          </button>
+          <button
+            onClick={() => void logout()}
+            className="mt-1 flex w-full items-center gap-2 rounded-(--radius-md) px-3 py-2 text-sm text-(--nav-text) hover:bg-(--nav-bg-hover) hover:text-(--nav-text-active)"
+          >
+            <LogOut size={16} aria-hidden="true" />
+            Abmelden
+          </button>
+        </div>
       </aside>
+
+      {/* Inhaltsspalte: Kopfzeile (Breadcrumb + Suche) über dem Hauptinhalt. min-w-0,
+          damit breite Tabellen in ihrem Container scrollen statt die Seite zu sprengen. */}
+      <div className="flex min-w-0 flex-col">
+      {/* Kopfzeile (Desktop): Breadcrumb links, Command-Palette-Auslöser rechts (Konzept). */}
+      <header className="sticky top-0 z-(--z-sticky) hidden h-(--topbar-h) items-center gap-4 border-b border-(--color-line) bg-(--color-surface-raised) px-6 md:flex">
+        <nav aria-label="Brotkrumen" className="flex min-w-0 items-center gap-2 text-sm">
+          <NavLink to={crumbTo} className="truncate text-(--color-ink-muted) hover:text-(--color-ink)">{crumbRoot}</NavLink>
+          {crumbLeaf && (<>
+            <span aria-hidden="true" className="text-(--color-ink-muted) opacity-60">/</span>
+            <span aria-current="page" className="truncate font-semibold text-(--color-ink)">{crumbLeaf}</span>
+          </>)}
+        </nav>
+        <div className="flex-1" />
+        {/* Command Palette öffnen (⌘K/„/"). Sucht & springt; rollengefiltert. */}
+        <button
+          type="button"
+          onClick={() => setPaletteOpen(true)}
+          data-testid="shell-command-open"
+          className="flex h-8 w-72 max-w-[40vw] items-center gap-2 rounded-(--radius-md) border border-(--color-line) bg-(--color-surface) px-3 text-left text-sm text-(--color-ink-muted) hover:border-(--border-strong)"
+        >
+          <Search size={15} aria-hidden="true" />
+          <span className="flex-1 truncate">Kunde, Anlage, Auftrag …</span>
+          <kbd className="rounded border border-(--color-line) px-1.5 py-0.5 font-mono text-2xs">⌘K</kbd>
+        </button>
+      </header>
 
       <main id="hauptinhalt" tabIndex={-1} className="shell-main p-4 pb-20 md:p-8 md:pb-8 focus:outline-none">
         {offline.text && (
@@ -240,13 +378,13 @@ export default function App() {
           <Route path="plan" element={<Plan />} />
           <Route path="techniker" element={<NurBuero><Techniker /></NurBuero>} />
           <Route path="einsatzplan" element={<NurBuero><Einsatzplan /></NurBuero>} />
-          <Route path="angebote" element={<NurBuero><Angebote /></NurBuero>} />
-          <Route path="angebote/:id" element={<NurBuero><AngebotDetail /></NurBuero>} />
-          <Route path="rechnungen" element={<NurBuero><Rechnungen /></NurBuero>} />
-          <Route path="rechnungen/:id" element={<NurBuero><RechnungDetail /></NurBuero>} />
-          <Route path="offene-posten" element={<NurBuero><OffenePosten /></NurBuero>} />
-          <Route path="vertraege" element={<NurBuero><Vertraege /></NurBuero>} />
-          <Route path="vertraege/:id" element={<NurBuero><VertragDetail /></NurBuero>} />
+          <Route path="angebote" element={<NurAbrechnung><Angebote /></NurAbrechnung>} />
+          <Route path="angebote/:id" element={<NurAbrechnung><AngebotDetail /></NurAbrechnung>} />
+          <Route path="rechnungen" element={<NurAbrechnung><Rechnungen /></NurAbrechnung>} />
+          <Route path="rechnungen/:id" element={<NurAbrechnung><RechnungDetail /></NurAbrechnung>} />
+          <Route path="offene-posten" element={<NurAbrechnung><OffenePosten /></NurAbrechnung>} />
+          <Route path="vertraege" element={<NurAbrechnung><Vertraege /></NurAbrechnung>} />
+          <Route path="vertraege/:id" element={<NurAbrechnung><VertragDetail /></NurAbrechnung>} />
           <Route path="auswertungen" element={<NurBuero><Auswertungen /></NurBuero>} />
           <Route path="lager" element={<NurBuero><Lager /></NurBuero>} />
           <Route path="lager/:id" element={<NurBuero><LagerDetail /></NurBuero>} />
@@ -255,11 +393,14 @@ export default function App() {
           <Route path="protokoll/:protocolId" element={<Protokoll />} />
           <Route path="chancen" element={<Verkaufschancen />} />
           <Route path="einstellungen" element={<Einstellungen />} />
+          {/* Design-Phase 0: interne Primitive-Vorschau (nicht in der Navigation). */}
+          <Route path="ui-preview" element={<UiPreview />} />
           {/* Prüfbefund: Es gab KEINE Catch-all-Route — ein Tippfehler in der URL
               rendert sonst eine leere Shell ohne jede Rückmeldung. */}
           <Route path="*" element={<SeiteNichtGefunden />} />
         </Routes>
       </main>
+      </div>
 
       {/* Bottom-Tabs (Mobil) — Bereiche wie in der Sidebar; Unterseiten über die Tab-Leiste oben. */}
       <nav aria-label="Hauptnavigation (mobil)"
@@ -285,6 +426,13 @@ export default function App() {
           )
         })}
       </nav>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        commands={paletteCommands}
+        placeholder="Kunde, Anlage, Auftrag, Seriennummer …"
+      />
     </div>
   )
 }

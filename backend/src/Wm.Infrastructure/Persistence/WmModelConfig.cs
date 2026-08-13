@@ -282,6 +282,8 @@ internal static class WmModelConfig
     {
         [UserRole.Admin] = "admin", [UserRole.Office] = "office",
         [UserRole.Technician] = "technician",
+        [UserRole.Geschaeftsfuehrer] = "geschaeftsfuehrer",
+        [UserRole.Disponent] = "disponent", [UserRole.Kunde] = "kunde",
     };
     private static readonly Dictionary<QuoteStatus, string> QuoteStatusMap = new()
     {

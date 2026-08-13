@@ -21,7 +21,7 @@ public static class QuoteEndpoints
 {
     public static void MapQuoteEndpoints(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api/v1/quotes").RequireAuthorization("office");
+        var api = app.MapGroup("/api/v1/quotes").RequireAuthorization("billing");
 
         api.MapGet("/", async (int? page, int? pageSize, QuoteRepository repo, CancellationToken ct) =>
         {

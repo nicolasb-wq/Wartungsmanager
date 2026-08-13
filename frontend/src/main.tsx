@@ -2,6 +2,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+// Marken-Headline Archivo (Design-Phase 0) — self-hosted via @fontsource (kein Google-CDN,
+// DSGVO-/Offline-sicher). Nur die für Überschriften genutzten Schnitte laden.
+import '@fontsource/archivo/600.css'
+import '@fontsource/archivo/700.css'
+import '@fontsource/archivo/800.css'
 import './index.css'
 import App from './App'
 import TerminVerschieben from './pages/TerminVerschieben'

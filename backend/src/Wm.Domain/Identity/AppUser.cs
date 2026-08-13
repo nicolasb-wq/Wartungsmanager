@@ -2,7 +2,11 @@ using Wm.Domain.Common;
 
 namespace Wm.Domain.Identity;
 
-public enum UserRole { Admin, Office, Technician }
+// Rollen (Konzept, 6 Stück). Reihenfolge/Bestand der ersten drei bleibt UNVERÄNDERT
+// (Admin/Office/Technician = administrator/buero/monteur in der Anzeige), damit die
+// DB-Strings, JWT-Claims und bestehende Zeilen ohne Datenmigration gültig bleiben.
+// Neu additiv: Geschaeftsfuehrer, Disponent, Kunde. Kunde ist noch ohne Rechte (Etappe B).
+public enum UserRole { Admin, Office, Technician, Geschaeftsfuehrer, Disponent, Kunde }
 
 public class AppUser : ITenantEntity
 {

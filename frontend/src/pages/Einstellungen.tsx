@@ -14,14 +14,14 @@ import { useAuth } from '../auth/AuthContext'
 import { ListSkeleton, LoadError } from '../components/ListStates'
 import { ApiError } from '../api/http/client'
 import type { CompanyProfile, DigestPreview, LegalTexts, OrgSettings, ReminderRun, UserRole, UserRow } from '../api/types'
+import { ASSIGNABLE_ROLES, ROLE_LABEL } from '../lib/roles'
 
 const PROTOKOLL_SEITE = 20
 
-const ROLLEN: { value: UserRole; label: string }[] = [
-  { value: 'admin', label: 'Administrator' },
-  { value: 'office', label: 'Büro' },
-  { value: 'technician', label: 'Techniker' },
-]
+// Vergebbare Rollen (Konzept: 6, ohne „Kunde" — noch nicht scharfgeschaltet, Etappe B).
+// Labels/Reihenfolge zentral aus lib/roles, damit Shell und Verwaltung nie auseinanderlaufen.
+const ROLLEN: { value: UserRole; label: string }[] =
+  ASSIGNABLE_ROLES.map((value) => ({ value, label: ROLE_LABEL[value] }))
 
 export default function Einstellungen() {
   const { isAdmin, isOffice } = useAuth()
