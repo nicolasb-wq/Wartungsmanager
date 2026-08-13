@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Wm.Domain.Common;
 using Wm.Domain.Crm;
 using Wm.Infrastructure.Tenancy;
 
@@ -153,14 +154,22 @@ public sealed class ContractBillingTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         // Review-Fix F1: Start am 31. — der nächste Termin darf nicht bei 28. „hängenbleiben",
         // sondern rastet wieder auf den 31. ein, wo der Monat es zulässt (kein 13. Monat).
+        // V2-B6: Startdatum RELATIV zu heute (31.01. des laufenden Jahres) statt hartkodiert 2025 —
+        // bleibt im Aktivierungsfenster [heute-18M, heute+12M] (ContractEndpoints), statt mit
+        // fortschreitender Zeit daraus zu fallen und den Test ohne echten Grund rot zu färben.
         var (client, orgId) = await RegisterAsync();
         var customerId = await SeedCustomer(orgId);
-        var id = await ActivateContract(client, customerId, 12, "monthly", 5000, false, null, new DateOnly(2025, 1, 31));
+        var jan31 = new DateOnly(WmZone.Today().Year, 1, 31);
+        // Feb-Ende leapjahrsicher (28. oder 29., je nach Jahr); März hat immer 31.
+        var febEnd = new DateOnly(jan31.Year, 2, 1).AddMonths(1).AddDays(-1);
+        var mar31 = new DateOnly(jan31.Year, 3, 31);
+        static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var id = await ActivateContract(client, customerId, 12, "monthly", 5000, false, null, jan31);
 
         await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { });
-        Assert.Equal("2025-02-28", (await Get(client, id)).GetProperty("nextInvoiceOn").GetString());
+        Assert.Equal(Iso(febEnd), (await Get(client, id)).GetProperty("nextInvoiceOn").GetString());
         await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { });
-        Assert.Equal("2025-03-31", (await Get(client, id)).GetProperty("nextInvoiceOn").GetString());   // NICHT 03-28
+        Assert.Equal(Iso(mar31), (await Get(client, id)).GetProperty("nextInvoiceOn").GetString());   // NICHT Feb-Ende (drift-free)
     }
 
     [Fact]
