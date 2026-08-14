@@ -33,4 +33,16 @@ public static class WmZone
 
     /// <summary>Heutiges Datum in Europe/Berlin.</summary>
     public static DateOnly Today() => LocalDate(DateTimeOffset.UtcNow);
+
+    /// <summary>Der UTC-Zeitpunkt, zu dem in Europe/Berlin der 1. Januar 00:00 Uhr des
+    /// angegebenen Jahres beginnt. Damit lassen sich Jahres-Filter auf gespeicherte
+    /// UTC-Zeitpunkte (z. B. CreatedAt/CompletedAt) am BERLINER Kalenderjahr ausrichten statt
+    /// am UTC-Jahr — sonst zählte ein Beleg aus der ersten Nachtstunde des 1.1. (Berlin) noch
+    /// ins Vorjahr. Fällt die Zeitzone aus (fehlendes tzdata), ist der Offset 0 ⇒ UTC-Grenze
+    /// wie zuvor (konsistenter Rückfall, kein Crash).</summary>
+    public static DateTimeOffset YearStartUtc(int year)
+    {
+        var berlinMidnight = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
+        return new DateTimeOffset(berlinMidnight, Berlin.GetUtcOffset(berlinMidnight)).ToUniversalTime();
+    }
 }

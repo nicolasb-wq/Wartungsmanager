@@ -18,10 +18,20 @@ jobs:
       # UtcDateTime) — sonst UTC-vs-Berlin-Tagesdrift (P-01/V2-3/V2-12).
       - name: Muster-Wächter (Zeitzone)
         run: |
-          HITS=$(grep -rnE 'FromDateTime\([^)]*UtcDateTime' backend/src --include=*.cs | grep -v '//' || true)
+          # Erkennt UTC-statt-Berlin-Kalendertag über die bekannten Schreibweisen der Fehler-
+          # FAMILIE (P-01): FromDateTime(...UtcDateTime), DateOnly.FromDateTime(DateTime.UtcNow/Now)
+          # und das Ableiten von Kalenderteilen aus (Utc)Now (.Year/.Month/.Day/.Date). Vorher fing
+          # der Wächter nur die erste Schreibweise — die anderen zwei lebten unbemerkt im Code.
+          PAT='FromDateTime\([^)]*UtcDateTime|DateOnly\.FromDateTime\([[:space:]]*DateTime\.(UtcNow|Now)|\.(UtcNow|Now)\.(Year|Month|Day|Date)'
+          # Selbsttest: der Wächter darf nicht unbemerkt verstummen (Regex kaputt) — analog mailtx-guard.
+          echo 'var y = DateTime.UtcNow.Year;' | grep -qE "$PAT" \
+            || { echo "::error::Zeitzonen-Wächter-Selbsttest fehlgeschlagen — der Wächter erkennt seinen Beispiel-Verstoß nicht mehr."; exit 1; }
+          # NUR echte Kommentarzeilen (Inhalt beginnt mit // bzw. ///) überspringen — nicht jede
+          # Zeile mit einem // irgendwo, sonst maskiert ein Trailing-Kommentar einen echten Verstoß.
+          HITS=$(grep -rnE "$PAT" backend/src --include=*.cs | grep -vE ':[0-9]+:[[:space:]]*//' || true)
           if [ -n "$HITS" ]; then
             echo "$HITS"
-            echo "::error::UTC-statt-Berlin-Kalendertag gefunden — WmZone.LocalDate(...) verwenden (V2-3/V2-12)."
+            echo "::error::UTC-statt-Berlin-Kalendertag gefunden — WmZone.Today()/LocalDate(...)/YearStartUtc(...) verwenden (P-01/V2-3/V2-12)."
             exit 1
           fi
       # (2) Kein Mail-Versand innerhalb einer DB-Transaktion (V2-8/V2-B3): ein SMTP-

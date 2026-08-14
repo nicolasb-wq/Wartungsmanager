@@ -163,7 +163,7 @@ public static class ProtocolEndpoints
             // completedOn fließt in plan.last_completed_on → Basis der Folge-Fälligkeit.
             // Fehlt das Feld, ist es default(0001-01-01); ein Zukunftsdatum verschöbe
             // den Zyklus. Beides abweisen (Backdatieren auf ein reales Datum bleibt erlaubt).
-            if (req.CompletedOn == default || req.CompletedOn > DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1)))
+            if (req.CompletedOn == default || req.CompletedOn > Wm.Infrastructure.Common.WmTime.Today().AddDays(1))
                 return Validator.Single("completedOn", "Abschlussdatum fehlt oder liegt in der Zukunft.");
             // Signatur ist eine PNG-Data-URL; der Renderer deckelt bei 2 MB Bilddaten
             // (ADR-0009). Hier die Rohlänge begrenzen, damit keine Riesenblobs in die DB

@@ -13,7 +13,9 @@ public static class ReportsEndpoints
         app.MapGet("/api/v1/reports/yearly", async (
             int? year, ReportsRepository repo, CancellationToken ct) =>
         {
-            var y = year ?? DateTime.UtcNow.Year;
+            // Standardjahr = laufendes Jahr im BERLINER Kalender (P-01), nicht im UTC-Jahr —
+            // sonst zeigte der Bericht in der ersten Nachtstunde des 1.1. noch das Vorjahr.
+            var y = year ?? Wm.Infrastructure.Common.WmTime.Today().Year;
             // Plausible Grenzen, damit keine Unsinns-Jahre die Query fluten.
             if (y is < 2000 or > 2100)
                 return Results.Problem(statusCode: StatusCodes.Status422UnprocessableEntity,
