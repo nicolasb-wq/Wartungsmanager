@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Wm.Domain.Common;
 using Wm.Domain.Crm;
 using Wm.Infrastructure.Tenancy;
 
@@ -36,7 +37,8 @@ public sealed class ContractPdfEndpointTests(PostgresFixture fx) : ApiTestBase(f
             termMonths = 24, priceCents = 30000, billingInterval = "yearly",
             autoRenew = true, renewTermMonths = 12, noticePeriodDays = 90,
         })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        await client.PostAsJsonAsync($"/api/v1/contracts/{id}/activate", new { startOn = new DateOnly(2026, 3, 1) });
+        await client.PostAsJsonAsync($"/api/v1/contracts/{id}/activate",
+            new { startOn = new DateOnly(WmZone.Today().Year, 3, 1) });   // V2-B6: relativ, bleibt im Aktivierungsfenster
 
         var resp = await client.GetAsync($"/api/v1/contracts/{id}/pdf");
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);

@@ -43,14 +43,15 @@ public sealed class ContractBillingTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         var (client, orgId) = await RegisterAsync();
         var customerId = await SeedCustomer(orgId);
-        var start = new DateOnly(2026, 3, 1);
+        var y = WmZone.Today().Year;   // V2-B6: Basisjahr relativ ⇒ Start bleibt im Aktivierungsfenster
+        var start = new DateOnly(y, 3, 1);
         var id = await ActivateContract(client, customerId, 24, "yearly", 30000, false, null, start);
 
         var billed = await (await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { }))
             .Content.ReadFromJsonAsync<JsonElement>();
         // 24-Monats-Vertrag jährlich: nach der 1. Periode ist der nächste Termin start+12 (< Ende).
-        Assert.Equal("2027-03-01", billed.GetProperty("nextInvoiceOn").GetString());
-        Assert.Equal("2026-03-01", billed.GetProperty("lastInvoicedOn").GetString());
+        Assert.Equal($"{y + 1}-03-01", billed.GetProperty("nextInvoiceOn").GetString());
+        Assert.Equal($"{y}-03-01", billed.GetProperty("lastInvoicedOn").GetString());
 
         // Es gibt jetzt eine gestellte Rechnung über 30.000 netto + 19 % = 35.700 brutto.
         var inv = (await Invoices(client)).GetProperty("items")[0];
@@ -77,15 +78,16 @@ public sealed class ContractBillingTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         var (client, orgId) = await RegisterAsync();
         var customerId = await SeedCustomer(orgId);
-        var start = new DateOnly(2026, 1, 1);
+        var y = WmZone.Today().Year;   // V2-B6: Basisjahr relativ ⇒ Start bleibt im Aktivierungsfenster [heute-18M, heute+12M]
+        var start = new DateOnly(y, 1, 1);
         // 12-Monats-Vertrag, jährlich, Auto-Verlängerung um 12 Monate.
         var id = await ActivateContract(client, customerId, 12, "yearly", 20000, true, 12, start);
 
         var billed = await (await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { }))
             .Content.ReadFromJsonAsync<JsonElement>();
-        // Nächster Termin = Ende (2027-01-01) ⇒ Auto-Verlängerung: Ende auf 2028-01-01, weiter abrechnen.
-        Assert.Equal("2027-01-01", billed.GetProperty("nextInvoiceOn").GetString());
-        Assert.Equal("2028-01-01", billed.GetProperty("endOn").GetString());
+        // Nächster Termin = Ende (start+12M) ⇒ Auto-Verlängerung: Ende auf start+24M, weiter abrechnen.
+        Assert.Equal($"{y + 1}-01-01", billed.GetProperty("nextInvoiceOn").GetString());
+        Assert.Equal($"{y + 2}-01-01", billed.GetProperty("endOn").GetString());
     }
 
     [Fact]
@@ -93,12 +95,13 @@ public sealed class ContractBillingTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         var (client, orgId) = await RegisterAsync();
         var customerId = await SeedCustomer(orgId);
-        var start = new DateOnly(2026, 1, 1);
+        var y = WmZone.Today().Year;   // V2-B6: Basisjahr relativ ⇒ Start bleibt im Aktivierungsfenster [heute-18M, heute+12M]
+        var start = new DateOnly(y, 1, 1);
         var id = await ActivateContract(client, customerId, 24, "monthly", 5000, false, null, start);
 
         await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { });
         var c = await Get(client, id);
-        Assert.Equal("2026-02-01", c.GetProperty("nextInvoiceOn").GetString());   // +1 Monat
+        Assert.Equal($"{y}-02-01", c.GetProperty("nextInvoiceOn").GetString());   // +1 Monat
     }
 
     [Fact]
@@ -106,7 +109,8 @@ public sealed class ContractBillingTests(PostgresFixture fx) : ApiTestBase(fx)
     {
         var (client, orgId) = await RegisterAsync();
         var customerId = await SeedCustomer(orgId);
-        var start = new DateOnly(2026, 1, 1);
+        var y = WmZone.Today().Year;   // V2-B6: Basisjahr relativ ⇒ Start bleibt im Aktivierungsfenster [heute-18M, heute+12M]
+        var start = new DateOnly(y, 1, 1);
         // 12-Monats-Vertrag, jährlich, Auto-Verlängerung, +3 % Preisgleitklausel, 300 €.
         var id = (await (await client.PostAsJsonAsync("/api/v1/contracts", new
         {
@@ -120,7 +124,7 @@ public sealed class ContractBillingTests(PostgresFixture fx) : ApiTestBase(fx)
         await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { });
         var afterFirst = await Get(client, id);
         Assert.Equal(30900, afterFirst.GetProperty("priceCents").GetInt32());   // +3 % zur neuen Laufzeit
-        Assert.Equal("2028-01-01", afterFirst.GetProperty("endOn").GetString());
+        Assert.Equal($"{y + 2}-01-01", afterFirst.GetProperty("endOn").GetString());
     }
 
     [Fact]
@@ -179,7 +183,8 @@ public sealed class ContractBillingTests(PostgresFixture fx) : ApiTestBase(fx)
         // und der Job erzeugt keine Rechnung.
         var (client, orgId) = await RegisterAsync();
         var customerId = await SeedCustomer(orgId);
-        var id = await ActivateContract(client, customerId, 24, "yearly", 30000, false, null, new DateOnly(2026, 3, 1));
+        var id = await ActivateContract(client, customerId, 24, "yearly", 30000, false, null,
+            new DateOnly(WmZone.Today().Year, 3, 1));   // V2-B6: relativ
 
         var del = await client.DeleteAsync($"/api/v1/customers/{customerId}");
         Assert.Equal(HttpStatusCode.NoContent, del.StatusCode);

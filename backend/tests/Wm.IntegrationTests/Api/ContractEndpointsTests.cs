@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Wm.Domain.Common;
 using Wm.Domain.Crm;
 using Wm.Infrastructure.Tenancy;
 
@@ -48,14 +49,16 @@ public sealed class ContractEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal(36000, updated.GetProperty("priceCents").GetInt32());
 
         // Aktivieren ab einem festen Startdatum ⇒ Nummer, Start/Ende (Start + 24 Monate), erste Abrechnung = Start.
-        var start = new DateOnly(2026, 3, 1);
+        // V2-B6: Basisjahr relativ ⇒ Start bleibt im Aktivierungsfenster [heute-18M, heute+12M].
+        var y = WmZone.Today().Year;
+        var start = new DateOnly(y, 3, 1);
         var activated = await (await client.PostAsJsonAsync($"/api/v1/contracts/{id}/activate", new { startOn = start }))
             .Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("active", activated.GetProperty("status").GetString());
         Assert.Equal(1, activated.GetProperty("number").GetInt32());
-        Assert.Equal("2026-03-01", activated.GetProperty("startOn").GetString());
-        Assert.Equal("2028-03-01", activated.GetProperty("endOn").GetString());
-        Assert.Equal("2026-03-01", activated.GetProperty("nextInvoiceOn").GetString());
+        Assert.Equal($"{y}-03-01", activated.GetProperty("startOn").GetString());
+        Assert.Equal($"{y + 2}-03-01", activated.GetProperty("endOn").GetString());
+        Assert.Equal($"{y}-03-01", activated.GetProperty("nextInvoiceOn").GetString());
 
         // Nach Aktivierung ist keine Entwurfs-Bearbeitung mehr möglich (409).
         var edit = await client.PutAsJsonAsync($"/api/v1/contracts/{id}", DraftBody(customerId));
