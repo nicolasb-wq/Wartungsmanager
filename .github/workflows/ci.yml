@@ -24,6 +24,11 @@ jobs:
             echo "::error::UTC-statt-Berlin-Kalendertag gefunden — WmZone.LocalDate(...) verwenden (V2-3/V2-12)."
             exit 1
           fi
+      # (2) Kein Mail-Versand innerhalb einer DB-Transaktion (V2-8/V2-B3): ein SMTP-
+      # Roundtrip haelt sonst eine Tenant-Transaktion offen (Sperre + Doppelversand bei
+      # Commit-Fehler). Brace-genauer Scanner statt Zeilen-Grep (SendAsync ist ueberladen).
+      - name: Muster-Wächter (Mail nicht in Transaktion)
+        run: python3 backend/tools/mailtx-guard.py
       - name: NuGet-Schwachstellen-Scan (Gate)
         run: |
           OUT=$(dotnet list backend/Wartungsmanager.slnx package --vulnerable --include-transitive 2>&1)
