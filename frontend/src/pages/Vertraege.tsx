@@ -1,12 +1,13 @@
 // ADR-0076 — Wartungsverträge (Büro-only): Liste + Anlegen. Detail/Lebenszyklus in VertragDetail.
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { contractsApi, customersApi } from '../api'
 import { ApiError } from '../api/http/client'
 import { formatCents, parseEuroToCents } from '../lib/money'
 import StatusBadge from '../components/StatusBadge'
 import { EmptyState, ListSkeleton, LoadError } from '../components/ListStates'
+import { useModalA11y } from '../lib/useModalA11y'
 import { CONTRACT_STATUS_LABEL, CONTRACT_STATUS_TONE, INTERVAL_LABEL } from '../lib/contracts'
 import type { BillingInterval, ContractDetail, ContractInput } from '../api/types'
 
@@ -92,6 +93,9 @@ export function VertragForm({ initial, onClose, onSaved }: {
 }) {
   const navigate = useNavigate()
   const editing = !!initial
+  // A11y (ADR-0027): echter Dialog — Fokus-Falle, Escape schließt, Fokus-Rückgabe, aria-labelledby.
+  const dialogRef = useModalA11y<HTMLDivElement>(onClose)
+  const titleId = useId()
   const [search, setSearch] = useState('')
   const [customerId, setCustomerId] = useState<string | null>(initial?.customerId ?? null)
   const [customerName, setCustomerName] = useState(initial?.customerName ?? '')
@@ -145,9 +149,10 @@ export function VertragForm({ initial, onClose, onSaved }: {
 
   return (
     <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-(--color-surface-raised) p-5"
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId}
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-(--color-surface-raised) p-5"
         onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-semibold">{editing ? 'Vertrag bearbeiten' : 'Vertrag anlegen'}</h2>
+        <h2 id={titleId} className="text-lg font-semibold">{editing ? 'Vertrag bearbeiten' : 'Vertrag anlegen'}</h2>
 
         {/* Kunde: bei neuem Vertrag suchen/wählen; beim Bearbeiten fest. */}
         {customerId && (editing || customerName) ? (

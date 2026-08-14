@@ -1,7 +1,8 @@
 // AP 3.1 Schritt 4: Kundenliste (Suche, Pagination) + Anlege-/Bearbeiten-Formular.
 // Bewusst MVP-schlicht (Plan-Stolperfalle: UI-Perfektionismus) — Modal, Tabelle, fertig.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { useModalA11y } from '../lib/useModalA11y'
 import { Link } from 'react-router-dom'
 import { customersApi } from '../api'
 import { ApiError } from '../api/http/client'
@@ -172,7 +173,7 @@ export default function Kunden() {
           : <EmptyState
               title="Noch keine Kunden."
               hint="Lege den ersten Kunden an oder importiere die Kunden per CSV."
-              action={isOffice ? { label: 'Kunde anlegen', onClick: () => setEditing('neu') } : undefined} />
+              action={isOffice ? { label: 'Ersten Kunden anlegen', onClick: () => setEditing('neu') } : undefined} />
       )}
 
       {data && data.items.length > 0 && (
@@ -264,6 +265,10 @@ function KundenFormular(props: {
   const [form, setForm] = useState<CustomerInput>(props.initial)
   const set = (patch: Partial<CustomerInput>) => setForm({ ...form, ...patch })
   const str = (v: string) => (v.trim() === '' ? null : v)
+  // A11y (ADR-0027): echter Dialog — Fokus-Falle, Escape schließt, Fokus kehrt zum Auslöser
+  // zurück; betitelt via aria-labelledby. Nutzt die vorhandene Primitive statt eigenem Overlay.
+  const dialogRef = useModalA11y<HTMLDivElement>(props.onClose)
+  const titleId = useId()
 
   const feld = 'w-full rounded border border-(--color-line) bg-(--color-surface) px-3 py-2 text-sm'
   const label = 'mt-3 block text-sm text-(--color-ink-muted)'
@@ -271,9 +276,10 @@ function KundenFormular(props: {
   return (
     <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/40 p-4"
          onClick={props.onClose}>
-      <div className="w-full max-w-md rounded-lg bg-(--color-surface-raised) p-5"
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId}
+           className="w-full max-w-md rounded-lg bg-(--color-surface-raised) p-5"
            onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-semibold">{props.titel}</h2>
+        <h2 id={titleId} className="text-lg font-semibold">{props.titel}</h2>
 
         <label className={label}>Name *
           <input className={feld} value={form.displayName} autoFocus
