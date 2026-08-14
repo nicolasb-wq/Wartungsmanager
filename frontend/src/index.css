@@ -27,6 +27,11 @@
   --color-line:           var(--border-subtle);
   --color-accent:         var(--primary);         /* Petrol statt Signal-Orange */
   --color-accent-ink:     var(--on-primary);      /* hell: weiß · dunkel: dunkler Text auf hellem Petrol */
+  /* Text auf gesättigten Signal-/Akzentflächen (überfällig/warn/ok/…): folgt --text-inverse,
+     kippt also mit dem Farbmodus (hell: weiß auf dunkler Fläche · dunkel: dunkler Text auf
+     heller Fläche — die Status-Töne invertieren umgekehrt). Ersetzt literales `text-white`,
+     das im Dunkelmodus sonst weiß auf hellem Lachs/Amber stünde (Kontrastfehler). */
+  --color-on-strong:      var(--text-inverse);
   --color-ok:             var(--status-ok);
   --color-warn:           var(--status-due);
   --color-overdue:        var(--status-over);

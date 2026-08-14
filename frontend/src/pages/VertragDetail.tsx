@@ -165,7 +165,7 @@ export default function VertragDetail() {
           </label>
           <div className="mt-2 flex gap-2">
             <button onClick={() => cancel.mutate()} disabled={cancel.isPending} data-testid="vertrag-kuendigen-bestaetigen"
-              className="rounded bg-(--color-warn) px-3 py-2 text-sm font-medium text-white disabled:opacity-40">
+              className="rounded bg-(--color-warn) px-3 py-2 text-sm font-medium text-(--color-on-strong) disabled:opacity-40">
               {cancel.isPending ? 'Wird gekündigt …' : c.status === 'draft' ? 'Verwerfen' : 'Kündigen'}
             </button>
             <button onClick={() => setKuendigenOffen(false)}

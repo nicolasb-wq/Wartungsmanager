@@ -224,7 +224,7 @@ export default function KundenDetail() {
                 'Dieser Schritt kann NICHT rückgängig gemacht werden.'
               )) anonymize.mutate()
             }}
-            className="mt-3 rounded border border-(--color-overdue) px-3 py-1.5 text-sm font-medium text-(--color-overdue) hover:bg-(--color-overdue) hover:text-white disabled:opacity-40">
+            className="mt-3 rounded border border-(--color-overdue) px-3 py-1.5 text-sm font-medium text-(--color-overdue) hover:bg-(--color-overdue) hover:text-(--color-on-strong) disabled:opacity-40">
             {anonymize.isPending ? 'Anonymisiere …' : 'Kunde DSGVO-anonymisieren'}
           </button>
           {anonymize.isError && (

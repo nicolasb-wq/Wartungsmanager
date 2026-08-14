@@ -124,14 +124,14 @@ export default function Protokoll() {
 function SyncBanner({ sync }: { sync: SyncStatus }) {
   if (sync.error) {
     return (
-      <p role="alert" className="mt-1 rounded bg-(--color-overdue) px-2 py-1 text-xs font-medium text-white">
+      <p role="alert" className="mt-1 rounded bg-(--color-overdue) px-2 py-1 text-xs font-medium text-(--color-on-strong)">
         {sync.error}
       </p>
     )
   }
   if (!sync.online) {
     return (
-      <p role="status" className="mt-1 rounded bg-(--color-warn) px-2 py-1 text-xs font-medium text-white">
+      <p role="status" className="mt-1 rounded bg-(--color-warn) px-2 py-1 text-xs font-medium text-(--color-on-strong)">
         ○ Offline — {sync.pending} Änderung(en) lokal gesichert, werden bei Verbindung gesendet.
       </p>
     )
@@ -186,7 +186,7 @@ function PruefpunktKarte(props: {
   // Große Touch-Ziele (AP 7.2 Schritt 3) — min. 44px Höhe
   const btn = (aktiv: boolean, farbe: string) =>
     `min-h-11 flex-1 rounded-lg border text-sm font-semibold ${aktiv
-      ? `${farbe} text-white border-transparent`
+      ? `${farbe} text-(--color-on-strong) border-transparent`
       : 'border-(--color-line) text-(--color-ink-muted)'}`
 
   return (
@@ -363,7 +363,7 @@ function MangelDialog(props: {
               <div key={p.id} className="relative">
                 <img src={p.url} alt="Mangelfoto" className="h-20 w-20 rounded border border-(--color-line) object-cover" />
                 <button aria-label="Foto entfernen" onClick={() => removePhoto(p.id)}
-                  className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-(--color-overdue) text-xs font-bold text-white">
+                  className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-(--color-overdue) text-xs font-bold text-(--color-on-strong)">
                   ×
                 </button>
               </div>
@@ -376,7 +376,7 @@ function MangelDialog(props: {
           <button
             disabled={description.trim() === '' || photoBusy}
             onClick={() => props.onSave({ description: description.trim(), severity, repairRecommended: repair })}
-            className="min-h-11 flex-1 rounded bg-(--color-overdue) text-sm font-semibold text-white disabled:opacity-40">
+            className="min-h-11 flex-1 rounded bg-(--color-overdue) text-sm font-semibold text-(--color-on-strong) disabled:opacity-40">
             Mangel speichern
           </button>
         </div>

@@ -112,7 +112,7 @@ function Datenaufbewahrung() {
                   + 'Alle personenbezogenen Daten werden unwiderruflich entfernt.'))
                   anonymize.mutate(c.id)
               }}
-              className="rounded border border-(--color-overdue) px-2 py-1 text-xs font-medium text-(--color-overdue) hover:bg-(--color-overdue) hover:text-white disabled:opacity-40">
+              className="rounded border border-(--color-overdue) px-2 py-1 text-xs font-medium text-(--color-overdue) hover:bg-(--color-overdue) hover:text-(--color-on-strong) disabled:opacity-40">
               Anonymisieren
             </button>
           </li>
@@ -1141,7 +1141,7 @@ function BetriebLoeschen() {
                 <button type="button" onClick={() => beantragen.mutate()}
                   disabled={eingabe.trim() !== stand.orgName || beantragen.isPending}
                   data-testid="loeschung-bestaetigen"
-                  className="min-h-11 rounded bg-(--color-overdue) px-3 py-2 text-sm font-semibold text-white disabled:opacity-40">
+                  className="min-h-11 rounded bg-(--color-overdue) px-3 py-2 text-sm font-semibold text-(--color-on-strong) disabled:opacity-40">
                   {beantragen.isPending ? 'Wird beantragt …' : `In ${stand.graceDays} Tagen löschen`}
                 </button>
                 <button type="button" onClick={() => { setOffen(false); setEingabe('') }}
