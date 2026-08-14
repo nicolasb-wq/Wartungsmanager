@@ -67,7 +67,7 @@ export default function Lager() {
                   !m.active ? 'opacity-50' : ''}`}>
                   <td className="p-2">
                     <Link to={`/lager/${m.id}`} className="font-medium text-(--color-accent) hover:underline">{m.name}</Link>
-                    {m.isLow && <span className="ml-2 rounded-full bg-(--color-overdue) px-2 py-0.5 text-xs font-medium text-white">nachbestellen</span>}
+                    {m.isLow && <span className="ml-2 rounded-full bg-(--color-overdue) px-2 py-0.5 text-xs font-medium text-(--color-on-strong)">nachbestellen</span>}
                     {!m.active && <span className="ml-2 text-xs text-(--color-ink-muted)">(ausgemustert)</span>}
                   </td>
                   <td className={`p-2 text-right tabular-nums ${m.isLow ? 'font-semibold text-(--color-overdue)' : ''}`}>
