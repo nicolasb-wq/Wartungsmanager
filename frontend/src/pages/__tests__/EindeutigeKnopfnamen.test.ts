@@ -21,9 +21,13 @@ import { join } from 'node:path'
 
 const SEITEN = join(new URL('../', import.meta.url).pathname)
 
-/** Beschriftungen aus `action={{ label: '…' }}` (EmptyState/LoadError). */
+/** Beschriftungen aus `action={{ label: '…' }}` (EmptyState/LoadError) — inklusive der
+ *  Ternary-Form `action={cond ? { label: '…' } : …}`. Ohne den Ternary-Zweig blieb ein
+ *  Leerzustands-Knopf wie Kunden `action={isOffice ? { label: 'Kunde anlegen' }}` unsichtbar,
+ *  und die Dubletten-Prüfung lief für diese Seite faktisch leer. `[^{}]*` überspringt eine
+ *  etwaige Bedingung, ohne über einen Objekt-/Ausdrucks-Block hinauszulaufen. */
 function leerzustandsLabels(quelle: string): string[] {
-  return [...quelle.matchAll(/action=\{\{\s*label:\s*'([^']+)'/g)].map((m) => m[1])
+  return [...quelle.matchAll(/action=\{[^{}]*\{\s*label:\s*'([^']+)'/g)].map((m) => m[1])
 }
 
 /** Ende des öffnenden Tags ab `von` — mit Klammer- und Anführungszeichen-Tiefe.
