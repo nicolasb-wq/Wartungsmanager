@@ -18,8 +18,9 @@ import { ASSIGNABLE_ROLES, ROLE_LABEL } from '../lib/roles'
 
 const PROTOKOLL_SEITE = 20
 
-// Vergebbare Rollen (Konzept: 6, ohne „Kunde" — noch nicht scharfgeschaltet, Etappe B).
-// Labels/Reihenfolge zentral aus lib/roles, damit Shell und Verwaltung nie auseinanderlaufen.
+// Vergebbare Rollen (Konzept: 6, inkl. „Kunde" seit Etappe B — verlangt beim Anlegen eine
+// Kundenauswahl, siehe unten). Labels/Reihenfolge zentral aus lib/roles, damit Shell und
+// Verwaltung nie auseinanderlaufen.
 const ROLLEN: { value: UserRole; label: string }[] =
   ASSIGNABLE_ROLES.map((value) => ({ value, label: ROLE_LABEL[value] }))
 

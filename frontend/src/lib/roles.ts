@@ -12,9 +12,10 @@ export const ROLE_LABEL: Record<UserRole, string> = {
   kunde: 'Kunde',
 }
 
-// In der Benutzerverwaltung vergebbare Rollen (Reihenfolge = Anzeige). „Kunde" fehlt
-// bewusst — die Rolle existiert im Modell, ist aber noch nicht scharfgeschaltet (Etappe B:
-// eigene Datenbegrenzung). Der Server weist ein „kunde" beim Anlegen/Ändern ebenfalls ab.
+// In der Benutzerverwaltung vergebbare Rollen (Reihenfolge = Anzeige). „Kunde" ist seit
+// Etappe B scharfgeschaltet (Kundenportal): Der Zugang wird auf EINEN Kunden begrenzt, daher
+// verlangt die Verwaltung beim Anlegen eines „kunde" zusätzlich eine Kundenauswahl (customerId)
+// und der Server lehnt ein „kunde" ohne gültigen Kundenbezug ab (UserEndpoints/UserService).
 export const ASSIGNABLE_ROLES: readonly UserRole[] = [
   'geschaeftsfuehrer', 'disponent', 'office', 'technician', 'kunde', 'admin',
 ]
