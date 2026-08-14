@@ -66,8 +66,13 @@ public sealed class ReportsRepository(WmDbContext ctx)
             }
 
             // ---- Angebote (im Jahr erstellt) ----
-            var yearStart = new DateTimeOffset(year, 1, 1, 0, 0, 0, TimeSpan.Zero);
-            var yearEnd = yearStart.AddYears(1);
+            // Jahres-Grenzen als UTC-Zeitpunkte des BERLINER Kalenderjahres (P-01): CreatedAt/
+            // CompletedAt sind gespeicherte UTC-Instants. Am UTC-Jahr ausgerichtet (vorher
+            // DateTimeOffset(..., TimeSpan.Zero)) zählte ein Beleg aus der ersten Nachtstunde des
+            // 1.1. (Berlin) noch ins Vorjahr — inkonsistent zum Umsatz, der über das Berliner
+            // Zahldatum (PaidOn) läuft. Eine Quelle: WmTime/WmZone.
+            var yearStart = Wm.Infrastructure.Common.WmTime.YearStartUtc(year);
+            var yearEnd = Wm.Infrastructure.Common.WmTime.YearStartUtc(year + 1);
             var quotes = await ctx.Quotes.AsNoTracking()
                 .Select(q => new
                 {

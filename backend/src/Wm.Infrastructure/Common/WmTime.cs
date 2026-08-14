@@ -22,4 +22,7 @@ public static class WmTime
 
     /// <summary>Der lokale (Berliner) Kalendertag, auf den dieser Zeitpunkt fällt.</summary>
     public static DateOnly LocalDate(DateTimeOffset instant) => Wm.Domain.Common.WmZone.LocalDate(instant);
+
+    /// <summary>UTC-Beginn des Berliner Kalenderjahres (für Jahres-Filter auf UTC-Zeitpunkte).</summary>
+    public static DateTimeOffset YearStartUtc(int year) => Wm.Domain.Common.WmZone.YearStartUtc(year);
 }

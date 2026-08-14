@@ -1,3 +1,4 @@
+using Wm.Domain.Common;
 using Wm.Domain.Maintenance;
 using Wm.Domain.Messaging;
 using TaskStatus = Wm.Domain.Maintenance.TaskStatus;
@@ -61,6 +62,30 @@ public static class ZeitzonenGrenzeTests
 
             // Termin liegt im Fenster [heute, heute+7) ⇒ das Büro soll nachfassen.
             Assert.Equal(1, d.UnconfirmedNext7Days);
+        }),
+
+        // --- Jahres-Auswertung: WmZone.YearStartUtc richtet Jahres-Filter am BERLINER
+        //     Kalenderjahr aus (P-01). Belege der ersten Nachtstunde des 1.1. dürfen nicht
+        //     ins Vorjahr rutschen. Die Assertions schlagen fehl, wenn YearStartUtc auf die
+        //     alte UTC-Mitternachtsgrenze (new DateTimeOffset(year,1,1,…,Zero)) zurückfällt. ---
+        ("YearStartUtc: die Jahresgrenze ist auf den Berliner 1.1. 00:00 zurückführbar", () =>
+        {
+            // Rundlauf ist tzdata-unabhängig: der zurückgegebene UTC-Zeitpunkt fällt in Berlin
+            // auf den 1.1., und eine Stunde früher noch auf den 31.12. des Vorjahres.
+            Assert.Equal(new DateOnly(2026, 1, 1), WmZone.LocalDate(WmZone.YearStartUtc(2026)));
+            Assert.Equal(new DateOnly(2025, 12, 31), WmZone.LocalDate(WmZone.YearStartUtc(2026).AddHours(-1)));
+        }),
+
+        ("YearStartUtc: Beleg am 1.1. 00:30 Berlin (Winter) zählt ins neue Jahr, nicht ins Vorjahr", () =>
+        {
+            // 1.1.2026 00:30 Berliner Zeit (Winter, CET = UTC+01:00) = 31.12.2025 23:30 UTC.
+            var berlinNeujahrFrueh = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 30, 0), TimeSpan.FromHours(1));
+            Assert.Equal(new DateOnly(2026, 1, 1), WmZone.LocalDate(berlinNeujahrFrueh));   // ist wirklich Berliner 1.1.
+            // Mit korrekter Berliner Grenze liegt der Beleg im Fenster [2026, 2027) — mit der
+            // alten UTC-Grenze (2026-01-01T00:00Z) läge derselbe Instant (23:30 UTC am 31.12.)
+            // NOCH im Jahr 2025 und dieser Vergleich schlüge fehl.
+            Assert.True(berlinNeujahrFrueh >= WmZone.YearStartUtc(2026));
+            Assert.True(berlinNeujahrFrueh < WmZone.YearStartUtc(2027));
         }),
     };
 }
