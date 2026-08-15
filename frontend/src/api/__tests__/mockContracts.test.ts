@@ -51,6 +51,20 @@ describe('mockContracts Lebenszyklus', () => {
     expect(b2.nextInvoiceOn).toBeNull()      // Ende erreicht, keine Verlängerung
   })
 
+  it('driftfreie Monatsabrechnung: Start am 31. rastet aufs Monatsende, nicht in den Folgemonat', async () => {
+    // Parität zu ContractMath (Backend, F1/V2-B6): ein monatlicher Vertrag ab dem 31. rechnet
+    // Feb 28 (2026 kein Schaltjahr) und dann Mär 31 ab — NIE 03-03 (Überlauf). Vorher lief die
+    // Mock-Vorschau (addMonths via setUTCMonth) über und wich damit vom Server ab.
+    const api = neu()
+    const c = await api.create({ ...basis, termMonths: 24, billingInterval: 'monthly' })
+    const a = await api.activate(c.id, '2026-01-31')
+    expect(a.nextInvoiceOn).toBe('2026-01-31')   // erste Periode = Start
+    const b1 = await api.billNow(c.id)
+    expect(b1.nextInvoiceOn).toBe('2026-02-28')   // NICHT 2026-03-03
+    const b2 = await api.billNow(c.id)
+    expect(b2.nextInvoiceOn).toBe('2026-03-31')   // driftfrei vom Start, wieder Monatsende
+  })
+
   it('Auto-Verlängerung verlängert das Ende statt zu stoppen', async () => {
     const api = neu()
     const c = await api.create({ ...basis, termMonths: 12, autoRenew: true, renewTermMonths: 12 })
