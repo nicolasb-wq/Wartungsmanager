@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Wm.Domain.Common;
 using Wm.Domain.Crm;
@@ -72,6 +73,31 @@ public sealed class ContractBillingTests(PostgresFixture fx) : ApiTestBase(fx)
         // Nichts mehr abzurechnen ⇒ 422.
         var third = await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, third.StatusCode);
+    }
+
+    [Fact]
+    public async Task Jetzt_abrechnen_datiert_die_Rechnung_auf_heute_nicht_in_die_Zukunft()
+    {
+        // MED-1: „Jetzt abrechnen" darf eine noch NICHT fällige Periode vorab fakturieren (der
+        // abgedeckte Zeitraum liegt dann in der Zukunft) — aber das RECHNUNGSDATUM ist der
+        // Ausstellungstag (heute), nie ein Zukunftsdatum. Sonst trüge ein reales, fortlaufend
+        // nummeriertes Beleg ein Datum in der Zukunft (GoBD-Verstoß: falsches Steuerjahr im
+        // Export, Nummer außer der Reihe).
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var heute = WmZone.Today();
+        var future = heute.AddMonths(2);   // Vertragsbeginn in der Zukunft ⇒ NextInvoiceOn in der Zukunft
+        var id = await ActivateContract(client, customerId, 24, "yearly", 30000, false, null, future);
+
+        var resp = await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { });
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        await using var ctx = Fx.CreateContext(new TenantContext { OrganizationId = orgId });
+        var inv = await TestData.InTx(ctx, () => ctx.Invoices.SingleAsync(i => i.SourceContractId == id));
+        Assert.Equal(heute, inv.IssuedOn);                 // Rechnungsdatum = heute, NICHT der Zukunftsstart
+        Assert.True(inv.DueOn < future,                    // Fälligkeit ist von heute abgeleitet, nicht vom Zukunftsdatum
+            $"DueOn {inv.DueOn} sollte vor dem Zukunftsdatum {future} liegen (heute+Zahlungsziel).");
+        Assert.Equal(future, inv.BilledPeriodStart);       // abgedeckte Periode bleibt die Zukunft (Idempotenz-Schlüssel)
     }
 
     [Fact]
