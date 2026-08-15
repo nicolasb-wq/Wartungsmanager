@@ -74,7 +74,14 @@ public sealed class ContractBillingService(
     /// Idempotent: läuft der Job mehrfach, ändert sich nach dem ersten Mal nichts mehr.</summary>
     public Task<int> ExpireEndedAsync(DateOnly today, CancellationToken ct = default)
         => ctx.InTxAsync(() => ctx.ServiceContracts
-            .Where(c => c.Status == ContractStatus.Active && c.EndOn != null && c.EndOn < today)
+            // Nur Verträge auslaufen lassen, die NICHTS mehr schulden. Ein durch einen verzögerten
+            // Job (Ausfall über Tage) noch nicht fakturierter Schlusszeitraum (NextInvoiceOn ≤ heute)
+            // würde sonst zuerst „ausgelaufen" und dann von der Fällig-Auswahl (Status==Active)
+            // übersprungen — die letzte Rechnung ginge STILL verloren (Umsatzverlust). Erst fertig
+            // abrechnen (NextInvoiceOn wird beim Abrechnen der Schlussperiode null bzw. rückt in die
+            // Zukunft), dann auslaufen. Der Regelbetrieb (täglicher Lauf) ist nicht betroffen.
+            .Where(c => c.Status == ContractStatus.Active && c.EndOn != null && c.EndOn < today
+                && (c.NextInvoiceOn == null || c.NextInvoiceOn > today))
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, ContractStatus.Expired), ct), ct);
 
     /// <summary>„Jetzt abrechnen" (manuell): rechnet die anstehende Periode eines aktiven Vertrags sofort ab,

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Wm.Domain.Common;
 using Wm.Domain.Crm;
 using Wm.Infrastructure.Tenancy;
@@ -211,5 +212,43 @@ public sealed class ContractBillingTests(PostgresFixture fx) : ApiTestBase(fx)
 
         var resp = await client.PostAsJsonAsync($"/api/v1/contracts/{id}/invoice", new { });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+    }
+
+    /// <summary>Läuft der Abrechnungsjob (RunDueAsync) den ContractBillingService im Tenant-Scope,
+    /// so wie es der Nightly-Job tut.</summary>
+    private async Task RunContractBillingJob(Guid orgId)
+    {
+        using var scope = Factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().OrganizationId = orgId;
+        await scope.ServiceProvider.GetRequiredService<Wm.Infrastructure.Billing.ContractBillingService>()
+            .RunDueAsync(WmZone.Today());
+    }
+
+    [Fact]
+    public async Task Verzoegerter_Job_rechnet_Schlussperiode_ab_bevor_der_Vertrag_auslaeuft()
+    {
+        // Prüfbefund: ExpireEndedAsync lief VOR der Fällig-Auswahl. Ein 1-Monats-Vertrag, vor
+        // 2 Monaten begonnen (Laufzeitende ~1 Monat in der Vergangenheit), dessen einzige Periode
+        // wegen eines Job-Ausfalls NICHT abgerechnet ist, wurde dadurch zuerst „ausgelaufen" und
+        // dann übersprungen — die Schlussrechnung ging verloren. Jetzt: erst abrechnen, dann auslaufen.
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var start = WmZone.Today().AddMonths(-2);
+        var id = await ActivateContract(client, customerId, 1, "monthly", 5000, false, null, start);
+
+        // Nachgeholter Job: die Schlussrechnung MUSS entstehen (nicht durch vorzeitiges Auslaufen verloren).
+        await RunContractBillingJob(orgId);
+
+        var invs = await Invoices(client);
+        Assert.Equal(1, invs.GetProperty("total").GetInt32());
+        Assert.Equal("issued", invs.GetProperty("items")[0].GetProperty("status").GetString());
+
+        var c = await Get(client, id);
+        Assert.Equal(JsonValueKind.Null, c.GetProperty("nextInvoiceOn").ValueKind);   // fertig abgerechnet
+        Assert.Equal("active", c.GetProperty("status").GetString());                   // erst im nächsten Lauf auslaufen
+
+        // Nächster Lauf: nichts mehr offen ⇒ der Vertrag darf jetzt auslaufen.
+        await RunContractBillingJob(orgId);
+        Assert.Equal("expired", (await Get(client, id)).GetProperty("status").GetString());
     }
 }
