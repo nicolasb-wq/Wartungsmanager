@@ -100,6 +100,15 @@ public sealed class MaterialRepository(WmDbContext ctx)
         Guid id, decimal delta, MovementReason reason, string? note, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
+            // Nebenläufigkeit (Totalprüfung, Lost-Update): Bestand ist eine Read-Modify-Write-
+            // Invariante. Ohne Zeilensperre läsen zwei gleichzeitige Abgänge denselben Bestand,
+            // bestünden beide die 0-Prüfung und schrieben beide zurück — 14 gebucht, aber nur 7
+            // abgezogen (Phantom-Bestand, Historie doppelt). Ein FOR-UPDATE-Riegel auf die
+            // Materialzeile serialisiert konkurrierende Bewegungen; der zweite Aktualisierer liest
+            // DANACH den bereits fortgeschriebenen Bestand und wird korrekt abgewiesen. RLS scopt
+            // die Sperre auf den Mandanten (analog Advisory-Lock der Letzter-Admin-Prüfung).
+            await ctx.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM material WHERE id = {id} FOR UPDATE", ct);
             var m = await ctx.Materials.SingleOrDefaultAsync(x => x.Id == id, ct);
             if (m is null) return SetMovementResult.NotFound;
             var next = m.Stock + delta;

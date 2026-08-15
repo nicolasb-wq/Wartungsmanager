@@ -86,4 +86,33 @@ public sealed class MaterialEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         var anon = Factory.CreateClient();
         Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/v1/materials")).StatusCode);
     }
+
+    /// <summary>Nebenläufigkeit (Totalprüfung, Lost-Update): Zwei GLEICHZEITIGE Abgänge, die
+    /// zusammen den Bestand übersteigen, dürfen nicht beide durchgehen. Ohne Zeilensperre läsen
+    /// beide denselben Bestand, bestünden die 0-Prüfung und schrieben beide zurück (14 gebucht,
+    /// nur 7 abgezogen). Mit FOR-UPDATE gewinnt genau einer; der andere liest danach den
+    /// fortgeschriebenen Bestand und wird mit 422 abgewiesen. Deterministisch grün auf dem
+    /// gesperrten Pfad — bricht, sobald die Sperre entfällt.</summary>
+    [Fact]
+    public async Task Gleichzeitige_Abgaenge_ueberbuchen_den_Bestand_nicht()
+    {
+        var (client, _) = await RegisterAsync();
+        var created = await client.PostAsJsonAsync("/api/v1/materials", NewMaterial(name: "Race-Dichtung", minStock: 0));
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await client.PostAsJsonAsync($"/api/v1/materials/{id}/movements",
+            new { delta = 10, reason = "purchase", note = (string?)null });
+
+        // Zwei Abgänge à 7 (zusammen 14 > 10) ECHT gleichzeitig absetzen.
+        var move = () => client.PostAsJsonAsync($"/api/v1/materials/{id}/movements",
+            new { delta = -7, reason = "consumption", note = (string?)null });
+        var res = await Task.WhenAll(move(), move());
+
+        Assert.Equal(1, res.Count(r => r.StatusCode == HttpStatusCode.OK));
+        Assert.Equal(1, res.Count(r => r.StatusCode == HttpStatusCode.UnprocessableEntity));
+
+        // Genau ein Abgang gebucht: Bestand 3, Historie = 1 Zugang + 1 Abgang.
+        var final = await client.GetFromJsonAsync<JsonElement>($"/api/v1/materials/{id}");
+        Assert.Equal(3m, final.GetProperty("stock").GetDecimal());
+        Assert.Equal(2, final.GetProperty("movements").GetArrayLength());
+    }
 }

@@ -415,9 +415,15 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
                     .Where(l => l.InvoiceId == id && l.SourceMaterialId != null)
                     .Select(l => new { MaterialId = l.SourceMaterialId!.Value, l.Quantity })
                     .ToListAsync(ct);
-                foreach (var group in matLines.GroupBy(l => l.MaterialId))
+                // Materialzeilen in FESTER (sortierter) Reihenfolge sperren ⇒ konsistente
+                // Sperr-Ordnung über gleichzeitige Rechnungsstellungen, die dasselbe Material
+                // teilen (verhindert Lost-Update auf dem Bestand UND Deadlocks). Negativbestand
+                // bleibt hier BEWUSST erlaubt (s. o.) — die Sperre schützt nur die Zähl-Konsistenz.
+                foreach (var group in matLines.GroupBy(l => l.MaterialId).OrderBy(g => g.Key))
                 {
                     var qty = group.Sum(x => x.Quantity);
+                    await ctx.Database.ExecuteSqlInterpolatedAsync(
+                        $"SELECT 1 FROM material WHERE id = {group.Key} FOR UPDATE", ct);
                     var mat = await ctx.Materials.SingleOrDefaultAsync(m => m.Id == group.Key, ct);
                     if (mat is null) continue;
                     mat.Stock -= qty;
