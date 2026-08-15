@@ -279,6 +279,27 @@ var authEmailPermit = builder.Configuration.GetValue<int?>("RateLimiting:AuthEma
 // P-03: eigenes, bewusst hohes Limit für den ICS-Feed — Kalender-Clients (Google/Outlook/Apple)
 // fragen regelmäßig ab; 60/min je IP bremst nur maschinelle Fluten, nie echte Abonnenten.
 var feedIpPermit = builder.Configuration.GetValue<int?>("RateLimiting:FeedIpPermitLimit") ?? 60;
+
+// MEHRINSTANZ-KORREKTUR (Blue-Green, deploy/compose.prod.yml): Der ASP.NET-Rate-Limiter
+// zählt IM PROZESS. Ab zwei Instanzen hinter dem Lastausgleich hätte jede ihr EIGENES
+// Kontingent — das Brute-Force-Limit auf /auth wäre in Summe doppelt so hoch wie
+// beabsichtigt, ohne dass es irgendwo auffiele. Für eine Sicherheitsschranke ist das
+// ein echter Defekt, kein Schönheitsfehler.
+//
+// Deshalb wird das konfigurierte Limit auf die Instanzen AUFGETEILT. Die Zusicherung
+// "höchstens N Versuche je Minute" gilt damit für den GESAMTEN Verbund:
+//   * verteilt der Lastausgleich gleichmässig (Caddy: least_conn), ergibt die Summe
+//     genau das beabsichtigte Limit;
+//   * trifft ein Angreifer nur EINE Instanz, bekommt er nur seinen Anteil — also
+//     STRENGER als beabsichtigt, nie großzügiger.
+// Bewusst KEIN gemeinsamer Zähler in der Datenbank: das legte einen Schreibvorgang in
+// den Auth-Pfad und schüfe eine neue Ausfallquelle, ohne die Zusicherung zu verbessern.
+var instanzen = Math.Max(1, builder.Configuration.GetValue<int?>("RateLimiting:Instances") ?? 1);
+static int ProInstanz(int gesamt, int instanzen) => Math.Max(1, gesamt / instanzen);
+authIpPermit = ProInstanz(authIpPermit, instanzen);
+authEmailPermit = ProInstanz(authEmailPermit, instanzen);
+feedIpPermit = ProInstanz(feedIpPermit, instanzen);
+var clientErrPermit = ProInstanz(30, instanzen);
 builder.Services.AddRateLimiter(limiter =>
 {
     limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -300,11 +321,13 @@ builder.Services.AddRateLimiter(limiter =>
                         PermitLimit = feedIpPermit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
                     })
                 // Client-Fehlermeldungen: enges Pro-IP-Fenster (Log-Flut-Schutz).
+                // Wie oben auf die Instanzen aufgeteilt — sonst wäre die Log-Flut-Grenze
+                // im Verbund ebenfalls doppelt so hoch wie angeschrieben.
                 : IsClientErrorPath(c)
                 ? RateLimitPartition.GetFixedWindowLimiter("clienterr-ip:" + ClientIp(c),
                     _ => new FixedWindowRateLimiterOptions
                     {
-                        PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
+                        PermitLimit = clientErrPermit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
                     })
                 : RateLimitPartition.GetNoLimiter("open")),
         // (2) eng pro Konto — nur wenn die Peek-Middleware eine E-Mail hinterlegt hat
@@ -452,8 +475,28 @@ if (jobsEnabled)
 // Stufe-1: Versions-/Kompatibilitäts-Handshake (UNVERSIONIERT, anonym, stabil).
 // Clients fragen hier ab, welche API-Version aktiv ist und ab welcher Client-
 // Version der Server sie noch bedient.
+// §15/§42 — Deployment-Identität. Ohne sie lässt sich beim Blue-Green-Wechsel gar
+// nicht FESTSTELLEN, welcher Stand gerade bedient: `docker ps` zeigt nur, dass etwas
+// läuft, nicht WAS. `build` und `instance` machen den Wechsel überprüfbar
+// (deploy/rollout.sh verifiziert damit nach dem Umschalten) und ein Rollback belegbar.
+// Bewusst OHNE Datenbankzugriff: der Endpunkt muss auch dann antworten, wenn die
+// Datenbank gerade nicht erreichbar ist — sonst verlöre man die Auskunft genau dann,
+// wenn man sie am dringendsten braucht.
+var startZeit = DateTimeOffset.UtcNow;
+var buildKennung = builder.Configuration["Build:Sha"]
+    ?? Environment.GetEnvironmentVariable("WM_BUILD_SHA")
+    ?? "unbekannt";
 app.MapGet("/api/version", (IConfiguration cfg) =>
-    Results.Ok(new { api = "v1", minClient = cfg["Client:MinVersion"] ?? "0.0.0" }));
+    Results.Ok(new
+    {
+        api = "v1",
+        minClient = cfg["Client:MinVersion"] ?? "0.0.0",
+        build = buildKennung,
+        // Container-Hostname = Container-Id. Unterscheidet blau von grün, ohne dass
+        // die Instanz ihre eigene Farbe kennen müsste (die steht im Compose, nicht im Code).
+        instance = Environment.MachineName,
+        startedAt = startZeit,
+    }));
 
 // Liveness: läuft der Prozess? (Docker-HEALTHCHECK, immer ok, kein DB-Zugriff).
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));

@@ -35,6 +35,14 @@ x-api-instanz: &api-instanz
     # auf die konfigurierte Domain; leer ⇒ die Mail enthält schlicht keinen Link.
     App__PublicBaseUrl: ${WM_PUBLIC_BASE_URL:-https://${WM_DOMAIN}}
     Jobs__Enabled: "true"
+    # MEHRINSTANZ: Der Rate-Limiter zählt IM PROZESS. Ohne diese Angabe hätte jede
+    # der beiden Instanzen ihr eigenes Kontingent und das Brute-Force-Limit auf /auth
+    # wäre in Summe doppelt so hoch wie angeschrieben. Muss zur Anzahl der
+    # api_*-Dienste passen (siehe Program.cs).
+    RateLimiting__Instances: "2"
+    # §15/§42 Deployment-Identität: macht über /api/version prüfbar, WELCHER Stand
+    # gerade bedient. deploy/rollout.sh setzt das aus `git rev-parse --short HEAD`.
+    WM_BUILD_SHA: ${WM_BUILD_SHA:-unbekannt}
     # Mail: in PRODUKTION PFLICHT. Ist Mail__Host ODER Mail__FromEmail leer, bricht die API
     # beim Start ab (kein stiller „nur geloggt, aber als verschickt verbucht"-Zustand). Da
     # caddy von einer gesunden api abhängt, käme sonst die ganze Seite nicht hoch.

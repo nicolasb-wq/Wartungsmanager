@@ -27,7 +27,21 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# RELEASE-LOCK: Zwei gleichzeitige Rollouts wuerden die Instanzen ueberkreuz ersetzen
+# und koennten am Ende BEIDE gleichzeitig neu starten — also genau der Ausfall, den das
+# Skript verhindert. Ein zweiter Aufruf bricht deshalb sofort ab, statt zu warten.
+exec 9>/tmp/wm-rollout.lock
+if ! flock -n 9; then
+    echo "✖ Es laeuft bereits ein Rollout (Sperre /tmp/wm-rollout.lock). Abgebrochen." >&2
+    exit 1
+fi
+
 COMPOSE=(docker compose --env-file deploy/.env -f deploy/compose.prod.yml)
+
+# Deployment-Identitaet (§15/§42): geht als WM_BUILD_SHA in die Container und ist
+# danach ueber /api/version abfragbar — so ist BELEGBAR, welcher Stand bedient.
+WM_BUILD_SHA="$(git rev-parse --short HEAD 2>/dev/null || echo unbekannt)"
+export WM_BUILD_SHA
 # Muss zur Startdauer der API passen (Dockerfile-HEALTHCHECK: start-period 30s,
 # interval 15s, retries 5). 180s lässt auch einem langsamen Server Luft.
 BEREIT_TIMEOUT="${WM_ROLLOUT_TIMEOUT:-180}"
@@ -101,4 +115,26 @@ ersetze api_green
 info "Aktualisiere Frontend und Proxy …"
 "${COMPOSE[@]}" up -d --no-deps caddy
 
-info "Deployment abgeschlossen — ohne Unterbrechung für die Nutzer."
+# --- 6. NACHPRÜFUNG (§40) ---------------------------------------------------
+# Ein Deployment gilt erst als gelungen, wenn der neue Stand nachweislich bedient.
+# Ohne diese Prüfung hiesse "Skript fertig" nur, dass Container laufen — nicht, dass
+# der richtige Code antwortet.
+info "Prüfe nach, welcher Stand jetzt bedient …"
+gesehen=""
+for _ in $(seq 1 12); do
+    antwort="$("${COMPOSE[@]}" exec -T caddy wget -qO- http://api:8080/api/version 2>/dev/null || true)"
+    [ -z "$antwort" ] && { sleep 2; continue; }
+    build="$(printf '%s' "$antwort" | sed -n 's/.*"build":"\([^"]*\)".*/\1/p')"
+    case " $gesehen " in *" $build "*) ;; *) gesehen="$gesehen $build" ;; esac
+    sleep 1
+done
+gesehen="$(echo "$gesehen" | tr -s ' ' | sed 's/^ //;s/ $//')"
+if [ -z "$gesehen" ]; then
+    fehler "Keine Antwort von /api/version — der neue Stand konnte NICHT bestaetigt werden."
+fi
+if [ "$gesehen" != "$WM_BUILD_SHA" ]; then
+    fehler "Es antworten noch andere Staende ($gesehen), erwartet war nur $WM_BUILD_SHA. Bitte 'docker compose ps' pruefen."
+fi
+printf '   Beide Instanzen bedienen Stand %s.\n' "$WM_BUILD_SHA"
+
+info "Deployment abgeschlossen — ohne Unterbrechung für die Nutzer (Stand $WM_BUILD_SHA)."
