@@ -68,7 +68,13 @@ public sealed class InvoiceReminderService(
                     case ReminderStatus.Sent: sent++; break;
                     case ReminderStatus.RedirectedTestMode: testmode++; break;
                     case ReminderStatus.NoRecipient: noRecipient++; break;
-                    default: failed++; break;   // sollte nach der Vorfilterung nicht auftreten
+                    // LOW-Befund: eine 0-€-/vollständig beglichene Rechnung, die (degeneriert) noch
+                    // als gestellt+überfällig vorgefiltert wurde, liefert NotOverdue/NotIssued — das
+                    // ist NICHTS zu mahnen (stiller No-op), KEIN Fehlschlag. Nicht als 'failed'
+                    // zählen, sonst läse sich ein sauberer Lauf fälschlich als teilweise gescheitert.
+                    case ReminderStatus.NotOverdue:
+                    case ReminderStatus.NotIssued: break;
+                    default: failed++; break;   // echte Fehler (z. B. NotFound) bleiben Fehlschläge
                 }
             }
             catch (Exception ex)
