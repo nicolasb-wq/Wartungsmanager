@@ -50,13 +50,38 @@ public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
     /// </summary>
     private const int MaxConsecutiveFailures = 5;
 
+    /// <summary>
+    /// Wiederanlauf-Frist: So lange darf eine Erinnerung höchstens „in Zustellung" (Status
+    /// 'sending') stehen, bevor sie als Überrest eines ABGESTÜRZTEN Laufs gilt und zurückgeholt
+    /// wird. Deutlich über jedem realen SMTP-Roundtrip (Sekunden bis wenige Minuten), damit ein
+    /// parallel laufender Versand niemals gestört wird — und deutlich unter dem täglichen
+    /// Job-Abstand, damit ein Absturz noch am selben Tag geheilt wird.
+    /// </summary>
+    private static readonly TimeSpan StaleSendingTimeout = TimeSpan.FromMinutes(30);
+
+    /// <summary>Bestätigungs-Versuche (Phase 3). Ein einzelner Fehlschlag ist meist eine gerissene
+    /// Pool-Verbindung; ein weiterer Versuch bekommt eine frische. Verkleinert das Fenster, in dem
+    /// eine zugestellte Mail unbestätigt bleibt (und später vom Wiederanlauf erneut ginge).</summary>
+    private const int MarkSentAttempts = 3;
+
     public async Task<SendReport> SendAsync(CancellationToken ct = default)
     {
         bool globalPaused = await data.IsGlobalSendPausedAsync(ct);
         var settings = await data.GetSettingsAsync(ct);
+
+        // ZUERST hängengebliebene Beanspruchungen zurückholen (Migration 063): Zeilen, die ein
+        // abgestürzter Vorlauf auf 'sending' stehen ließ, wären sonst dauerhaft verloren (die
+        // Abfrage unten zieht nur 'queued', der Planer legt sie wegen Dedup nie neu an). Läuft
+        // VOR GetQueuedExternalAsync, damit die zurückgeholten Erinnerungen HIER mitgesendet werden.
+        await data.ReclaimStaleSendingAsync(StaleSendingTimeout, ct);
+
         var queued = await data.GetQueuedExternalAsync(ct);
 
         int sent = 0, redirected = 0, blocked = 0, failed = 0, deferred = 0, hintereinander = 0;
+        // Von einem PARALLELEN Lauf beanspruchte Erinnerungen: nicht unsere Arbeit, sie erscheinen
+        // im Report des anderen Laufs. Sie dürfen deshalb weder als „verschoben" noch als Fehler
+        // zählen — sonst wiese ein Lauf mit Nebenläufigkeit erfundene Zahlen aus.
+        int fremdBeansprucht = 0;
         // sentToday wird lokal mitgezählt, damit das Limit INNERHALB des Batches greift
         // (nicht erst beim nächsten DB-Refresh) — sonst könnte ein großer Batch das
         // Tageslimit überschreiten, bevor CountSentToday es widerspiegelt.
@@ -86,7 +111,7 @@ public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
                 // zählen (drainiert in Folgeläufen, älteste zuerst / FIFO).
                 if (verdict.Verdict == SendGate.Verdict.Deferred)
                 {
-                    deferred = queued.Count - (sent + redirected + blocked + failed);
+                    deferred = queued.Count - (sent + redirected + blocked + failed + fremdBeansprucht);
                     break;
                 }
 
@@ -104,11 +129,12 @@ public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
                 //                  paralleler Lauf, überspringen wir — der sendet).
                 //   Phase 2 send:  Mail raus. Schlägt er fehl, ging NICHTS raus ⇒ 'sending' →
                 //                  'queued' zurück (RequeueAsync) und als Fehler zählen (Retry).
-                //   Phase 3 mark:  'sending' → 'sent'. Schlägt DAS fehl, bleibt die Zeile 'sending'
-                //                  — GetQueued zieht nur 'queued', also wird sie NIE erneut gesendet
-                //                  (keine zweite Mail). Die Mail ist zugestellt ⇒ als gesendet zählen.
+                //   Phase 3 mark:  'sending' → 'sent' (mit Wiederholversuchen). Schlägt es endgültig
+                //                  fehl, bleibt die Zeile 'sending' — GetQueued zieht nur 'queued',
+                //                  also KEINE zweite Mail. Die Mail ist zugestellt ⇒ als gesendet
+                //                  zählen. Der Wiederanlauf oben holt sie erst nach der Frist zurück.
                 var testMode = verdict.Verdict == SendGate.Verdict.RedirectTestMode;
-                if (!await data.ClaimForSendAsync(q.Id, ct)) { hintereinander = 0; continue; }
+                if (!await data.ClaimForSendAsync(q.Id, ct)) { fremdBeansprucht++; hintereinander = 0; continue; }
                 try
                 {
                     await email.SendAsync(verdict.RecipientEmail, q.Template, testMode, q.RelatedTaskId, ct);
@@ -119,9 +145,7 @@ public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
                     throw;                               // als Fehler zählen (äußerer catch)
                 }
                 sentToday++;   // Mail ist raus ⇒ zählt gegen das Tageslimit (auch Testmodus)
-                try { await data.MarkSentAsync(q.Id, verdict.RecipientEmail, ct); }
-                catch (OperationCanceledException) { throw; }
-                catch { /* 'sending' belassen: zugestellt, aber unbestätigt ⇒ kein erneuter Versand */ }
+                await BestaetigeVersandAsync(q.Id, verdict.RecipientEmail, ct);
                 if (testMode) redirected++; else sent++;
                 hintereinander = 0;
             }
@@ -135,6 +159,35 @@ public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
             }
         }
         return new SendReport(sent, redirected, blocked, failed, deferred);
+    }
+
+    /// <summary>
+    /// Phase 3 des Versands: den ERFOLGTEN Versand bestätigen ('sending' → 'sent'). Die Mail ist zu
+    /// diesem Zeitpunkt bereits raus — ein Fehler hier darf den Lauf also NICHT abbrechen und die
+    /// Erinnerung NICHT als fehlgeschlagen zählen. Mehrere Versuche, weil der häufigste Fall eine
+    /// gerissene Pool-Verbindung ist (der nächste Versuch bekommt eine frische). Bleibt es dabei,
+    /// verharrt die Zeile auf 'sending': keine zweite Mail, und der Wiederanlauf des nächsten Laufs
+    /// entscheidet nach Ablauf der Frist über eine erneute Zustellung.
+    /// </summary>
+    private async Task BestaetigeVersandAsync(Guid id, string recipientEmail, CancellationToken ct)
+    {
+        for (int versuch = 1; ; versuch++)
+        {
+            try
+            {
+                await data.MarkSentAsync(id, recipientEmail, ct);
+                return;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch when (versuch < MarkSentAttempts)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(200), ct);
+            }
+            catch
+            {
+                return;   // endgültig unbestätigt — bewusst kein Fehler, die Mail IST zugestellt
+            }
+        }
     }
 }
 

@@ -146,14 +146,36 @@ public sealed class SendDataEfAdapter(WmDbContext ctx, ITenantContext tenant, IC
             .AnyAsync(c => c.Id == customerId && c.DeletedAt == null
                            && c.EmailConsent && c.Email != null, ct), ct);
 
+    public Task<int> ReclaimStaleSendingAsync(TimeSpan olderThan, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            // Wiederanlauf (Migration 063): Zeilen, die länger als die Frist in 'sending' hängen,
+            // stammen aus einem abgestürzten Lauf (Deploy/Neustart/OOM) — sie gingen sonst still
+            // verloren. Zurück auf 'queued', damit dieser Lauf sie zustellt. Zeilen OHNE claimed_at
+            // (Altbestand vor 063) werden bewusst mitgenommen: sie können nur aus einem früheren,
+            // abgebrochenen Lauf stammen. Die Frist schützt parallel laufende Versände.
+            var cutoff = DateTimeOffset.UtcNow - olderThan;
+            return await ctx.Notifications
+                .Where(n => n.IsExternal && n.Status == NotificationStatus.Sending
+                            && (n.ClaimedAt == null || n.ClaimedAt < cutoff))
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(n => n.Status, NotificationStatus.Queued)
+                    .SetProperty(n => n.ClaimedAt, (DateTimeOffset?)null)
+                    .SetProperty(n => n.StatusDetail,
+                        "Wiederanlauf: vorheriger Sendelauf wurde unterbrochen — erneut eingereiht."), ct);
+        }, ct);
+
     public Task<bool> ClaimForSendAsync(Guid notificationId, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
             // Exklusiv beanspruchen: 'queued' → 'sending', ATOMAR und nur wenn noch 'queued'.
             // 0 Zeilen ⇒ ein paralleler Lauf war schneller (oder fremde Org/RLS) ⇒ nicht senden.
+            // claimed_at datiert die Beanspruchung (Grundlage des Wiederanlaufs, Migration 063).
             var updated = await ctx.Notifications
                 .Where(n => n.Id == notificationId && n.Status == NotificationStatus.Queued)
-                .ExecuteUpdateAsync(s => s.SetProperty(n => n.Status, NotificationStatus.Sending), ct);
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(n => n.Status, NotificationStatus.Sending)
+                    .SetProperty(n => n.ClaimedAt, DateTimeOffset.UtcNow), ct);
             return updated > 0;
         }, ct);
 
@@ -166,6 +188,7 @@ public sealed class SendDataEfAdapter(WmDbContext ctx, ITenantContext tenant, IC
                 .Where(n => n.Id == notificationId && n.Status == NotificationStatus.Sending)
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(n => n.Status, NotificationStatus.Queued)
+                    .SetProperty(n => n.ClaimedAt, (DateTimeOffset?)null)
                     .SetProperty(n => n.StatusDetail, (string?)null), ct);
         }, ct);
 
@@ -179,6 +202,7 @@ public sealed class SendDataEfAdapter(WmDbContext ctx, ITenantContext tenant, IC
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(n => n.Status, NotificationStatus.Sent)
                     .SetProperty(n => n.SentAt, DateTimeOffset.UtcNow)
+                    .SetProperty(n => n.ClaimedAt, (DateTimeOffset?)null)
                     .SetProperty(n => n.RecipientEmail, recipientEmail)
                     .SetProperty(n => n.StatusDetail, (string?)null), ct);
             if (updated == 0)

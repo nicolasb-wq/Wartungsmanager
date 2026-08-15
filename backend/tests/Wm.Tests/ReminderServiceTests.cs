@@ -44,6 +44,8 @@ file sealed class FakeSendData : ISendDataPort
     public bool FailMarkSent;
     /// <summary>Statusspiegel wie in der DB ('queued'/'sending'/'sent'/'blocked'); fehlt ⇒ 'queued'.</summary>
     public Dictionary<Guid, string> Status = new();
+    /// <summary>Spiegel von notification.claimed_at (Migration 063) — Grundlage des Wiederanlaufs.</summary>
+    public Dictionary<Guid, DateTimeOffset> ClaimedAt = new();
     private string Stat(Guid id) => Status.TryGetValue(id, out var s) ? s : "queued";
 
     public Task<bool> IsGlobalSendPausedAsync(CancellationToken ct = default) => Task.FromResult(GlobalPaused);
@@ -54,17 +56,28 @@ file sealed class FakeSendData : ISendDataPort
     public Task<int> CountSentTodayAsync(CancellationToken ct = default) => Task.FromResult(AlreadySentToday);
     public Task<bool> HasValidConsentAsync(Guid customerId, CancellationToken ct = default)
         => Task.FromResult(!RevokedConsent.Contains(customerId));
+    public Task<int> ReclaimStaleSendingAsync(TimeSpan olderThan, CancellationToken ct = default)
+    {
+        var cutoff = DateTimeOffset.UtcNow - olderThan;
+        int n = 0;
+        foreach (var id in Status.Where(kv => kv.Value == "sending").Select(kv => kv.Key).ToList())
+        {
+            if (ClaimedAt.TryGetValue(id, out var at) && at >= cutoff) continue;   // läuft noch
+            Status[id] = "queued"; ClaimedAt.Remove(id); n++;
+        }
+        return Task.FromResult(n);
+    }
     public Task<bool> ClaimForSendAsync(Guid id, CancellationToken ct = default)
     {
         if (Stat(id) != "queued") return Task.FromResult(false);   // Rennen verloren / schon in Arbeit
-        Status[id] = "sending"; return Task.FromResult(true);
+        Status[id] = "sending"; ClaimedAt[id] = DateTimeOffset.UtcNow; return Task.FromResult(true);
     }
     public Task RequeueAsync(Guid id, CancellationToken ct = default)
-    { if (Stat(id) == "sending") Status[id] = "queued"; return Task.CompletedTask; }
+    { if (Stat(id) == "sending") { Status[id] = "queued"; ClaimedAt.Remove(id); } return Task.CompletedTask; }
     public Task MarkSentAsync(Guid id, string email, CancellationToken ct = default)
     {
         if (FailMarkSent) throw new InvalidOperationException("Bestätigung fehlgeschlagen (simuliert).");
-        Status[id] = "sent"; Sent.Add((id, email)); return Task.CompletedTask;
+        Status[id] = "sent"; ClaimedAt.Remove(id); Sent.Add((id, email)); return Task.CompletedTask;
     }
     public Task MarkBlockedAsync(Guid id, string reason, CancellationToken ct = default)
     { Status[id] = "blocked"; Blocked.Add((id, reason)); return Task.CompletedTask; }
@@ -261,6 +274,43 @@ public static class ReminderServiceTests
             var r2 = svc.SendAsync().GetAwaiter().GetResult();
             Assert.Equal(1, mail.Count);   // IMMER NOCH einmal — keine Dublette
             Assert.Equal(0, r2.Sent);      // nichts mehr offen
+        }),
+
+        ("Senden: ein ABGESTÜRZTER Vorlauf ('sending' hängengeblieben) verliert die Erinnerung NICHT", () =>
+        {
+            // Regression zum zweiphasigen Versand: Stirbt der Prozess zwischen Beanspruchung und
+            // Bestätigung, blieb die Zeile für IMMER auf 'sending' — die Sende-Abfrage zieht nur
+            // 'queued' und der Planer legt sie wegen Dedup nie neu an ⇒ stiller Totalverlust.
+            // Der Wiederanlauf holt sie nach Ablauf der Frist zurück und stellt sie zu.
+            var q = Q(Guid.NewGuid());
+            var data = new FakeSendData { Settings = Settings(), Queued = { q } };
+            // Zustand nach dem Absturz: beansprucht, Beanspruchung liegt lange zurück.
+            data.Status[q.Id] = "sending";
+            data.ClaimedAt[q.Id] = DateTimeOffset.UtcNow.AddHours(-2);
+
+            var mail = new CountingEmailSender();
+            var report = new ReminderSendService(data, mail).SendAsync().GetAwaiter().GetResult();
+
+            Assert.Equal(1, mail.Count);            // zugestellt statt verloren
+            Assert.Equal(1, report.Sent);
+            Assert.Equal("sent", data.Status[q.Id]);
+        }),
+
+        ("Senden: ein GERADE laufender paralleler Versand wird nicht zurückgeholt (keine Dublette)", () =>
+        {
+            // Gegenprobe zur Frist: Eine frisch beanspruchte Zeile gehört einem parallel laufenden
+            // Versand. Der Wiederanlauf darf sie NICHT anfassen, sonst ginge dieselbe Mail zweimal raus.
+            var q = Q(Guid.NewGuid());
+            var data = new FakeSendData { Settings = Settings(), Queued = { q } };
+            data.Status[q.Id] = "sending";
+            data.ClaimedAt[q.Id] = DateTimeOffset.UtcNow;   // läuft JETZT
+
+            var mail = new CountingEmailSender();
+            var report = new ReminderSendService(data, mail).SendAsync().GetAwaiter().GetResult();
+
+            Assert.Equal(0, mail.Count);               // nichts gesendet
+            Assert.Equal(0, report.Sent);
+            Assert.Equal("sending", data.Status[q.Id]);   // bleibt beim anderen Lauf
         }),
 
         ("Senden: schlägt der VERSAND fehl, wird die Erinnerung erneut eingereiht (kein Verlust)", () =>

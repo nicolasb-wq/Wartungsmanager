@@ -81,4 +81,47 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- TEST D5 (Migration 063): Wiederanlauf des zweiphasigen Versands.
+-- Eine Zeile, die ein ABGESTÜRZTER Sendelauf auf 'sending' stehen ließ, muss zurückholbar sein —
+-- sonst wird sie nie gesendet (die Sende-Abfrage zieht nur 'queued') und wegen des
+-- statusunabhängigen Dedup-Index auch nie neu geplant: stiller Totalverlust.
+-- Die Frist unterscheidet „abgestürzt" von „läuft gerade" (paralleler Lauf).
+BEGIN;
+SELECT set_config('app.current_org', '11111111-1111-1111-1111-111111111111', true);
+DO $$
+DECLARE
+    ziel uuid;
+    zurueckgeholt int;
+    zustand text;
+BEGIN
+    SELECT id INTO ziel FROM notification
+     WHERE is_external AND template = 'customer_reminder' LIMIT 1;
+    IF ziel IS NULL THEN RAISE EXCEPTION 'FAIL D5: Testdatensatz fehlt'; END IF;
+
+    -- (a) Abgestürzter Lauf: beansprucht, Beanspruchung liegt lange zurück ⇒ MUSS zurückkommen.
+    UPDATE notification SET status = 'sending', claimed_at = now() - interval '2 hours'
+     WHERE id = ziel;
+    UPDATE notification SET status = 'queued', claimed_at = NULL
+     WHERE is_external AND status = 'sending'
+       AND (claimed_at IS NULL OR claimed_at < now() - interval '30 minutes');
+    GET DIAGNOSTICS zurueckgeholt = ROW_COUNT;
+    SELECT status INTO zustand FROM notification WHERE id = ziel;
+    IF zurueckgeholt < 1 OR zustand <> 'queued' THEN
+        RAISE EXCEPTION 'FAIL D5a: hängengebliebene Erinnerung wurde NICHT zurückgeholt (Status %)', zustand;
+    END IF;
+    RAISE NOTICE 'PASS D5a: abgestürzter Sendelauf wird zurückgeholt (kein stiller Verlust)';
+
+    -- (b) Laufender Versand: frisch beansprucht ⇒ darf NICHT angefasst werden (sonst Dublette).
+    UPDATE notification SET status = 'sending', claimed_at = now() WHERE id = ziel;
+    UPDATE notification SET status = 'queued', claimed_at = NULL
+     WHERE is_external AND status = 'sending'
+       AND (claimed_at IS NULL OR claimed_at < now() - interval '30 minutes');
+    SELECT status INTO zustand FROM notification WHERE id = ziel;
+    IF zustand <> 'sending' THEN
+        RAISE EXCEPTION 'FAIL D5b: laufender Versand wurde zurückgeholt ⇒ Dublette droht (Status %)', zustand;
+    END IF;
+    RAISE NOTICE 'PASS D5b: parallel laufender Versand bleibt unangetastet';
+END $$;
+ROLLBACK;
+
 \echo '=== NOTIFICATION-DEDUP-TEST: ALLE TESTS BESTANDEN ==='
