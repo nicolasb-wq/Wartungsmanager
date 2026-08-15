@@ -70,11 +70,32 @@ public sealed class MaintenanceTaskEfRepository(WmDbContext ctx, ITenantContext 
 
     public Task<int> DeleteUnscheduledFutureTasksAsync(
         Guid planId, DateOnly referenceDate, CancellationToken ct = default)
-        => ctx.InTxAsync(() => ctx.MaintenanceTasks
-            .Where(t => t.PlanId == planId
-                        && t.Status == TaskStatus.Due
-                        && t.DueFrom > referenceDate)
-            .ExecuteDeleteAsync(ct), ct);
+        => ctx.InTxAsync(async () =>
+        {
+            // NIE eine Aufgabe löschen, an der schon gearbeitet wird. Eine Aufgabe bleibt während
+            // der Wartung auf 'due' (Due→InProgress ist kein erlaubter Übergang, der Protokollstart
+            // lässt den Status dann bewusst stehen), und protocol.task_id ist ein einfacher
+            // Fremdschlüssel ohne ON DELETE. Ohne diese Bedingung scheiterte JEDE Planänderung am
+            // Fremdschlüssel (23503), sobald ein Techniker eine künftige Wartung begonnen hatte —
+            // der Aufrufer sah ein irreführendes 422 („Verweis zeigt auf einen Datensatz, den es
+            // hier nicht gibt"), und da der Plan in einer EIGENEN Transaktion schon gespeichert war,
+            // blieb die Änderung halb angewandt zurück.
+            //
+            // ZWEISTUFIG, weil ExecuteDelete keine Unterabfrage auf eine ANDERE Tabelle übersetzen
+            // kann: erst die betroffenen Ids ermitteln (dort ist die Unterabfrage erlaubt), dann
+            // gezielt löschen. Beides in derselben Transaktion, also konsistent.
+            var ids = await ctx.MaintenanceTasks.AsNoTracking()
+                .Where(t => t.PlanId == planId
+                            && t.Status == TaskStatus.Due
+                            && t.DueFrom > referenceDate
+                            && !ctx.Protocols.Any(p => p.TaskId == t.Id))
+                .Select(t => t.Id)
+                .ToListAsync(ct);
+            if (ids.Count == 0) return 0;
+            return await ctx.MaintenanceTasks
+                .Where(t => ids.Contains(t.Id))
+                .ExecuteDeleteAsync(ct);
+        }, ct);
 
     public Task<TaskStatusInfo?> GetStatusAsync(Guid taskId, CancellationToken ct = default)
         => ctx.InTxAsync(() => ctx.MaintenanceTasks.AsNoTracking()
