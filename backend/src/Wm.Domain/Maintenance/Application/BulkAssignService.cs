@@ -45,8 +45,26 @@ public sealed class BulkAssignService(IBulkAssignPort port)
             outcomes.Add(new(id, true, null));
         }
 
-        if (toPersist.Count > 0)
-            await port.PersistAssignmentsAsync(toPersist, ct);
+        if (toPersist.Count == 0)
+            return outcomes;
+
+        // Das DB-Netz (EXCLUDE ex_task_technician_no_overlap) entscheidet erst beim
+        // SCHREIBEN — eine bereits terminierte Aufgabe, die auf einen Techniker mit
+        // kollidierendem Slot umgehängt wird, fliegt hier raus. Der Report MUSS das
+        // sagen: vorher meldete er Erfolg, obwohl die Transaktion alles verworfen hatte.
+        var abgelehnt = await port.PersistAssignmentsAsync(toPersist, ct);
+        if (abgelehnt.Count == 0)
+            return outcomes;
+
+        var abgelehntSet = abgelehnt.ToHashSet();
+        for (int i = 0; i < outcomes.Count; i++)
+            if (outcomes[i].Success && abgelehntSet.Contains(outcomes[i].TaskId))
+                outcomes[i] = outcomes[i] with
+                {
+                    Success = false,
+                    Error = "Konnte nicht zugewiesen werden — der Techniker hat zu dieser Zeit "
+                        + "bereits einen Termin (oder die Aufgabe ist zwischenzeitlich entfallen).",
+                };
         return outcomes;
     }
 }
@@ -59,8 +77,13 @@ public interface IBulkAssignPort
     Task<IReadOnlyDictionary<Guid, TaskStatus>> GetStatusesAsync(
         IReadOnlyList<Guid> taskIds, CancellationToken ct = default);
 
-    /// <summary>Schreibt Techniker + neuen Status aller Erfolge in EINER Transaktion.</summary>
-    Task PersistAssignmentsAsync(
+    /// <summary>
+    /// Schreibt Techniker + neuen Status. JEDE Zuweisung einzeln, damit eine abgelehnte
+    /// (Doppelbuchung über das DB-Netz, zwischenzeitlich verschwundene Aufgabe) die übrigen
+    /// NICHT mitreißt — das ist die Zusicherung „Teilfehler brechen den Batch nie ab".
+    /// Rückgabe: die Ids, die NICHT geschrieben werden konnten.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> PersistAssignmentsAsync(
         IReadOnlyList<BulkAssignment> assignments, CancellationToken ct = default);
 }
 

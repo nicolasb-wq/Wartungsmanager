@@ -9,17 +9,23 @@ file sealed class FakeAssignPort : IBulkAssignPort
     public Dictionary<Guid, TaskStatus> Statuses = new();
     public List<BulkAssignment> Persisted = [];
     public int PersistCalls;
+    /// <summary>Aufgaben, die das DB-Netz beim Schreiben ablehnt (Doppelbuchung/verschwunden).</summary>
+    public HashSet<Guid> AbgelehntBeimSchreiben = [];
 
     public Task<IReadOnlyDictionary<Guid, TaskStatus>> GetStatusesAsync(
         IReadOnlyList<Guid> taskIds, CancellationToken ct = default)
         => Task.FromResult<IReadOnlyDictionary<Guid, TaskStatus>>(
             taskIds.Where(Statuses.ContainsKey).ToDictionary(id => id, id => Statuses[id]));
 
-    public Task PersistAssignmentsAsync(IReadOnlyList<BulkAssignment> assignments, CancellationToken ct = default)
+    public Task<IReadOnlyList<Guid>> PersistAssignmentsAsync(
+        IReadOnlyList<BulkAssignment> assignments, CancellationToken ct = default)
     {
         PersistCalls++;
-        Persisted.AddRange(assignments);
-        return Task.CompletedTask;
+        // Wie der echte Adapter: abgelehnte Positionen werden NICHT geschrieben, die
+        // übrigen schon (je eigene Transaktion).
+        Persisted.AddRange(assignments.Where(a => !AbgelehntBeimSchreiben.Contains(a.TaskId)));
+        return Task.FromResult<IReadOnlyList<Guid>>(
+            assignments.Select(a => a.TaskId).Where(AbgelehntBeimSchreiben.Contains).ToList());
     }
 }
 
@@ -37,6 +43,31 @@ public static class BulkAssignServiceTests
 
     public static IEnumerable<(string, Action)> All => new (string, Action)[]
     {
+        ("Eine beim Schreiben abgelehnte Zuweisung meldet FEHLER und reißt die übrigen nicht mit", () =>
+        {
+            // Der Befund: Der Adapter schrieb den ganzen Stapel in EINER Transaktion. Hängt man
+            // eine bereits terminierte Aufgabe auf einen Techniker mit kollidierendem Slot um,
+            // schlug das DB-Netz (EXCLUDE) zu und verwarf ALLES — der Report meldete trotzdem
+            // für jede Position Erfolg. Jetzt: nur die kollidierende Position ist ein Fehler.
+            var (ok1, kollidiert, ok2) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+            var port = new FakeAssignPort
+            {
+                Statuses = { [ok1] = TaskStatus.Due, [kollidiert] = TaskStatus.Scheduled, [ok2] = TaskStatus.Due },
+                AbgelehntBeimSchreiben = { kollidiert },
+            };
+
+            var r = Assign(port, ok1, kollidiert, ok2);
+
+            Assert.True(r.Single(o => o.TaskId == ok1).Success);
+            Assert.True(r.Single(o => o.TaskId == ok2).Success);
+            var fehler = r.Single(o => o.TaskId == kollidiert);
+            Assert.False(fehler.Success);
+            Assert.Contains("bereits einen Termin", fehler.Error!);
+            // Die gesunden Positionen sind wirklich geschrieben — kein Totalabbruch.
+            Assert.Equal(2, port.Persisted.Count);
+            Assert.DoesNotContain(port.Persisted, a => a.TaskId == kollidiert);
+        }),
+
         ("due und postponed werden scheduled, scheduled bleibt (Umterminierung)", () =>
         {
             var (due, post, sched) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
