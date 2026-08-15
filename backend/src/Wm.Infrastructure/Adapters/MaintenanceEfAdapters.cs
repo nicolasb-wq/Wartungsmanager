@@ -39,11 +39,13 @@ public sealed class MaintenancePlanEfRepository(WmDbContext ctx) : IMaintenanceP
 public sealed class MaintenanceTaskEfRepository(WmDbContext ctx, ITenantContext tenant)
     : IMaintenanceTaskRepository
 {
-    public Task<IReadOnlyList<ExistingTask>> GetOpenTasksForPlanAsync(
+    public Task<IReadOnlyList<ExistingTask>> GetTasksForPlanAsync(
         Guid planId, CancellationToken ct = default)
         => ctx.InTxAsync<IReadOnlyList<ExistingTask>>(async () =>
+            // Bewusst OHNE Status-Filter: auch abgesagte Aufgaben gehören zum Abgleich. Ob ihr
+            // Monat als belegt gilt, entscheidet die Domäne je nach Anlass (CancelledMonths).
             await ctx.MaintenanceTasks.AsNoTracking()
-                .Where(t => t.PlanId == planId && t.Status != TaskStatus.Cancelled)
+                .Where(t => t.PlanId == planId)
                 .Select(t => new ExistingTask(t.PlanId, t.DueFrom, t.Status))
                 .ToListAsync(ct), ct);
 

@@ -21,6 +21,27 @@ namespace Wm.Domain.Maintenance;
 ///  6. Planänderung: diese Funktion ist zustandslos — der aufrufende Service löscht
 ///     offene, unterminierte Zukunfts-Aufgaben und ruft neu auf (AP 4.3).
 /// </summary>
+/// <summary>
+/// Wie die Erzeugung mit Monaten umgeht, deren Aufgabe ABGESAGT wurde.
+///
+/// Die Absage ist eine bewusste Entscheidung des Büros („diese Wartung findet nicht statt").
+/// Ein automatischer Lauf darf sie nicht jede Nacht überstimmen — sonst ist Absagen wirkungslos
+/// und die Aufgabe steht am nächsten Morgen wieder da. Eine VERSEHENTLICHE Absage muss aber
+/// heilbar bleiben: <see cref="TaskStatus.Cancelled"/> ist terminal (kein Zurück), also ist die
+/// erneute Erzeugung der einzige Weg. Deshalb zwei Modi statt einer festen Regel.
+/// </summary>
+public enum CancelledMonths
+{
+    /// <summary>Absage RESPEKTIEREN: der Monat gilt als belegt, es entsteht keine neue Aufgabe.
+    /// Für alles Automatische (Nachtlauf, Neuberechnung nach Planänderung).</summary>
+    Respect,
+
+    /// <summary>Monat wieder FREIGEBEN: eine abgesagte Aufgabe blockiert ihn nicht. Nur für den
+    /// ausdrücklichen Bedien-Anstoß („Aufgaben jetzt erzeugen") — die Wiederherstellung nach einer
+    /// versehentlichen Absage. Spiegelt den partiellen Unique-Index der DB.</summary>
+    Regenerate,
+}
+
 public static class TaskGeneration
 {
     public const int DefaultHorizonMonths = 12;
@@ -29,7 +50,8 @@ public static class TaskGeneration
         PlanSnapshot plan,
         IReadOnlyCollection<ExistingTask> existingTasks,
         DateOnly today,
-        int horizonMonths = DefaultHorizonMonths)
+        int horizonMonths = DefaultHorizonMonths,
+        CancelledMonths cancelled = CancelledMonths.Respect)
     {
         if (plan is null) throw new ArgumentNullException(nameof(plan));
         if (existingTasks is null) throw new ArgumentNullException(nameof(existingTasks));
@@ -59,13 +81,18 @@ public static class TaskGeneration
             anchorIndex += missedCycles * plan.IntervalMonths;
         }
 
-        // Regel 4: bereits belegte Monate (alles außer 'cancelled') sammeln —
-        // exakt spiegelbildlich zum partiellen Unique-Index in der DB.
+        // Regel 4: bereits belegte Monate sammeln. Abgesagte Aufgaben zählen je nach Modus mit:
+        //  * Respect (automatisch)  — ja: die Absage des Büros bleibt stehen. Ohne das legte der
+        //    Nachtjob eine abgesagte Wartung am nächsten Morgen wieder an; Absagen war wirkungslos.
+        //  * Regenerate (Bedienung) — nein: der Monat ist wieder frei, damit eine versehentliche
+        //    Absage per „Aufgaben jetzt erzeugen" heilbar ist. Entspricht dem partiellen
+        //    Unique-Index der DB, der stornierte Zeilen ebenfalls nicht sperrt.
         var occupied = new HashSet<int>();
         foreach (var t in existingTasks)
         {
-            if (t.PlanId == plan.PlanId && t.Status != TaskStatus.Cancelled)
-                occupied.Add(MonthIndex(t.DueFrom.Year, t.DueFrom.Month));
+            if (t.PlanId != plan.PlanId) continue;
+            if (t.Status == TaskStatus.Cancelled && cancelled == CancelledMonths.Regenerate) continue;
+            occupied.Add(MonthIndex(t.DueFrom.Year, t.DueFrom.Month));
         }
 
         var result = new List<DueWindow>();

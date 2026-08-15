@@ -36,7 +36,7 @@ public sealed class MaintenanceJobs(
                 // System. ForEachOrg macht die Isolation je Org längst vorbildlich; hier fehlte sie.
                 try
                 {
-                    erzeugt += await service.GenerateForPlanAsync(planId, ct);
+                    erzeugt += await service.GenerateForPlanAsync(planId, ct: ct);
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)

@@ -19,8 +19,14 @@ public interface IMaintenancePlanRepository
 
 public interface IMaintenanceTaskRepository
 {
-    /// <summary>Alle nicht-stornierten Aufgaben eines Plans (für Idempotenz-Abgleich).</summary>
-    Task<IReadOnlyList<ExistingTask>> GetOpenTasksForPlanAsync(Guid planId, CancellationToken ct = default);
+    /// <summary>
+    /// ALLE Aufgaben eines Plans — inklusive abgesagter. Der Abgleich, welche Monate als belegt
+    /// gelten, ist eine FACHREGEL und gehört in die Domäne (<see cref="CancelledMonths"/>), nicht
+    /// in die Abfrage: der automatische Lauf respektiert Absagen, der ausdrückliche Bedien-Anstoß
+    /// gibt den Monat wieder frei. Vorher filterte diese Methode stornierte Zeilen weg, wodurch
+    /// die Domäne sie gar nicht sehen konnte und der Nachtjob jede Absage überschrieb.
+    /// </summary>
+    Task<IReadOnlyList<ExistingTask>> GetTasksForPlanAsync(Guid planId, CancellationToken ct = default);
 
     /// <summary>
     /// Fügt fehlende Aufgaben ein. Rückgabe = tatsächlich eingefügte Anzahl.

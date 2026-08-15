@@ -103,6 +103,49 @@ public sealed class AssetEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Abgesagte_Wartung_kommt_nicht_automatisch_zurueck_aber_auf_Knopfdruck()
+    {
+        // Befund: Der nächtliche Erzeugungslauf legte eine ABGESAGTE Wartung am nächsten Morgen
+        // wieder an — die Absage des Büros war damit wirkungslos, und zwar jede Nacht neu.
+        // Jetzt: Automatik respektiert die Absage; der ausdrückliche Knopf „Aufgaben erzeugen"
+        // stellt sie wieder her (der Status „storniert" ist terminal, das ist der einzige Rückweg).
+        var (client, _, propId) = await SeedCustomerProperty();
+        const string label = "Therme mit abgesagter Wartung";
+        var assetId = await IdOf(await client.PostAsJsonAsync($"/api/v1/properties/{propId}/assets",
+            new { label }));
+        var wunschmonat = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(3).Month;
+        object plan = new { intervalMonths = 12, preferredMonth = wunschmonat, lastCompletedOn = (DateOnly?)null };
+        (await client.PutAsJsonAsync($"/api/v1/assets/{assetId}/plan", plan)).EnsureSuccessStatusCode();
+
+        async Task<JsonElement?> AufgabeAsync()
+        {
+            var alle = await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks");
+            foreach (var t in alle.EnumerateArray())
+                if (t.GetProperty("assetLabel").GetString() == label
+                    && t.GetProperty("status").GetString() != "cancelled")
+                    return t;
+            return null;
+        }
+
+        var offen = await AufgabeAsync();
+        Assert.NotNull(offen);
+        var taskId = offen!.Value.GetProperty("id").GetGuid();
+
+        // Büro sagt die Wartung ab.
+        (await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/status", new { target = "cancelled" }))
+            .EnsureSuccessStatusCode();
+        Assert.Null(await AufgabeAsync());
+
+        // AUTOMATIK (Neuberechnung nach Planänderung) darf sie NICHT zurückholen.
+        (await client.PutAsJsonAsync($"/api/v1/assets/{assetId}/plan", plan)).EnsureSuccessStatusCode();
+        Assert.Null(await AufgabeAsync());
+
+        // AUSDRÜCKLICHER Knopf holt sie zurück (Heilung einer versehentlichen Absage).
+        (await client.PostAsync($"/api/v1/assets/{assetId}/plan/generate", null)).EnsureSuccessStatusCode();
+        Assert.NotNull(await AufgabeAsync());
+    }
+
+    [Fact]
     public async Task Planaenderung_loescht_keine_Aufgabe_mit_laufender_Wartung()
     {
         // Eine Aufgabe bleibt während der Wartung auf „fällig" (Due→InProgress ist kein

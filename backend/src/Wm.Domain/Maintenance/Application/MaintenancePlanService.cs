@@ -15,14 +15,20 @@ public sealed class MaintenancePlanService(
     /// AP 4.3 Schritt 3). Idempotent: Doppelaufruf fügt nichts Zusätzliches ein,
     /// weil existierende Aufgaben abgeglichen werden (+ DB-Index als Netz).
     /// </summary>
-    public async Task<int> GenerateForPlanAsync(Guid planId, CancellationToken ct = default)
+    /// <param name="cancelled">Wie mit abgesagten Monaten umzugehen ist. Standard
+    /// <see cref="CancelledMonths.Respect"/> — der automatische Lauf darf eine Absage des Büros
+    /// NICHT überstimmen. Nur der ausdrückliche Bedien-Anstoß übergibt
+    /// <see cref="CancelledMonths.Regenerate"/>, um eine versehentliche Absage zu heilen.</param>
+    public async Task<int> GenerateForPlanAsync(
+        Guid planId, CancelledMonths cancelled = CancelledMonths.Respect, CancellationToken ct = default)
     {
         var snapshot = await plans.GetSnapshotAsync(planId, ct)
             ?? throw new PlanNotFoundException(planId);
         if (!snapshot.IsActive) return 0;
 
-        var existing = await tasks.GetOpenTasksForPlanAsync(planId, ct);
-        var missing = TaskGeneration.ComputeMissingTasks(snapshot, existing, clock.Today);
+        var existing = await tasks.GetTasksForPlanAsync(planId, ct);
+        var missing = TaskGeneration.ComputeMissingTasks(
+            snapshot, existing, clock.Today, TaskGeneration.DefaultHorizonMonths, cancelled);
         return missing.Count == 0 ? 0 : await tasks.InsertTasksAsync(planId, missing, ct);
     }
 
@@ -40,8 +46,10 @@ public sealed class MaintenancePlanService(
         int deleted = await tasks.DeleteUnscheduledFutureTasksAsync(planId, clock.Today, ct);
         if (!snapshot.IsActive) return (deleted, 0);
 
-        var existing = await tasks.GetOpenTasksForPlanAsync(planId, ct);
-        var missing = TaskGeneration.ComputeMissingTasks(snapshot, existing, clock.Today);
+        // Auch die Neuberechnung nach einer Planänderung ist AUTOMATIK — sie respektiert Absagen.
+        var existing = await tasks.GetTasksForPlanAsync(planId, ct);
+        var missing = TaskGeneration.ComputeMissingTasks(
+            snapshot, existing, clock.Today, TaskGeneration.DefaultHorizonMonths, CancelledMonths.Respect);
         int created = missing.Count == 0 ? 0 : await tasks.InsertTasksAsync(planId, missing, ct);
         return (deleted, created);
     }
