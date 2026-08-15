@@ -66,4 +66,19 @@ BEGIN
 END $$;
 COMMIT;
 
+-- TEST D4 (Härtung 060): Das Versandjournal ist append-only für wm_app — DELETE ist entzogen.
+-- Nachweis/Retry-Journal und der Dedup-Schutz dürfen nicht durch Löschen umgangen werden.
+BEGIN;
+SELECT set_config('app.current_org', '11111111-1111-1111-1111-111111111111', true);
+DO $$
+BEGIN
+    BEGIN
+        DELETE FROM notification;
+        RAISE EXCEPTION 'FAIL D4: wm_app durfte notification LÖSCHEN (append-only verletzt)';
+    EXCEPTION WHEN insufficient_privilege THEN
+        RAISE NOTICE 'PASS D4: DELETE auf notification ist für wm_app entzogen';
+    END;
+END $$;
+ROLLBACK;
+
 \echo '=== NOTIFICATION-DEDUP-TEST: ALLE TESTS BESTANDEN ==='
