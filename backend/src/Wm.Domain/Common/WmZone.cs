@@ -45,4 +45,15 @@ public static class WmZone
         var berlinMidnight = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
         return new DateTimeOffset(berlinMidnight, Berlin.GetUtcOffset(berlinMidnight)).ToUniversalTime();
     }
+
+    /// <summary>Der UTC-Zeitpunkt, zu dem in Europe/Berlin der angegebene Kalendertag 00:00 Uhr
+    /// beginnt. Für „seit Tagesbeginn"-Filter auf gespeicherte UTC-Zeitpunkte (z. B. SentAt), die am
+    /// BERLINER Tag ausgerichtet sein müssen — sonst begänne das Fenster erst um 01:00/02:00 Berliner
+    /// Zeit (UTC-Mitternacht) und ein Zähler zwischen 00:00 und 02:00 Berlin unterschätzte den Tag.
+    /// Fällt die Zeitzone aus (fehlendes tzdata), ist der Offset 0 ⇒ UTC-Grenze wie zuvor.</summary>
+    public static DateTimeOffset DayStartUtc(DateOnly day)
+    {
+        var berlinMidnight = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+        return new DateTimeOffset(berlinMidnight, Berlin.GetUtcOffset(berlinMidnight)).ToUniversalTime();
+    }
 }

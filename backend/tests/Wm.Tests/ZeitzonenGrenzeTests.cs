@@ -87,5 +87,27 @@ public static class ZeitzonenGrenzeTests
             Assert.True(berlinNeujahrFrueh >= WmZone.YearStartUtc(2026));
             Assert.True(berlinNeujahrFrueh < WmZone.YearStartUtc(2027));
         }),
+
+        // --- Reminder-Tageslimit: WmZone.DayStartUtc richtet das „seit Tagesbeginn"-Fenster am
+        //     BERLINER Kalendertag aus. Fiele es auf die UTC-Mitternacht zurück, zählte ein Lauf
+        //     zwischen 00:00 und 02:00 Berlin den heutigen Versand zu niedrig (Limit greift zu spät). ---
+        ("DayStartUtc: der Tagesbeginn ist auf den Berliner 00:00 des Tages zurückführbar", () =>
+        {
+            var tag = new DateOnly(2026, 7, 15);
+            Assert.Equal(tag, WmZone.LocalDate(WmZone.DayStartUtc(tag)));
+            Assert.Equal(new DateOnly(2026, 7, 14), WmZone.LocalDate(WmZone.DayStartUtc(tag).AddHours(-1)));
+        }),
+
+        ("DayStartUtc: eine Mail um 00:30 Berlin (Sommer) zählt in DENSELBEN Tag, nicht in den vorigen", () =>
+        {
+            // 15.07.2026 00:30 Berliner Zeit (Sommer, CEST = UTC+02:00) = 14.07.2026 22:30 UTC.
+            var berlinFrueh = new DateTimeOffset(new DateTime(2026, 7, 15, 0, 30, 0), TimeSpan.FromHours(2));
+            Assert.Equal(new DateOnly(2026, 7, 15), WmZone.LocalDate(berlinFrueh));   // ist wirklich Berliner 15.07.
+            // Mit korrekter Berliner Grenze liegt die Mail im Fenster des 15.07. — mit der alten
+            // UTC-Grenze (2026-07-15T00:00Z) läge derselbe Instant (22:30 UTC am 14.07.) NOCH vor
+            // dem Fensterbeginn und würde für „heute" nicht mitgezählt.
+            Assert.True(berlinFrueh >= WmZone.DayStartUtc(new DateOnly(2026, 7, 15)));
+            Assert.True(berlinFrueh < WmZone.DayStartUtc(new DateOnly(2026, 7, 16)));
+        }),
     };
 }
