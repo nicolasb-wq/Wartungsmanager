@@ -116,14 +116,6 @@ public sealed class MaintenanceTaskEfRepository(WmDbContext ctx, ITenantContext 
 public sealed class BulkSchedulingEfAdapter(WmDbContext ctx) : IBulkSchedulingPort
 {
     /// <summary>Techniker-Überlappung aus Migration 017 (EXCLUDE ex_task_technician_no_overlap).</summary>
-    private static bool IsTechnicianOverlap(Exception ex)
-    {
-        var pg = ex as Npgsql.PostgresException
-                 ?? (ex as DbUpdateException)?.InnerException as Npgsql.PostgresException;
-        return pg is { SqlState: "23P01" }   // exclusion_violation
-            && pg.ConstraintName == "ex_task_technician_no_overlap";
-    }
-
     /// <summary>Stati, die einen Techniker-Zeitslot belegen (aktive Buchungen).</summary>
     private static readonly TaskStatus[] BookedStatuses =
         [TaskStatus.Scheduled, TaskStatus.Confirmed, TaskStatus.InProgress];
@@ -171,7 +163,7 @@ public sealed class BulkSchedulingEfAdapter(WmDbContext ctx) : IBulkSchedulingPo
                         throw new TaskNotFoundException(r.TaskId);
                 }, ct);
             }
-            catch (Exception ex) when (IsTechnicianOverlap(ex))
+            catch (Exception ex) when (PgConflicts.IsTechnicianOverlap(ex))
             {
                 rejected.Add(r.TaskId);   // gleichzeitige/kollidierende Buchung — DB-Netz hat gegriffen
             }
