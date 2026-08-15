@@ -4,6 +4,7 @@
 // sind als einzelne [Fact]-artige Methoden strukturiert und 1:1 nach xUnit
 // portierbar (Assert-API bewusst xUnit-kompatibel benannt). Siehe NEXT.md.
 
+using System.Reflection;
 using Wm.Tests;
 
 if (args.Length > 0 && args[0] == "demo")
@@ -31,89 +32,35 @@ void Run(string name, Action test)
     }
 }
 
-Console.WriteLine("=== TaskGeneration (AP 4.2) ===");
-foreach (var (name, test) in TaskGenerationTests.All) Run(name, test);
+// Test-Suiten per REFLEXION entdecken statt manuell registrieren (Härtung, Totalprüfung).
+// Vorher trug ein Mensch jede Klasse als `foreach (… XTests.All) Run(…)` ein; eine neu
+// angelegte *Tests-Klasse, die niemand eintrug, lief NIE — und der Gesamtlauf blieb
+// trotzdem grün (stille Nicht-Registrierung, genau die Art Lücke, die eine Prüfung
+// verstecken soll). Jetzt wird jede Klasse mit `public static IEnumerable<(string, Action)> All`
+// automatisch gefunden und ausgeführt; Reihenfolge stabil über den Klassennamen.
+var suites = Assembly.GetExecutingAssembly().GetTypes()
+    .Select(t => t.GetProperty("All", BindingFlags.Public | BindingFlags.Static))
+    .Where(p => p is not null && typeof(IEnumerable<(string, Action)>).IsAssignableFrom(p!.PropertyType))
+    .Select(p => p!)
+    .OrderBy(p => p.DeclaringType!.Name, StringComparer.Ordinal)
+    .ToList();
 
-Console.WriteLine("\n=== TaskStateMachine (AP 5.1) ===");
-foreach (var (name, test) in TaskStateMachineTests.All) Run(name, test);
+// Boden gegen kaputte Reflexion/leeren Lauf: der Runner darf nicht unbemerkt „0 Tests"
+// als grün melden (analog der Frontend-Meta-Tests „findet überhaupt … zum Prüfen").
+if (suites.Count < 30)
+{
+    Console.WriteLine($"::error::Test-Entdeckung fand nur {suites.Count} Suiten (erwartet ≥ 30) — Reflexion kaputt oder Suiten verschwunden.");
+    Environment.Exit(1);
+}
 
-Console.WriteLine("\n=== CSV-Import (AP 3.4) ===");
-foreach (var (name, test) in CsvImportTests.All) Run(name, test);
+foreach (var p in suites)
+{
+    Console.WriteLine($"\n=== {p.DeclaringType!.Name} ===");
+    var all = (IEnumerable<(string, Action)>)p.GetValue(null)!;
+    foreach (var (name, test) in all) Run(name, test);
+}
 
-Console.WriteLine("\n=== Erinnerungs-Engine (AP 6.2) ===");
-foreach (var (name, test) in ReminderTests.All) Run(name, test);
-
-Console.WriteLine("\n=== ICS-Feed (AP 5.3) ===");
-foreach (var (name, test) in IcsTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Protokoll-Hash & Messwert-Parser (AP 7.2/7.3) ===");
-foreach (var (name, test) in ProtocolHashTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Terminkonflikte (AP 5.3) ===");
-foreach (var (name, test) in ScheduleConflictTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Bulk-Terminierung (AP 5.2) ===");
-foreach (var (name, test) in BulkSchedulerTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Wochen-Digest (AP 6.2) ===");
-foreach (var (name, test) in WeeklyDigestTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Wochen-Digest-Service (AP 6.2 Nr. 6) ===");
-foreach (var (name, test) in WeeklyDigestServiceTests.All) Run(name, test);
-
-Console.WriteLine("\n=== CSV-Export (AP 10.1) ===");
-foreach (var (name, test) in CsvExportTests.All) Run(name, test);
-foreach (var (name, test) in InvoiceCsvExportTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Protokoll-HTML (AP 8.1) ===");
-foreach (var (name, test) in ProtocolHtmlTests.All) Run(name, test);
-
-Console.WriteLine("\n=== MaintenancePlanService (AP 4.1-4.3) ===");
-foreach (var (name, test) in MaintenancePlanServiceTests.All) Run(name, test);
-
-Console.WriteLine("\n=== TaskStatusService (AP 5.1) ===");
-foreach (var (name, test) in TaskStatusServiceTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Reminder-Services (AP 6.2) ===");
-foreach (var (name, test) in ReminderServiceTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Protokoll-Abschluss (AP 7.3) ===");
-foreach (var (name, test) in ProtocolCompletionTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Bulk-Scheduling-Service (AP 5.2) ===");
-foreach (var (name, test) in BulkSchedulingServiceTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Bulk-Assign-Service (B6 §5, Mock-Parität) ===");
-foreach (var (name, test) in BulkAssignServiceTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Defect-Zustandsmaschine (AP 7.4) ===");
-foreach (var (name, test) in DefectStateMachineTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Defect-Service / Verkaufschancen (AP 7.4) ===");
-foreach (var (name, test) in DefectServiceTests.All) Run(name, test);
-
-Console.WriteLine("\n=== ICS-Feed-Service (AP 5.3) ===");
-foreach (var (name, test) in IcsFeedServiceTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Login-loses Verschieben (ADR-0049) ===");
-foreach (var (name, test) in RescheduleTests.All) Run(name, test);
-foreach (var (name, test) in RescheduleWiderrufTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Techniker-Auslastung (ADR-0051 ④a) ===");
-foreach (var (name, test) in TechnicianWorkloadTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Zeitzonen-Tagesgrenze (Tiefenprüfung) ===");
-foreach (var (name, test) in ZeitzonenGrenzeTests.All) Run(name, test);
-
-Console.WriteLine("\n=== Angebote (ADR-0060 D1) ===");
-foreach (var (name, test) in QuoteTests.All) Run(name, test);
-foreach (var (name, test) in QuoteHtmlTests.All) Run(name, test);
-foreach (var (name, test) in InvoiceTests.All) Run(name, test);
-foreach (var (name, test) in ServiceContractTests.All) Run(name, test);
-foreach (var (name, test) in InvoiceHtmlTests.All) Run(name, test);
-foreach (var (name, test) in ContractHtmlTests.All) Run(name, test);
-
-Console.WriteLine($"\n{passed} bestanden, {failed} fehlgeschlagen.");
+Console.WriteLine($"\n{passed} bestanden, {failed} fehlgeschlagen ({suites.Count} Suiten).");
 if (failed > 0)
 {
     Console.WriteLine("\nFehlgeschlagen:");
