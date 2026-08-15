@@ -15,6 +15,12 @@ public enum RevisionVerdict
     MissingHash,
     /// <summary>Regelfassung dem Programmstand unbekannt (Downgrade) — nicht prüfbar.</summary>
     UnknownVersion,
+    /// <summary>
+    /// Inhalt wurde per DSGVO-Löschung RECHTMÄSSIG entfernt (Migration 066). Der Nachweis
+    /// gilt damit nicht mehr — das ist ausdrücklich KEIN Manipulationsbefund. Ohne diesen
+    /// eigenen Ausgang beschuldigte die Prüfung jede gesetzlich gebotene Löschung.
+    /// </summary>
+    Anonymized,
 }
 
 /// <summary>
@@ -50,6 +56,13 @@ public sealed class ProtocolVerificationService(IProtocolPort port)
         if (string.IsNullOrEmpty(state.ContentHash))
             return new Result(protocolId, RevisionVerdict.MissingHash,
                 state.ContentHashVersion, null, null);
+        // VOR dem Nachrechnen: die Anonymisierung löscht Unterzeichner, Unterschrift,
+        // Notizen, Mangeltexte und Fotos am eingefrorenen Protokoll. Ein Vergleich
+        // MÜSSTE danach scheitern — als „manipuliert" gemeldet wäre das eine falsche
+        // Beschuldigung gegen eine rechtmäßige Löschung.
+        if (state.AnonymizedAt is not null)
+            return new Result(protocolId, RevisionVerdict.Anonymized,
+                state.ContentHashVersion, state.ContentHash, null);
 
         var input = await port.GetHashInputAsync(protocolId, ct);
         var content = new ProtocolHash.ProtocolContent(

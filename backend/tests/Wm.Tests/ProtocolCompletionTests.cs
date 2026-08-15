@@ -19,6 +19,7 @@ internal sealed class FakeProtocolPort : IProtocolPort
         public string? Signer;
         public string? Signature;
         public bool CustomerAbsent;
+        public DateTimeOffset? AnonymizedAt;
         public List<ProtocolHash.ProtocolItemContent> Items = [];
         public List<ProtocolHash.ProtocolPhotoContent> Photos = [];
         public int CompleteCallCount;
@@ -36,7 +37,8 @@ internal sealed class FakeProtocolPort : IProtocolPort
     public Task<ProtocolState?> GetStateAsync(Guid id, CancellationToken ct = default)
         => Task.FromResult(Rows.TryGetValue(id, out var r)
             ? new ProtocolState(r.Id, r.TaskId, r.PlanId, r.Status, r.ContentHash,
-                r.ContentHashVersion, r.Signer, r.Signature, r.CustomerAbsent) : null);
+                r.ContentHashVersion, r.Signer, r.Signature, r.CustomerAbsent,
+                r.AnonymizedAt) : null);
 
     public Task<ProtocolHashInput> GetHashInputAsync(Guid id, CancellationToken ct = default)
         => Task.FromResult(new ProtocolHashInput(Rows[id].Items, Rows[id].Photos));
@@ -331,6 +333,27 @@ public static class ProtocolVerificationTests
             var v = Verify(port, r.Id);
             Assert.True(v.Valid, v.Verdict.ToString());
             Assert.Equal(ProtocolHash.V1, v.Version);
+        }),
+
+        ("DSGVO-gelöschtes Protokoll meldet ANONYMISIERT, nicht manipuliert", () =>
+        {
+            // Die Anonymisierung entfernt am eingefrorenen Protokoll bewusst Unterzeichner,
+            // Unterschrift, Notizen, Mangeltexte und Fotos (Migration 054/066). Der Vergleich
+            // MUSS danach scheitern — als „manipuliert" gemeldet wäre das eine falsche
+            // Beschuldigung gegen eine gesetzlich gebotene Löschung.
+            var port = new FakeProtocolPort();
+            var r = Abgeschlossen(port, Item(10, note: "Kunde Meier war anwesend"));
+            r.Signer = null; r.Signature = null;
+            r.Items[0] = r.Items[0] with { Note = null };
+            r.AnonymizedAt = DateTimeOffset.UtcNow;
+
+            var v = Verify(port, r.Id);
+            Assert.Equal(RevisionVerdict.Anonymized, v.Verdict);
+            Assert.False(v.Valid);
+            // Ohne die Markierung wäre genau derselbe Zustand ein Manipulationsbefund —
+            // das ist der Unterschied, den die Markierung macht.
+            r.AnonymizedAt = null;
+            Assert.Equal(RevisionVerdict.Mismatch, Verify(port, r.Id).Verdict);
         }),
 
         ("Abgeschlossen ohne Hash ⇒ eigene Meldung, kein Manipulationsverdacht", () =>

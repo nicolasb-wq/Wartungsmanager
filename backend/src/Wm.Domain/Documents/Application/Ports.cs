@@ -39,4 +39,5 @@ public sealed record ProtocolState(
     Guid ProtocolId, Guid TaskId, Guid PlanId,
     ProtocolStatus Status, string? ContentHash,
     int ContentHashVersion = ProtocolHash.V1,
-    string? SignerName = null, string? SignatureDataUrl = null, bool CustomerAbsent = false);
+    string? SignerName = null, string? SignatureDataUrl = null, bool CustomerAbsent = false,
+    DateTimeOffset? AnonymizedAt = null);

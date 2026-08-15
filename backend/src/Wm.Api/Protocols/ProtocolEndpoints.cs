@@ -301,6 +301,9 @@ public static class ProtocolEndpoints
         RevisionVerdict.UnknownVersion =>
             "Der Nachweis wurde mit einer neueren Regelfassung erstellt und kann von diesem "
             + "Programmstand nicht nachgerechnet werden.",
+        RevisionVerdict.Anonymized =>
+            "Die Inhalte wurden im Rahmen einer DSGVO-Löschung entfernt. Der Revisionsnachweis "
+            + "gilt dafür nicht mehr — das ist kein Hinweis auf eine Manipulation.",
         _ => "Unbekanntes Prüfergebnis.",
     };
 }

@@ -23,6 +23,10 @@ public class Protocol : ITenantEntity
     /// (Migration 065). Altbestand = 1; nachgerechnet wird IMMER mit dieser Fassung,
     /// sonst entwertet jede Regeländerung rückwirkend alle Nachweise.</summary>
     public int ContentHashVersion { get; set; } = ProtocolHash.V1;
+    /// <summary>Gesetzt von der DSGVO-Anonymisierung (Migration 066). Ab hier ist der
+    /// <see cref="ContentHash"/> RECHTMÄSSIG entwertet — die Revisionsprüfung meldet
+    /// „anonymisiert" statt „manipuliert".</summary>
+    public DateTimeOffset? AnonymizedAt { get; set; }
     public string? SignerName { get; set; }
     /// <summary>Unterschriftsbild als Data-URL (PNG), beim Abschluss atomar gesetzt
     /// (Migration 015). Null bei „Kunde nicht anwesend" oder unsignierten Altfällen.</summary>

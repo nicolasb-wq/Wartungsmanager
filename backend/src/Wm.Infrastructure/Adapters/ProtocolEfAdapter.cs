@@ -23,7 +23,8 @@ public sealed class ProtocolEfAdapter(WmDbContext ctx) : IProtocolPort
             join t in ctx.MaintenanceTasks.AsNoTracking() on p.TaskId equals t.Id
             where p.Id == protocolId
             select new ProtocolState(p.Id, p.TaskId, t.PlanId, p.Status, p.ContentHash,
-                p.ContentHashVersion, p.SignerName, p.SignatureDataUrl, p.CustomerAbsent)
+                p.ContentHashVersion, p.SignerName, p.SignatureDataUrl, p.CustomerAbsent,
+                p.AnonymizedAt)
         ).SingleOrDefaultAsync(ct), ct);
 
     public Task<ProtocolHashInput> GetHashInputAsync(

@@ -103,6 +103,15 @@ public sealed class GdprAnonymizeTests(PostgresFixture fx) : ApiTestBase(fx)
         // … und der Freeze gilt weiter: ein normaler App-Schreibversuch ⇒ 409.
         Assert.Equal(HttpStatusCode.Conflict, (await client.PatchAsync($"/api/v1/protocols/{pid}/items/{itemId}",
             JsonContent.Create(new { note = "nachträglich" }))).StatusCode);
+
+        // Migration 066: Die Löschung hat den Inhalt entfernt — der Revisionsnachweis kann
+        // danach unmöglich noch passen. Er darf das aber NICHT als Manipulation melden:
+        // hier wurde nichts gefälscht, hier wurde Recht durchgesetzt.
+        Assert.NotNull(await Fx.RawScalar("SELECT anonymized_at FROM protocol WHERE id=@p", ("p", pid)));
+        var revision = await client.GetFromJsonAsync<JsonElement>($"/api/v1/protocols/{pid}/revision");
+        Assert.Equal("anonymized", revision.GetProperty("verdict").GetString());
+        Assert.False(revision.GetProperty("valid").GetBoolean());
+        Assert.Contains("DSGVO", revision.GetProperty("message").GetString());
     }
 
     [Fact]
