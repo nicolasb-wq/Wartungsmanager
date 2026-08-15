@@ -56,7 +56,7 @@ public sealed class ContractBillingService(
                 var billed = await ctx.InTxAsync(async () =>
                 {
                     var c = await ctx.ServiceContracts.SingleAsync(x => x.Id == id, ct);
-                    var ok = await BillOne(c, paymentTermDays, ct);
+                    var ok = await BillOne(c, paymentTermDays, today, ct);
                     if (ok) await ctx.SaveChangesAsync(ct);
                     return ok;
                 }, ct);
@@ -99,7 +99,7 @@ public sealed class ContractBillingService(
 
             var paymentTermDays = await ctx.Organizations.AsNoTracking()
                 .Where(o => o.Id == tenant.RequiredOrganizationId).Select(o => o.DefaultPaymentTermDays).SingleAsync(ct);
-            await BillOne(c, paymentTermDays, ct);
+            await BillOne(c, paymentTermDays, Wm.Infrastructure.Common.WmTime.Today(), ct);
             try
             {
                 await ctx.SaveChangesAsync(ct);
@@ -117,8 +117,9 @@ public sealed class ContractBillingService(
         }, ct);
 
     /// <summary>Erzeugt eine gestellte Rechnung für die anstehende Periode und rückt den Vertrag weiter.
-    /// Fügt die Rechnung dem Change-Tracker hinzu; der Aufrufer speichert. false ⇒ nichts fällig.</summary>
-    private async Task<bool> BillOne(ServiceContract c, int paymentTermDays, CancellationToken ct)
+    /// Fügt die Rechnung dem Change-Tracker hinzu; der Aufrufer speichert. false ⇒ nichts fällig.
+    /// <paramref name="today"/> ist der Berliner Kalendertag des Laufs; er deckelt das Rechnungsdatum.</summary>
+    private async Task<bool> BillOne(ServiceContract c, int paymentTermDays, DateOnly today, CancellationToken ct)
     {
         if (c.NextInvoiceOn is not { } periodStart) return false;
 
@@ -129,6 +130,14 @@ public sealed class ContractBillingService(
         var periodEnd = next.AddDays(-1);
         var zeitraum = $"{periodStart:dd.MM.yyyy}–{periodEnd:dd.MM.yyyy}";
 
+        // Rechnungsdatum = AUSSTELLUNGSTAG, nie ein Zukunftsdatum (GoBD): „Jetzt abrechnen" darf eine
+        // noch nicht fällige Periode vorab fakturieren (Zeitraum liegt dann in der Zukunft), aber das
+        // Rechnungsdatum ist der Tag der Ausstellung — sonst trüge ein reales, fortlaufend nummeriertes
+        // Beleg ein Datum in der Zukunft (falsches Steuerjahr im Export, Nummern außer der Reihe). Der
+        // Nachtlauf hat periodStart ≤ heute, ihn ändert der Deckel nicht. periodStart bleibt Zeitraum-
+        // Etikett UND Idempotenz-Schlüssel (BilledPeriodStart / ux_invoice_contract_period).
+        var issuedOn = periodStart <= today ? periodStart : today;
+
         // Fortlaufende Rechnungsnummer atomar vergeben (Review-Fix F3).
         var number = await OrgCounters.NextInvoiceNumberAsync(ctx, tenant.RequiredOrganizationId, ct);
         var invoice = new Invoice
@@ -137,7 +146,7 @@ public sealed class ContractBillingService(
             Status = InvoiceStatus.Issued, TaxRatePercent = c.TaxRatePercent, SmallBusiness = c.SmallBusiness,
             PaymentTermDays = paymentTermDays,
             Title = $"Wartungsvertrag Nr. {c.Number} — {zeitraum}",
-            Number = number, IssuedOn = periodStart, DueOn = periodStart.AddDays(paymentTermDays),
+            Number = number, IssuedOn = issuedOn, DueOn = issuedOn.AddDays(paymentTermDays),
             // Prüfbefund P-10: Herkunft + abgedeckte Periode. Der eindeutige Teilindex aus
             // Migration 051 macht daraus die Idempotenz-Garantie — eine zweite Rechnung für
             // dieselbe Periode ist auf DB-Ebene nicht speicherbar, egal wie viele Prozesse
