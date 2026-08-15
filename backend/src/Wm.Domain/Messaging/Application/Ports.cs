@@ -42,6 +42,18 @@ public interface ISendDataPort
     Task<bool> HasValidConsentAsync(Guid customerId, CancellationToken ct = default);
 
     /// <summary>
+    /// WIEDERANLAUF (Migration 063): holt Notifications zurück, die länger als
+    /// <paramref name="olderThan"/> in 'sending' festhängen — Kennzeichen eines Laufs, der
+    /// zwischen Beanspruchung und Bestätigung abgestürzt ist (Deploy, Neustart, OOM). Sie gehen
+    /// auf 'queued' zurück und werden im selben Lauf zugestellt. OHNE diesen Schritt wären sie
+    /// dauerhaft verloren: die Sende-Abfrage zieht nur 'queued', und der Planer legt sie wegen
+    /// des statusunabhängigen Dedup-Index nie neu an. Die Frist muss deutlich über jedem
+    /// legitimen SMTP-Roundtrip liegen, damit ein PARALLEL laufender Versand nicht gestört wird.
+    /// Rückgabe: Anzahl zurückgeholter Zeilen (für Protokollierung).
+    /// </summary>
+    Task<int> ReclaimStaleSendingAsync(TimeSpan olderThan, CancellationToken ct = default);
+
+    /// <summary>
     /// Phase 1 des zweiphasigen Versands: beansprucht die Notification exklusiv, indem sie
     /// von 'queued' auf 'sending' gesetzt wird — NUR wenn sie noch 'queued' ist. true, wenn
     /// dieser Lauf sie beansprucht hat; false, wenn ein paralleler Lauf schneller war (dann

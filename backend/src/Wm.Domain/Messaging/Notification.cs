@@ -18,4 +18,9 @@ public class Notification : ITenantEntity
     public string? StatusDetail { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? SentAt { get; set; }
+    /// <summary>Migration 063 — Zeitpunkt der Beanspruchung für den Versand ('sending'). Nur
+    /// gesetzt, solange ein Versand läuft; danach wieder null. Grundlage des Wiederanlaufs:
+    /// hängt eine Zeile deutlich länger als ein SMTP-Roundtrip hier fest, ist der Lauf
+    /// abgestürzt und die Erinnerung wird zurückgeholt statt still verloren zu gehen.</summary>
+    public DateTimeOffset? ClaimedAt { get; set; }
 }
