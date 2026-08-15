@@ -64,11 +64,15 @@ public sealed class ProtocolDefectAdapterTests(PostgresFixture fx)
     {
         var s = await SeedDraftProtocol(fx, withItem: true);
         await using var ctx = fx.CreateContext(s.Tenant);
-        var itemId = await ctx.ProtocolItems.AsNoTracking()
-            .Where(i => i.ProtocolId == s.ProtocolId).Select(i => i.Id).SingleAsync();
         var bytes = new byte[] { 1, 2, 3, 4 };
+        Guid itemId = default;
         await TestData.InTx(ctx, async () =>
         {
+            // Lesen MUSS in der Transaktion liegen: erst dort setzt der
+            // TenantTransactionInterceptor app.current_org — ohne ihn scheitert die
+            // RLS-Policy fail-closed (leerer uuid-Cast).
+            itemId = await ctx.ProtocolItems.AsNoTracking()
+                .Where(i => i.ProtocolId == s.ProtocolId).Select(i => i.Id).SingleAsync();
             ctx.AddRange(
                 new ProtocolPhoto { Id = Guid.NewGuid(), ProtocolId = s.ProtocolId,
                     ProtocolItemId = itemId, Bytes = bytes, CreatedAt = DateTimeOffset.UtcNow },
