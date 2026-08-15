@@ -74,12 +74,20 @@ public static class ProtocolEndpoints
         {
             if (file.Length == 0)
                 return Validator.Single("file", "Es wurde keine Bilddatei übertragen.");
-            if (file.Length > 5_000_000)
-                return Results.Problem(detail: "Das Foto ist zu groß (max. 5 MB).",
+            // Upload-Grenzen AN DEN PDF-RENDERER angeglichen (ProtocolHtmlDocument: nur JPEG/PNG,
+            // max. 2 MB). Vorher nahm der Upload jedes image/* bis 5 MB an — ein HEIC-Foto (iPhone-
+            // Standard) oder ein 3–5-MB-JPEG wurde gespeichert, ließ aber beim Rendern DataUri werfen
+            // (unbehandelter 500). Nach Abschluss ist das Protokoll eingefroren (Foto nicht mehr
+            // entfernbar) ⇒ die PDF war DAUERHAFT nicht mehr erzeugbar. Jetzt sofort abgewiesen.
+            if (file.Length > 2 * 1024 * 1024)
+                return Results.Problem(detail: "Das Foto ist zu groß (max. 2 MB).",
                     statusCode: StatusCodes.Status413PayloadTooLarge, title: "Foto zu groß");
-            var ctype = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
-            if (!ctype.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
-                return Validator.Single("file", "Nur Bilddateien sind erlaubt.");
+            var ctype = string.IsNullOrWhiteSpace(file.ContentType)
+                ? "image/jpeg"
+                : file.ContentType.Split(';')[0].Trim().ToLowerInvariant();
+            if (ctype is not ("image/jpeg" or "image/png"))
+                return Validator.Single("file",
+                    "Nur JPEG- oder PNG-Bilder sind erlaubt (der Protokoll-PDF-Renderer akzeptiert nur diese Formate).");
             using var ms = new MemoryStream();
             await file.CopyToAsync(ms, ct);
             var photoId = await repo.AddPhotoAsync(id, itemId, ms.ToArray(), ctype, ct);
@@ -168,7 +176,11 @@ public static class ProtocolEndpoints
             // Signatur ist eine PNG-Data-URL; der Renderer deckelt bei 2 MB Bilddaten
             // (ADR-0009). Hier die Rohlänge begrenzen, damit keine Riesenblobs in die DB
             // wandern, die nie gerendert werden (~3 MB decodiert ≈ 4 Mio Base64-Zeichen).
-            if (req.SignatureDataUrl is { Length: > 4_000_000 })
+            // Grenze so gewählt, dass die DEKODIERTE Signatur unter dem Render-Limit bleibt
+            // (2 MB, ProtocolHtmlDocument.MaxImageBytes): Base64 bläht ~4/3 auf, also < 2,7 Mio.
+            // Zeichen ⇒ < 2 MB dekodiert. Eine Canvas-Unterschrift ist real nur wenige KB; das ist
+            // ein Sicherheitsdeckel, der zugleich einen 500 beim späteren PDF-Rendern ausschließt.
+            if (req.SignatureDataUrl is { Length: > 2_700_000 })
                 return Validator.Single("signatureDataUrl", "Die Unterschrift ist zu groß.");
 
             var result = await service.CompleteAsync(id, req.SignerName, req.SignatureDataUrl,
