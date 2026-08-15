@@ -78,6 +78,7 @@ public sealed class InvoiceExportEndpointTests(PostgresFixture fx) : ApiTestBase
         // Spalten: 0 Nr;1 Datum;2 Fällig;3 Kunde;4 Netto;5 MwSt;6 Brutto;7 Gebühr;8 Bezahlt;9 Offen;10 Bezahlt am;11 Status
         var cols = lines[1].Split(';');
         Assert.Equal("476,00", cols[6]);     // Brutto steht weiterhin
+        Assert.Equal("476,00", cols[8]);     // Bezahlt = volle Forderung (NICHT 0,00 trotz fehlendem Zahlungsdatensatz)
         Assert.Equal("0,00", cols[9]);       // Offen = 0,00 (Kern Z2-7: NICHT 476,00)
         Assert.Equal("Bezahlt", cols[11]);   // Status
     }
