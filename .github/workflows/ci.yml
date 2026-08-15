@@ -1,5 +1,29 @@
 name: CI
-on: [push, pull_request]
+
+# Actions-Minuten: `on: [push, pull_request]` loeste bei jedem Push auf einen
+# PR-Branch ZWEI vollstaendige Laeufe aus (einen fuer push, einen fuer
+# pull_request) — bei fuenf Jobs je Lauf also die doppelte Rechnung fuer exakt
+# dasselbe Ergebnis. Jetzt: auf Branches laeuft die Pruefung ueber das
+# pull_request-Ereignis, direkte Pushes nur noch auf master.
+on:
+  push:
+    branches: [master]
+    paths-ignore: &nur-doku
+      - 'docs/**'
+      - '*.md'
+      - '.gitignore'
+      - '.editorconfig'
+  pull_request:
+    paths-ignore: *nur-doku
+  workflow_dispatch: {}
+
+# Ueberholte Laeufe abbrechen: Wer zweimal kurz hintereinander pusht, liess bisher
+# den ersten Lauf komplett durchlaufen, obwohl sein Ergebnis niemanden mehr
+# interessiert. Auf master NICHT abbrechen — dort ist jeder Lauf der Nachweis fuer
+# genau diesen Stand.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
   # Backend: baut die volle Solution, fährt den dependency-freien Unit-Runner und
@@ -9,6 +33,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }   # keine volle Historie noetig
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -107,6 +132,7 @@ jobs:
           --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }   # keine volle Historie noetig
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -140,6 +166,7 @@ jobs:
           --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }   # keine volle Historie noetig
       - name: Migrationen + SQL-Testsuite
         env:
           PGHOST: localhost
@@ -155,6 +182,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }   # keine volle Historie noetig
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -185,6 +213,7 @@ jobs:
       PGPASSWORD: ci
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }   # keine volle Historie noetig
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
