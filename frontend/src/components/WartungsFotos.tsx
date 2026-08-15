@@ -6,6 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { offlineProtocols } from '../api/offline'
+import { compressPhoto } from '../lib/protokoll'
 import type { ProtocolItem, WartungsPhoto } from '../api/types'
 
 export function WartungsFotos({ protocolId, items }: { protocolId: string; items: ProtocolItem[] }) {
@@ -24,11 +25,19 @@ export function WartungsFotos({ protocolId, items }: { protocolId: string; items
 
   const upload = useMutation({
     networkMode: 'always',   // offline: Foto wandert in IndexedDB + Outbox, kein Pausieren
-    mutationFn: (file: Blob) =>
-      offlineProtocols.uploadWartungsPhoto(protocolId, file, {
+    // VOR dem Hochladen verkleinern — wie beim Mangelfoto (Protokoll.tsx). Die Kamera liefert
+    // 2–8 MB, iPhones zudem HEIC; der Server nimmt (wie der PDF-Renderer) nur JPEG/PNG bis 2 MB.
+    // Ohne diesen Schritt scheiterte hier JEDER Upload vom Telefon. compressPhoto rendert über
+    // Canvas nach JPEG (max. 1600 px) ⇒ ~200–400 KB: erfüllt den Render-Vertrag, macht HEIC
+    // unschädlich und schont Funkloch-Sync wie den lokalen Blob-Speicher (Fotos liegen bis zum
+    // Sync in IndexedDB).
+    mutationFn: async (file: File) => {
+      const blob = await compressPhoto(file)
+      return offlineProtocols.uploadWartungsPhoto(protocolId, blob, {
         itemId: itemId || undefined,
         partLabel: partLabel.trim() || undefined,
-      }),
+      })
+    },
     onSuccess: () => {
       setPartLabel('')
       if (fileRef.current) fileRef.current.value = ''
@@ -72,7 +81,8 @@ export function WartungsFotos({ protocolId, items }: { protocolId: string; items
         {upload.isPending && <p className="text-sm text-(--color-ink-muted)">Wird hochgeladen …</p>}
         {upload.isError && (
           <p role="alert" className="text-sm text-(--color-warn)">
-            Foto konnte nicht gespeichert werden (nach Abschluss ist die Wartung eingefroren).
+            Foto konnte nicht gespeichert werden — bitte erneut versuchen.
+            Nach dem Abschluss ist die Wartung eingefroren.
           </p>
         )}
       </div>
