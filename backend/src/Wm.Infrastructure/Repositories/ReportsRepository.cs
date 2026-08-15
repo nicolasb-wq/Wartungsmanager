@@ -35,15 +35,24 @@ public sealed class ReportsRepository(WmDbContext ctx)
 
             // ---- Umsatz = tatsächlicher Zahlungseingang (ADR-0071), nach Zahldatum ----
             // Teilzahlungen zählen anteilig; unabhängig vom aktuellen Rechnungsstatus.
-            var payments = await ctx.InvoicePayments.AsNoTracking()
-                .Select(p => new { p.InvoiceId, p.AmountCents, p.PaidOn }).ToListAsync(ct);
-
+            // Perf (Totalprüfung): Zahlungen sind die am schnellsten wachsende Tabelle. Statt ALLE
+            // Einzelzahlungen zu laden und im Speicher zu summieren, aggregiert PostgreSQL — Umsatz
+            // je Monat des Jahres (12 Zeilen) und eingegangene Summe JE RECHNUNG (eine Zeile je
+            // Rechnung, für die offenen Posten unten). Fachlich identisch, nur beschränkt geladen.
+            var revenueByMonthRows = await ctx.InvoicePayments.AsNoTracking()
+                .Where(p => p.PaidOn.Year == year)
+                .GroupBy(p => p.PaidOn.Month)
+                .Select(g => new { Month = g.Key, Cents = g.Sum(x => (long)x.AmountCents) })
+                .ToListAsync(ct);
             long revenue = 0;
             var byMonth = new long[12];
-            foreach (var p in payments)
-                if (p.PaidOn.Year == year) { revenue += p.AmountCents; byMonth[p.PaidOn.Month - 1] += p.AmountCents; }
-            var paidByInvoice = payments.GroupBy(p => p.InvoiceId)
-                .ToDictionary(g => g.Key, g => g.Sum(x => (long)x.AmountCents));
+            foreach (var r in revenueByMonthRows) { revenue += r.Cents; byMonth[r.Month - 1] = r.Cents; }
+
+            var paidByInvoice = (await ctx.InvoicePayments.AsNoTracking()
+                .GroupBy(p => p.InvoiceId)
+                .Select(g => new { InvoiceId = g.Key, Cents = g.Sum(x => (long)x.AmountCents) })
+                .ToListAsync(ct))
+                .ToDictionary(x => x.InvoiceId, x => x.Cents);
 
             // ---- Offene Posten = Forderung (brutto + Mahngebühr) − eingegangene Zahlungen ----
             var invoices = await ctx.Invoices.AsNoTracking()
