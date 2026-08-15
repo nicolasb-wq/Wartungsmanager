@@ -41,8 +41,22 @@ jobs:
         run: python3 backend/tools/mailtx-guard.py
       - name: NuGet-Schwachstellen-Scan (Gate)
         run: |
-          OUT=$(dotnet list backend/Wartungsmanager.slnx package --vulnerable --include-transitive 2>&1)
+          # Fail-CLOSED: erst muss der Scan fehlerfrei LAUFEN, dann eine erkennbare
+          # Ergebniszeile liefern. Vorher ließ ein Kommando-Fehler (Restore/Netz) oder ein
+          # geändertes Ausgabeformat die Prüfung still bestehen ("kein Treffer" == "kein Scan").
+          if ! OUT=$(dotnet list backend/Wartungsmanager.slnx package --vulnerable --include-transitive 2>&1); then
+            echo "$OUT"
+            echo "::error::NuGet-Schwachstellen-Scan ist selbst fehlgeschlagen — Gate schließt (fail-closed)."
+            exit 1
+          fi
           echo "$OUT"
+          # Plausibilität: die Ausgabe MUSS „vulnerable" enthalten (sowohl „no vulnerable"
+          # als auch „has the following vulnerable"). Fehlt es, ist der Scan fehlgeschlagen
+          # oder das Format hat sich geändert — dann ist der grep unten blind.
+          if ! echo "$OUT" | grep -qi "vulnerable"; then
+            echo "::error::Schwachstellen-Scan ohne erkennbares Ergebnis (Format geändert?) — Gate schließt (fail-closed)."
+            exit 1
+          fi
           if echo "$OUT" | grep -qi "has the following vulnerable"; then
             echo "::error::Verwundbare NuGet-Pakete gefunden — bitte pinnen/aktualisieren."
             exit 1
