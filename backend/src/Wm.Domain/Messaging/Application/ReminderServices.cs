@@ -90,23 +90,39 @@ public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
                     break;
                 }
 
-                switch (verdict.Verdict)
+                if (verdict.Verdict == SendGate.Verdict.Blocked)
                 {
-                    case SendGate.Verdict.Send:
-                        await email.SendAsync(verdict.RecipientEmail, q.Template, false, q.RelatedTaskId, ct);
-                        await data.MarkSentAsync(q.Id, verdict.RecipientEmail, ct);
-                        sentToday++; sent++;
-                        break;
-                    case SendGate.Verdict.RedirectTestMode:
-                        await email.SendAsync(verdict.RecipientEmail, q.Template, true, q.RelatedTaskId, ct);
-                        await data.MarkSentAsync(q.Id, verdict.RecipientEmail, ct);
-                        sentToday++; redirected++;   // zählt gegen das Limit: Schutz auch im Testmodus
-                        break;
-                    case SendGate.Verdict.Blocked:
-                        await data.MarkBlockedAsync(q.Id, verdict.BlockReason ?? "blockiert", ct);
-                        blocked++;
-                        break;
+                    await data.MarkBlockedAsync(q.Id, verdict.BlockReason ?? "blockiert", ct);
+                    blocked++;
+                    hintereinander = 0;
+                    continue;
                 }
+
+                // Versand (echt ODER Testmodus-Umleitung) ZWEIPHASIG — verhindert die Dublette,
+                // wenn der Versand glückt, aber die Statusfortschreibung danach scheitert:
+                //   Phase 1 claim: 'queued' → 'sending' (exklusiv; verliert das Rennen ein
+                //                  paralleler Lauf, überspringen wir — der sendet).
+                //   Phase 2 send:  Mail raus. Schlägt er fehl, ging NICHTS raus ⇒ 'sending' →
+                //                  'queued' zurück (RequeueAsync) und als Fehler zählen (Retry).
+                //   Phase 3 mark:  'sending' → 'sent'. Schlägt DAS fehl, bleibt die Zeile 'sending'
+                //                  — GetQueued zieht nur 'queued', also wird sie NIE erneut gesendet
+                //                  (keine zweite Mail). Die Mail ist zugestellt ⇒ als gesendet zählen.
+                var testMode = verdict.Verdict == SendGate.Verdict.RedirectTestMode;
+                if (!await data.ClaimForSendAsync(q.Id, ct)) { hintereinander = 0; continue; }
+                try
+                {
+                    await email.SendAsync(verdict.RecipientEmail, q.Template, testMode, q.RelatedTaskId, ct);
+                }
+                catch
+                {
+                    await data.RequeueAsync(q.Id, ct);   // Mail ging NICHT raus ⇒ erneut einreihen
+                    throw;                               // als Fehler zählen (äußerer catch)
+                }
+                sentToday++;   // Mail ist raus ⇒ zählt gegen das Tageslimit (auch Testmodus)
+                try { await data.MarkSentAsync(q.Id, verdict.RecipientEmail, ct); }
+                catch (OperationCanceledException) { throw; }
+                catch { /* 'sending' belassen: zugestellt, aber unbestätigt ⇒ kein erneuter Versand */ }
+                if (testMode) redirected++; else sent++;
                 hintereinander = 0;
             }
             catch (OperationCanceledException) { throw; }   // Abbruch ist Abbruch

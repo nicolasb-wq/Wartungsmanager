@@ -146,6 +146,29 @@ public sealed class SendDataEfAdapter(WmDbContext ctx, ITenantContext tenant, IC
             .AnyAsync(c => c.Id == customerId && c.DeletedAt == null
                            && c.EmailConsent && c.Email != null, ct), ct);
 
+    public Task<bool> ClaimForSendAsync(Guid notificationId, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            // Exklusiv beanspruchen: 'queued' → 'sending', ATOMAR und nur wenn noch 'queued'.
+            // 0 Zeilen ⇒ ein paralleler Lauf war schneller (oder fremde Org/RLS) ⇒ nicht senden.
+            var updated = await ctx.Notifications
+                .Where(n => n.Id == notificationId && n.Status == NotificationStatus.Queued)
+                .ExecuteUpdateAsync(s => s.SetProperty(n => n.Status, NotificationStatus.Sending), ct);
+            return updated > 0;
+        }, ct);
+
+    public Task RequeueAsync(Guid notificationId, CancellationToken ct = default)
+        => ctx.InTxAsync(async () =>
+        {
+            // Rollback nach FEHLGESCHLAGENEM Versand: 'sending' → 'queued' (nur wenn noch 'sending').
+            // Kein Wurf bei 0 Zeilen — die Zeile wurde dann bereits anderweitig fortgeschrieben.
+            await ctx.Notifications
+                .Where(n => n.Id == notificationId && n.Status == NotificationStatus.Sending)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(n => n.Status, NotificationStatus.Queued)
+                    .SetProperty(n => n.StatusDetail, (string?)null), ct);
+        }, ct);
+
     public Task MarkSentAsync(Guid notificationId, string recipientEmail, CancellationToken ct = default)
         => ctx.InTxAsync(async () =>
         {
