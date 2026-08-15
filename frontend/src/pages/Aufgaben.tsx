@@ -23,6 +23,13 @@ const fmtSlot = (iso: string) =>
   new Date(iso).toLocaleString('de-DE',
     { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
+// Deutsche Datumsformate (Design-Regel 8: nie ISO/US im UI). Kompakt „08.26" für die
+// Plakette, ausgeschrieben „August 2026" für die Monats-Filteroptionen.
+const monatKurz = (iso: string) =>
+  new Date(iso + 'T00:00:00').toLocaleDateString('de-DE', { month: '2-digit', year: '2-digit' })
+const monatLang = (yyyyMm: string) =>
+  new Date(yyyyMm + '-01T00:00:00').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })
+
 export default function Aufgaben() {
   const TODAY = localDay(new Date())   // lokaler Tag im Render (kein Modul-Konstant, das über Mitternacht veraltet)
   const qc = useQueryClient()
@@ -257,7 +264,7 @@ export default function Aufgaben() {
         <select className={sel} value={monatFilter} aria-label="Nach Monat filtern"
           onChange={(e) => setMonatFilter(e.target.value)}>
           <option value="alle">Monat: alle</option>
-          {monate.map((m) => <option key={m} value={m}>{m}</option>)}
+          {monate.map((m) => <option key={m} value={m}>{monatLang(m)}</option>)}
         </select>
         <input className={sel} placeholder="PLZ beginnt mit …" value={plzFilter}
           aria-label="Nach PLZ filtern" onChange={(e) => setPlzFilter(e.target.value)} />
@@ -449,7 +456,7 @@ export default function Aufgaben() {
                   </td>
                   <td className="p-3">
                     <span className={`plakette ${ampelClass[a]}`}>
-                      {t.dueFrom.slice(5, 7)}/{t.dueFrom.slice(2, 4)}
+                      {monatKurz(t.dueFrom)}
                     </span>
                   </td>
                   <td className="hidden p-3 text-(--color-ink-muted) md:table-cell">
