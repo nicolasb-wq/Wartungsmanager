@@ -100,6 +100,11 @@ builder.Services
             IssuerSigningKey = new SymmetricSecurityKey(
                 System.Text.Encoding.UTF8.GetBytes(authOptions.JwtSecret)),
             ClockSkew = TimeSpan.FromMinutes(1),
+            // Signaturverfahren FEST auf HS256 pinnen (TokenService signiert damit). Ohne
+            // diese Liste akzeptiert der Validator jedes Verfahren, das zum Schlüssel passt;
+            // sollte je ein asymmetrischer Schlüssel hinzukommen, verhindert das Pinning eine
+            // alg-Verwechslung (RS256→HS256). Heute defense-in-depth (Schlüssel ist symmetrisch).
+            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
         };
     });
 builder.Services.AddAuthorization(o =>
