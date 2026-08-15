@@ -153,7 +153,7 @@ export default function Auswertungen() {
                     title={`${MONATE[i]}: ${formatCents(c)}`}>
                     <div className="w-full rounded-t bg-(--color-accent)"
                       style={{ height: `${Math.round((c / maxMonth) * 100)}%`, minHeight: c > 0 ? '2px' : '0' }} />
-                    <span className="text-[10px] text-(--color-ink-muted)">{MONATE[i]}</span>
+                    <span className="text-2xs text-(--color-ink-muted)">{MONATE[i]}</span>
                   </div>
                 ))}
               </div>
