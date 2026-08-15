@@ -18,7 +18,14 @@ export interface MockCustomerAsset {
 const isoDate = (d: Date) => d.toISOString().slice(0, 10)
 const addMonths = (iso: string, months: number) => {
   const d = new Date(iso + 'T00:00:00Z')
+  const day = d.getUTCDate()
+  // Driftfrei wie ContractMath.NextInvoiceAfter (F1): erst auf den 1. klemmen, damit setUTCMonth
+  // bei Monatsende NICHT überläuft (Jan 31 + 1 Monat wäre sonst „Feb 31" ⇒ JS rollt auf den
+  // 3. März statt Feb 28), dann auf den Zieltag bzw. das Monatsende des Zielmonats klemmen.
+  d.setUTCDate(1)
   d.setUTCMonth(d.getUTCMonth() + months)
+  const lastDayOfTargetMonth = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()
+  d.setUTCDate(Math.min(day, lastDayOfTargetMonth))
   return isoDate(d)
 }
 const intervalMonths = (i: BillingInterval) => (i === 'monthly' ? 1 : i === 'quarterly' ? 3 : 12)
