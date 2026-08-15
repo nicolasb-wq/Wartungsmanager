@@ -9,7 +9,9 @@ using TaskStatus = Wm.Domain.Maintenance.TaskStatus;
 
 namespace Wm.Infrastructure.Adapters;
 
-/// <summary>Produktiv-Uhr: UTC-Kalendertag (dokumentierte Konvention des ReminderPlanner).</summary>
+/// <summary>Produktiv-Uhr: „heute" ist der Europe/Berlin-Kalendertag (WmZone/WmTime, P-01) —
+/// NICHT der UTC-Tag. So laufen Reminder-Fenster und -Tageslimit auf demselben Maßstab wie der
+/// Rest der Anwendung (Fälligkeiten, Mahnungen, Auswertungen).</summary>
 public sealed class SystemClock : IClock
 {
     public DateOnly Today => Wm.Infrastructure.Common.WmTime.Today();
@@ -129,10 +131,14 @@ public sealed class SendDataEfAdapter(WmDbContext ctx, ITenantContext tenant, IC
     public Task<int> CountSentTodayAsync(CancellationToken ct = default)
         => ctx.InTxAsync(() =>
         {
-            var todayUtcStart = new DateTimeOffset(
-                clock.Today.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            // „Heute" ist der BERLINER Kalendertag: Fensterbeginn ist dessen 00:00 in UTC
+            // (WmTime.DayStartUtc), nicht die UTC-Mitternacht des Datums. Sonst begänne das
+            // Zählfenster erst um 01:00/02:00 Berliner Zeit und ein manueller Lauf zwischen
+            // 00:00 und 02:00 Berlin zählte den heutigen Versand zu niedrig — das Tageslimit
+            // (Massen-Fehlversand-Schutz) griffe dann zu spät. clock.Today ist bereits Berlin.
+            var dayStart = Wm.Infrastructure.Common.WmTime.DayStartUtc(clock.Today);
             return ctx.Notifications.AsNoTracking()
-                .CountAsync(n => n.IsExternal && n.SentAt != null && n.SentAt >= todayUtcStart, ct);
+                .CountAsync(n => n.IsExternal && n.SentAt != null && n.SentAt >= dayStart, ct);
         }, ct);
 
     public Task<bool> HasValidConsentAsync(Guid customerId, CancellationToken ct = default)

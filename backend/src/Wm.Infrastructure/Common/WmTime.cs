@@ -25,4 +25,7 @@ public static class WmTime
 
     /// <summary>UTC-Beginn des Berliner Kalenderjahres (für Jahres-Filter auf UTC-Zeitpunkte).</summary>
     public static DateTimeOffset YearStartUtc(int year) => Wm.Domain.Common.WmZone.YearStartUtc(year);
+
+    /// <summary>UTC-Beginn des Berliner Kalendertags (für „seit Tagesbeginn"-Filter auf UTC-Zeitpunkte).</summary>
+    public static DateTimeOffset DayStartUtc(DateOnly day) => Wm.Domain.Common.WmZone.DayStartUtc(day);
 }

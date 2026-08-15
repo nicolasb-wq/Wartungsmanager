@@ -48,13 +48,15 @@ public static class ReminderPlanner
     /// PRO Lauf höchstens EINE Stufe je Aufgabe raus (keine Bündelung), und verpasste
     /// Tage werden nachgeholt. Je Stufe ein eigener Template-Name ⇒ eigener Dedup-Eintrag.
     /// Consent wird hier UND im SendGate geprüft (Widerruf zwischen Planen und Senden).
-    /// Zeitbasis: <paramref name="todayUtc"/> = UTC-Mitternacht (dokumentierte Konvention).
+    /// Zeitbasis: <paramref name="today"/> ist der Europe/Berlin-Kalendertag (WmZone/WmTime,
+    /// P-01) — NICHT der UTC-Tag. Die Fälligkeiten (DueFrom) sind ebenfalls Berliner Kalendertage,
+    /// beide Maßstäbe müssen übereinstimmen (sonst rutschte ein Fenster um einen Tag).
     /// </summary>
     public static IReadOnlyList<PlannedNotification> PlanCustomerReminders(
         OrgReminderSettings settings,
         IReadOnlyCollection<ReminderCandidate> candidates,
         IReadOnlyCollection<ExistingNotification> existing,
-        DateOnly todayUtc)
+        DateOnly today)
     {
         if (!settings.ExternalRemindersEnabled) return [];
 
@@ -78,7 +80,7 @@ public static class ReminderPlanner
             {
                 var windowStart = c.DueFrom.AddDays(-leads[i]);
                 var windowEnd = c.DueFrom.AddDays(-(i + 1 < leads.Length ? leads[i + 1] : 0));
-                if (todayUtc < windowStart || todayUtc >= windowEnd) continue;
+                if (today < windowStart || today >= windowEnd) continue;
 
                 var template = ReminderTemplate(leads[i]);
                 var key = (template, (Guid?)c.TaskId, (Guid?)c.CustomerId);
