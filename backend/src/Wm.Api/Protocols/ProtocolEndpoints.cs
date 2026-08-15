@@ -121,19 +121,24 @@ public static class ProtocolEndpoints
         //      (Teil aus der Liste) ODER ein freies Teil (partLabel) ODER ohne Teil. ----
 
         // POST /protocols/{id}/photos (multipart: file, itemId?, partLabel?) → {photoId}.
-        // Feldarbeit (kein Büro-Gate). Draft-only (frozen ⇒ Foto-Trigger ⇒ 409). 5-MB-Deckel.
+        // Feldarbeit (kein Büro-Gate). Draft-only (frozen ⇒ Foto-Trigger ⇒ 409). Grenzen wie der
+        // Mangelfoto-Upload oben: an den PDF-Renderer angeglichen (JPEG/PNG, 2 MB) — sonst derselbe
+        // Dauer-500 bei eingefrorenem Protokoll.
         api.MapPost("/protocols/{id:guid}/photos", async (
             Guid id, IFormFile file, [FromForm] Guid? itemId, [FromForm] string? partLabel,
             ProtocolRepository repo, CancellationToken ct) =>
         {
             if (file.Length == 0)
                 return Validator.Single("file", "Es wurde keine Bilddatei übertragen.");
-            if (file.Length > 5_000_000)
-                return Results.Problem(detail: "Das Foto ist zu groß (max. 5 MB).",
+            if (file.Length > 2 * 1024 * 1024)
+                return Results.Problem(detail: "Das Foto ist zu groß (max. 2 MB).",
                     statusCode: StatusCodes.Status413PayloadTooLarge, title: "Foto zu groß");
-            var ctype = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
-            if (!ctype.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
-                return Validator.Single("file", "Nur Bilddateien sind erlaubt.");
+            var ctype = string.IsNullOrWhiteSpace(file.ContentType)
+                ? "image/jpeg"
+                : file.ContentType.Split(';')[0].Trim().ToLowerInvariant();
+            if (ctype is not ("image/jpeg" or "image/png"))
+                return Validator.Single("file",
+                    "Nur JPEG- oder PNG-Bilder sind erlaubt (der Protokoll-PDF-Renderer akzeptiert nur diese Formate).");
             using var ms = new MemoryStream();
             await file.CopyToAsync(ms, ct);
             var photoId = await repo.AddProtocolPhotoAsync(id, itemId, partLabel, ms.ToArray(), ctype, ct);
