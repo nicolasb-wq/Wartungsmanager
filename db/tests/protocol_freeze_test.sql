@@ -59,4 +59,23 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- P6 (Migration 064): Zu EINER Wartungsaufgabe gehört GENAU EIN Protokoll.
+-- Ohne diese Regel legte eine Startwiederholung mit frischer Client-UUID (Offline-Outbox)
+-- ein zweites eingefrorenes „revisionssicheres" Dokument zur selben Wartung an — samt
+-- zweitem Mängel-Satz und erneut überschriebenem plan.last_completed_on (Zyklus-Sprung).
+BEGIN;
+SELECT set_config('app.current_org', '11111111-1111-1111-1111-111111111111', true);
+DO $$
+BEGIN
+    BEGIN
+        INSERT INTO protocol (id, organization_id, task_id) VALUES
+         ('aaaaaaaa-0000-0000-0000-0000000000d9','11111111-1111-1111-1111-111111111111',
+          'aaaaaaaa-0000-0000-0000-0000000000c1');
+        RAISE EXCEPTION 'FAIL P6: zweites Protokoll zur selben Aufgabe wurde NICHT verhindert!';
+    EXCEPTION WHEN unique_violation THEN
+        RAISE NOTICE 'PASS P6: je Aufgabe genau ein Protokoll (physisch erzwungen)';
+    END;
+END $$;
+ROLLBACK;
+
 \echo '=== PROTOKOLL-FREEZE-TEST: ALLE TESTS BESTANDEN ==='

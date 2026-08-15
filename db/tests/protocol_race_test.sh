@@ -11,9 +11,17 @@ run_app() { PGPASSWORD=app_dev_pw psql -h "$HOST" -U wm_app -d "$DB" -q "$@"; }
 run_app -v ON_ERROR_STOP=1 << 'SQL'
 BEGIN;
 SELECT set_config('app.current_org', '11111111-1111-1111-1111-111111111111', true);
+-- EIGENE Aufgabe für diesen Test (Migration 064: je Aufgabe genau EIN Protokoll).
+-- Vorher hing dieses Protokoll aus Bequemlichkeit an derselben Aufgabe wie der
+-- Freeze-Test — reines Test-Gerüst, denn geprüft wird hier allein das Wettrennen
+-- zwischen Autosave und Abschluss; die Aufgabe ist dafür beliebig. Eigenes Fenster,
+-- damit auch ux_task_plan_duefrom_open (je Plan ein offener Monat) erfüllt bleibt.
+INSERT INTO maintenance_task (id, organization_id, plan_id, due_from, due_until) VALUES
+ ('aaaaaaaa-0000-0000-0000-0000000000c4','11111111-1111-1111-1111-111111111111',
+  'aaaaaaaa-0000-0000-0000-0000000000b1','2026-09-01','2026-09-30');
 INSERT INTO protocol (id, organization_id, task_id) VALUES
  ('aaaaaaaa-0000-0000-0000-0000000000e4','11111111-1111-1111-1111-111111111111',
-  'aaaaaaaa-0000-0000-0000-0000000000c1');
+  'aaaaaaaa-0000-0000-0000-0000000000c4');
 INSERT INTO protocol_item (organization_id, protocol_id, position, label, item_type, result, measured_value, unit)
 VALUES ('11111111-1111-1111-1111-111111111111','aaaaaaaa-0000-0000-0000-0000000000e4',
         10,'Anlagendruck','measurement','ok',1.9,'bar');

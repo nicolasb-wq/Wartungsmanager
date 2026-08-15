@@ -32,6 +32,23 @@ public sealed class ProtocolRepository(WmDbContext ctx)
             if (existing is not null)
                 return (existing, false);
 
+            // Idempotenz je AUFGABE — nicht nur je Client-UUID. Zu einer Wartung gehört GENAU EIN
+            // Protokoll. Vorher entstand bei jeder Wiederholung mit FRISCHER UUID ein ZWEITES:
+            // die Offline-Outbox mintet beim Start eine neue Client-Id, und `findDraftByTask`
+            // (der Weg, über den der Client sonst wiedereinsteigt) liefert nach dem Abschluss
+            // nichts mehr. Folgen: ein zweites eingefrorenes „revisionssicheres" Protokoll zur
+            // selben Wartung, ein ZWEITER Satz Mängel (doppelte Verkaufschancen) und ein erneut
+            // überschriebenes plan.last_completed_on, das den Folgezyklus verschiebt.
+            // Der Client kommt damit zurecht: er übernimmt die Id aus der Antwort (startOrResume
+            // bzw. der Outbox-Sync schlüsselt die lokalen Prüfpunkte auf die echten um).
+            // Der Unique-Index aus Migration 064 ist das zweite, physische Netz.
+            var vorhandenId = await ctx.Protocols.AsNoTracking()
+                .Where(p => p.TaskId == taskId)
+                .Select(p => (Guid?)p.Id)
+                .FirstOrDefaultAsync(ct);
+            if (vorhandenId is { } vid)
+                return ((await LoadAsync(vid, ct))!, false);
+
             var info = await (
                 from t in ctx.MaintenanceTasks.AsNoTracking()
                 join p in ctx.MaintenancePlans.AsNoTracking() on t.PlanId equals p.Id
@@ -41,6 +58,15 @@ public sealed class ProtocolRepository(WmDbContext ctx)
             ).SingleOrDefaultAsync(ct);
             if (info is null)
                 throw new TaskNotFoundException(taskId);
+
+            // Auf einer TERMINALEN (erledigt/abgesagt/fehlgeschlagen) oder geparkten (verschoben)
+            // Aufgabe darf keine Wartung begonnen werden. Sonst entstünde ein Protokoll, dessen
+            // Abschluss die Aufgabe unter Umgehung der Zustandsmaschine auf „erledigt" zöge und
+            // über plan.last_completed_on den Folgezyklus der Anlage verschöbe. Die Oberfläche
+            // blendet den Start-Knopf nur für „erledigt" aus — abgesagte Aufgaben waren startbar.
+            // 409 statt stiller Sackgasse; Verschobenes wird erst wieder terminiert.
+            if (!TaskStateMachine.CanCompleteByProtocol(info.Status))
+                throw new InvalidTransitionException(info.Status, TaskStatus.Completed);
 
             // Vorlage: Plan-Override ?? Katalog-Default der Anlagenkategorie (Migration 006).
             var templateId = info.ChecklistTemplateId;

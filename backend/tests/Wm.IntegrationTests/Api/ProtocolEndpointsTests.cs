@@ -19,7 +19,8 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     // Abschlussdatum = heute: der Endpoint weist Zukunftsdaten jetzt als 422 ab.
     private static readonly string Today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
 
-    private async Task<(HttpClient Client, Guid TaskId)> SeedGasthermeTask()
+    private async Task<(HttpClient Client, Guid TaskId)> SeedGasthermeTask(
+        TaskStatus status = TaskStatus.Scheduled)
     {
         var (client, orgId) = await RegisterAsync();
         var catId = (Guid)(await Fx.RawScalar(
@@ -38,7 +39,7 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         var plan = new MaintenancePlan { Id = Guid.NewGuid(), AssetId = asset.Id, IntervalMonths = 12 };
         var task = new MaintenanceTask
         {
-            Id = Guid.NewGuid(), PlanId = plan.Id, Status = TaskStatus.Scheduled,
+            Id = Guid.NewGuid(), PlanId = plan.Id, Status = status,
             DueFrom = new DateOnly(2027, 7, 1), DueUntil = new DateOnly(2027, 7, 31),
         };
         await TestData.InTx(ctx, async () =>
@@ -253,6 +254,68 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
         Assert.Equal(clientProtocolId,
             (await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+    }
+
+    [Fact]
+    public async Task Abgesagte_Aufgabe_kann_nicht_beprotokolliert_werden()
+    {
+        // Der Protokollweg umging den Aufgaben-Lebenszyklus: Auf einer ABGESAGTEN Aufgabe ließ
+        // sich ein Protokoll starten, und dessen Abschluss setzte sie ungefiltert auf „erledigt"
+        // — samt plan.last_completed_on, was den gesamten Folgezyklus der Anlage verschiebt.
+        // Die Oberfläche blendet den Start-Knopf nur für „erledigt" aus, abgesagte Aufgaben
+        // trugen ihn weiter. Jetzt: 409 statt stiller Korruption.
+        var (client, taskId) = await SeedGasthermeTask(TaskStatus.Cancelled);
+
+        var resp = await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol",
+            new { clientProtocolId = Guid.NewGuid() });
+
+        Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
+        Assert.Equal(0L, await Fx.RawScalar(
+            "SELECT count(*) FROM protocol WHERE task_id = @t", ("t", taskId)));
+    }
+
+    [Fact]
+    public async Task Nachtraeglich_abgesagte_Aufgabe_wird_vom_Abschluss_nicht_erledigt()
+    {
+        // Zweites Netz (nebenläufiger Fall): Der Entwurf existiert bereits, die Aufgabe wird
+        // danach terminal. Der Abschluss darf sie NICHT auf „erledigt" ziehen.
+        var (client, taskId) = await SeedGasthermeTask();
+        var pid = Guid.NewGuid();
+        await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol", new { clientProtocolId = pid });
+        await Fx.RawScalar("UPDATE maintenance_task SET status = 'cancelled' WHERE id = @t RETURNING id",
+            ("t", taskId));
+
+        var done = await client.PostAsJsonAsync($"/api/v1/protocols/{pid}/complete",
+            new { signerName = "K", customerAbsent = false, completedOn = Today });
+
+        Assert.Equal(HttpStatusCode.Conflict, done.StatusCode);
+        // Aufgabe bleibt abgesagt UND der Plan-Anker bleibt unberührt (kein Zyklus-Sprung).
+        Assert.Equal("cancelled", await Fx.RawScalar(
+            "SELECT status FROM maintenance_task WHERE id = @t", ("t", taskId)));
+        Assert.Equal(DBNull.Value, await Fx.RawScalar(
+            "SELECT last_completed_on FROM maintenance_plan p "
+            + "JOIN maintenance_task t ON t.plan_id = p.id WHERE t.id = @t", ("t", taskId)));
+    }
+
+    [Fact]
+    public async Task Zweiter_Start_mit_neuer_UUID_liefert_dasselbe_Protokoll()
+    {
+        // Zu EINER Wartung gehört GENAU EIN Protokoll. Vorher dedupte der Start nur über die
+        // vom Client gelieferte UUID — eine Wiederholung mit frischer Id (Offline-Outbox nach
+        // Neustart) legte ein ZWEITES an: zweiter „revisionssicherer" Nachweis, zweiter Satz
+        // Mängel, erneut überschriebenes plan.last_completed_on.
+        var (client, taskId) = await SeedGasthermeTask();
+        var erste = await (await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol",
+            new { clientProtocolId = Guid.NewGuid() })).Content.ReadFromJsonAsync<JsonElement>();
+
+        var zweite = await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol",
+            new { clientProtocolId = Guid.NewGuid() });   // FRISCHE Id
+
+        Assert.Equal(HttpStatusCode.OK, zweite.StatusCode);
+        Assert.Equal(erste.GetProperty("id").GetGuid(),
+            (await zweite.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        Assert.Equal(1L, await Fx.RawScalar(
+            "SELECT count(*) FROM protocol WHERE task_id = @t", ("t", taskId)));
     }
 
     [Fact]
