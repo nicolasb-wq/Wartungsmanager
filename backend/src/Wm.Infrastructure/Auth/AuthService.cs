@@ -34,6 +34,15 @@ public sealed class AuthService(
     AuthOptions options,
     IPasswordHasher<AppUser> hasher)
 {
+    // Timing-Angleichung gegen User-Enumeration (s. LoginAsync): ein gültiger Hash im
+    // exakten Format des Default-Hashers, EINMAL pro Prozess berechnet. Die DI registriert
+    // den plain PasswordHasher<AppUser> (DependencyInjection.cs) mit Default-Parametern, die
+    // eine frische Instanz hier reproduziert; der Hasher ignoriert den TUser-Parameter, daher
+    // genügt ein Dummy-Nutzer mit leeren Pflichtfeldern.
+    private static readonly AppUser DummyUser = new() { Email = "", DisplayName = "" };
+    private static readonly string DummyHash =
+        new PasswordHasher<AppUser>().HashPassword(DummyUser, "timing-equalizer");
+
     public async Task<AuthResult> RegisterAsync(
         string orgName, string email, string password, CancellationToken ct = default)
     {
@@ -82,7 +91,15 @@ public sealed class AuthService(
         // Einheitliches Fehlverhalten (keine User-Enumeration): unbekannt,
         // inaktiv und falsches Passwort enden alle in null → 401.
         if (user?.PasswordHash is null)
+        {
+            // Timing-Angleichung: ohne einen gleichwertigen Hash-Aufwand antwortet ein
+            // UNBEKANNTES/inaktives Konto messbar schneller (kein PBKDF2) — ein Laufzeit-
+            // Orakel, das genau die oben zugesicherte „keine Enumeration"-Eigenschaft
+            // aushebelt. Wir verifizieren gegen einen festen Dummy-Hash (einmal pro Prozess
+            // berechnet), damit dieser Pfad denselben PBKDF2-Aufwand trägt wie ein echter Verify.
+            hasher.VerifyHashedPassword(DummyUser, DummyHash, password);
             return null;
+        }
         var verdict = hasher.VerifyHashedPassword(user, user.PasswordHash, password);
         if (verdict == PasswordVerificationResult.Failed)
             return null;
