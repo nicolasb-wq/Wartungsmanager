@@ -23,7 +23,11 @@ import {
 } from '../lib/dunning'
 import { useAuth } from '../auth/AuthContext'
 
-interface EditLine { description: string; quantityInput: string; priceInput: string; sourceMaterialId: string | null }
+// `id` ist ein reiner CLIENT-Schlüssel (nicht an den Server gesendet) für ein STABILES
+// React-`key`. Vorher waren die Zeilen index-keyed; beim Entfernen einer mittleren Zeile
+// rückten die Indizes nach und React band die Eingabefelder falsch zu — Cursor/Fokus und
+// halb getippte Beträge sprangen auf die Nachbarzeile. Ein stabiler Schlüssel behebt das.
+interface EditLine { id: string; description: string; quantityInput: string; priceInput: string; sourceMaterialId: string | null }
 
 const NEXT: Record<InvoiceStatus, { to: InvoiceStatus; label: string; danger?: boolean }[]> = {
   // „Als bezahlt" läuft ab jetzt über die Zahlungs-Sektion (Teil-/Vollzahlung) — hier nur Stellen/Storno.
@@ -56,6 +60,7 @@ export default function RechnungDetail() {
     setTitle(q.data.title ?? '')
     setNotes(q.data.notes ?? '')
     setLines(q.data.lines.map((l) => ({
+      id: crypto.randomUUID(),
       description: l.description,
       quantityInput: String(l.quantity).replace('.', ','),
       priceInput: (l.unitPriceCents / 100).toFixed(2).replace('.', ','),
@@ -199,7 +204,7 @@ export default function RechnungDetail() {
               const cents = Math.round((Number(l.quantityInput.replace(',', '.')) || 0) * (parseEuroToCents(l.priceInput) ?? 0))
               const set = (patch: Partial<EditLine>) => setLines((xs) => xs.map((x, j) => j === i ? { ...x, ...patch } : x))
               return (
-                <tr key={i} className="border-b border-(--color-line) last:border-0 align-top">
+                <tr key={l.id} className="border-b border-(--color-line) last:border-0 align-top">
                   <td className="p-1.5">
                     <input value={l.description} onChange={(e) => set({ description: e.target.value })} disabled={!isDraft}
                       aria-label={`Beschreibung Position ${i + 1}`}
@@ -235,7 +240,7 @@ export default function RechnungDetail() {
 
       {isDraft && (
         <div className="mt-2 flex flex-wrap gap-2">
-          <button onClick={() => setLines((xs) => [...xs, { description: '', quantityInput: '1', priceInput: '', sourceMaterialId: null }])}
+          <button onClick={() => setLines((xs) => [...xs, { id: crypto.randomUUID(), description: '', quantityInput: '1', priceInput: '', sourceMaterialId: null }])}
             className="rounded border border-(--color-line) px-3 py-1.5 text-sm">+ Position</button>
           <button onClick={() => setPickerOpen((v) => !v)}
             className="rounded border border-(--color-accent) px-3 py-1.5 text-sm font-medium text-(--color-accent)">
@@ -246,7 +251,7 @@ export default function RechnungDetail() {
       {isDraft && pickerOpen && (
         <MaterialPicker onClose={() => setPickerOpen(false)} onPick={(m: MaterialRow) => {
           setLines((xs) => [...xs, {
-            description: m.name, quantityInput: '1',
+            id: crypto.randomUUID(), description: m.name, quantityInput: '1',
             priceInput: (m.salePriceCents / 100).toFixed(2).replace('.', ','),
             sourceMaterialId: m.id,
           }])
