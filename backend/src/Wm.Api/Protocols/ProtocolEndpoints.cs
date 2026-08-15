@@ -167,6 +167,21 @@ public static class ProtocolEndpoints
                 ? Results.NoContent()
                 : NotFound("Kein Foto vorhanden."));
 
+        // GET /protocols/{id}/revision → Revisionsnachweis NACHRECHNEN (AP 7.3).
+        // Der content_hash wurde bisher nur geschrieben und angezeigt; geprüft hat ihn
+        // nichts. Hier wird er aus dem gespeicherten Inhalt neu gebildet — nach der am
+        // Protokoll hinterlegten Regelfassung, nicht nach der aktuellen — und verglichen.
+        // Bewusst KEIN Büro-Gate: das ist die Auskunft „stimmt der Nachweis noch",
+        // die Prüfer, Kunde und Technik gleichermaßen brauchen.
+        api.MapGet("/protocols/{id:guid}/revision", async (
+            Guid id, ProtocolVerificationService service, CancellationToken ct) =>
+        {
+            var r = await service.VerifyAsync(id, ct);
+            return Results.Ok(new RevisionCheckDto(
+                r.ProtocolId, r.Verdict.ToString().ToLowerInvariant(), r.Valid,
+                r.Version, r.StoredHash, r.ComputedHash, RevisionMessage(r.Verdict)));
+        });
+
         // POST /protocols/{id}/complete → 200 (Protokoll); NotFound/Incomplete via Handler
         api.MapPost("/protocols/{id:guid}/complete", async (
             Guid id, CompleteRequest req, ProtocolCompletionService service,
@@ -269,4 +284,23 @@ public static class ProtocolEndpoints
 
     private static IResult NotFound(string detail)
         => Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden", detail: detail);
+
+    /// <summary>Klartext zum Prüfergebnis — „nicht prüfbar" darf NIE wie
+    /// „manipuliert" klingen (und umgekehrt).</summary>
+    private static string RevisionMessage(RevisionVerdict v) => v switch
+    {
+        RevisionVerdict.Valid =>
+            "Der Inhalt stimmt mit dem Revisionsnachweis überein.",
+        RevisionVerdict.Mismatch =>
+            "Der Inhalt passt NICHT mehr zum Revisionsnachweis — das Protokoll wurde nach "
+            + "dem Abschluss verändert.",
+        RevisionVerdict.NotCompleted =>
+            "Das Protokoll ist noch nicht abgeschlossen — es gibt noch keinen Nachweis.",
+        RevisionVerdict.MissingHash =>
+            "Abgeschlossen, aber ohne Revisionsnachweis — bitte an den Betreiber melden.",
+        RevisionVerdict.UnknownVersion =>
+            "Der Nachweis wurde mit einer neueren Regelfassung erstellt und kann von diesem "
+            + "Programmstand nicht nachgerechnet werden.",
+        _ => "Unbekanntes Prüfergebnis.",
+    };
 }

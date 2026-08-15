@@ -35,6 +35,15 @@ public sealed record ProtocolDto(
         p.ContentHash, p.SignerName, p.CustomerAbsent, p.SignatureDataUrl);
 }
 
+/// <summary>
+/// Ergebnis der Revisionsprüfung (GET /protocols/{id}/revision). <c>valid</c> ist
+/// die Ja/Nein-Antwort, <c>verdict</c> der genaue Grund — „nicht prüfbar" ist
+/// ausdrücklich etwas anderes als „stimmt nicht".
+/// </summary>
+public sealed record RevisionCheckDto(
+    Guid ProtocolId, string Verdict, bool Valid, int Version,
+    string? StoredHash, string? ComputedHash, string Message);
+
 /// <summary>Checklisten-Vorlage einer Aufgabe (Offline-Start, Stufe-2-Härtung):
 /// exakt die Prüfpunkte, die <c>StartAsync</c> anlegen würde — damit der Client
 /// das Protokoll-Gerüst OHNE Netz bauen kann. Rein lesend, keine Item-Ids (die

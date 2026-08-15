@@ -74,11 +74,16 @@ public static class ProtocolHtmlDocument
         foreach (var i in m.Items.OrderBy(i => i.Position))
         {
             nr++;
+            // \u201eNicht beurteilt" ist ein EIGENER Zustand. Vorher fiel er in den
+            // _-Zweig und wurde als \u201eOK" gedruckt \u2014 das Dokument bescheinigte dem
+            // Kunden eine Pr\u00fcfung, die nie stattgefunden hat. (Derselbe Befund wie
+            // beim Revisionshash, der ihn als \u201eok" hashte.)
             var (cls, symbol, label) = i.Result switch
             {
+                ProtocolHash.ItemResult.Ok => ("ok", "\u2713", "OK"),
                 ProtocolHash.ItemResult.Defect => ("mangel", "!", "Mangel"),
                 ProtocolHash.ItemResult.NotApplicable => ("na", "\u2013", "n.\u00a0a."),
-                _ => ("ok", "\u2713", "OK"),
+                _ => ("offen", "?", "Nicht gepr\u00fcft"),
             };
             sb.Append($"<tr class=\"{cls}\"><td>{nr}</td><td>{Esc(i.Label)}");
             if (!string.IsNullOrEmpty(i.Note))
@@ -197,6 +202,8 @@ public static class ProtocolHtmlDocument
         tr.ok .sym { color: #2e8b46; } tr.mangel .sym { color: #c23b2e; }
         tr.mangel td { background: #fdf3f2; }
         tr.na { color: #5b6672; }
+        /* Nicht beurteilt: Farbe UND Text (Design-Regel 2) — nie stillschweigend als OK. */
+        tr.offen .sym { color: #8a6d1f; } tr.offen td { background: #fdf8e8; }
         .notiz { color: #5b6672; font-size: 9pt; margin-top: 0.5mm; white-space: pre-wrap; }
         .keine-maengel { color: #2e8b46; font-weight: 600; }
         .defekt { border: 1px solid #e3b6b1; background: #fdf3f2; border-radius: 2mm;

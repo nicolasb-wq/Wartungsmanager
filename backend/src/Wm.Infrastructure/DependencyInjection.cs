@@ -59,6 +59,7 @@ public static class DependencyInjection
         services.AddScoped<BulkSchedulingService>();
         services.AddScoped<DefectService>();
         services.AddScoped<ProtocolCompletionService>();
+        services.AddScoped<ProtocolVerificationService>();
         services.AddScoped<ReminderPlanningService>();
 
         // B6: CRUD-Repositories (reiner Datenzugriff, direkt von Endpoints genutzt).

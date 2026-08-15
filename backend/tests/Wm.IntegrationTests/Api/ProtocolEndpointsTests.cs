@@ -413,6 +413,48 @@ public sealed class ProtocolEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Revision_Endpunkt_rechnet_den_Nachweis_nach_und_meldet_Manipulation()
+    {
+        // Der content_hash wurde bisher nur geschrieben und angezeigt. Dieser Endpunkt ist
+        // die Gegenprobe: er bildet ihn aus dem GESPEICHERTEN Inhalt neu — nach der am
+        // Protokoll hinterlegten Regelfassung — und vergleicht.
+        var (client, taskId) = await SeedGasthermeTask();
+        var pid = Guid.NewGuid();
+        var start = await (await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol",
+            new { clientProtocolId = pid })).Content.ReadFromJsonAsync<JsonElement>();
+        var itemId = start.GetProperty("items").EnumerateArray().First().GetProperty("id").GetGuid();
+        await client.PatchAsync($"/api/v1/protocols/{pid}/items/{itemId}",
+            JsonContent.Create(new { result = "ok", note = "gereinigt" }));
+
+        // Entwurf: noch nichts zu prüfen — und ausdrücklich KEIN Manipulationsbefund.
+        var entwurf = await (await client.GetAsync($"/api/v1/protocols/{pid}/revision"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("notcompleted", entwurf.GetProperty("verdict").GetString());
+        Assert.False(entwurf.GetProperty("valid").GetBoolean());
+
+        await client.PostAsJsonAsync($"/api/v1/protocols/{pid}/complete",
+            new { signerName = "Herr Petersen", customerAbsent = false, completedOn = Today });
+
+        var gueltig = await (await client.GetAsync($"/api/v1/protocols/{pid}/revision"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("valid", gueltig.GetProperty("verdict").GetString());
+        Assert.True(gueltig.GetProperty("valid").GetBoolean());
+        Assert.Equal(2, gueltig.GetProperty("version").GetInt32());
+        Assert.Equal(gueltig.GetProperty("storedHash").GetString(),
+            gueltig.GetProperty("computedHash").GetString());
+
+        // Am Freeze-Trigger VORBEI ändern (Migration/Handbetrieb an der Datenbank).
+        await Fx.RawExec("UPDATE protocol_item SET note = 'nicht gereinigt' WHERE id = @i",
+            bypassTriggers: true, ("i", itemId));
+
+        var manipuliert = await (await client.GetAsync($"/api/v1/protocols/{pid}/revision"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("mismatch", manipuliert.GetProperty("verdict").GetString());
+        Assert.False(manipuliert.GetProperty("valid").GetBoolean());
+        Assert.Contains("verändert", manipuliert.GetProperty("message").GetString());
+    }
+
+    [Fact]
     public async Task Complete_ohne_Unterschrift_und_ohne_Abwesenheit_ist_422()
     {
         var (client, taskId) = await SeedGasthermeTask();

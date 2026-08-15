@@ -37,17 +37,23 @@ public sealed class ProtocolCompletionService(IProtocolPort port)
             throw new ProtocolIncompleteException(
                 "Abschluss erfordert einen Unterzeichner oder die Markierung Kunde-nicht-anwesend.");
 
-        var items = await port.GetItemsAsync(protocolId, ct);
-        if (items.Count == 0)
+        var input = await port.GetHashInputAsync(protocolId, ct);
+        if (input.Items.Count == 0)
             throw new ProtocolIncompleteException("Protokoll ohne Prüfpunkte kann nicht abgeschlossen werden.");
-
-        var hash = ProtocolHash.ComputeContentHash(items);
 
         // Unterschrift nur speichern, wenn der Kunde anwesend war — „nicht anwesend"
         // heißt ausdrücklich ohne Unterschrift (Parität zum Mock und zum PDF-Renderer).
-        await port.CompleteAsync(protocolId, hash, signerName,
-            customerAbsent ? null : signatureDataUrl, customerAbsent,
-            state.TaskId, state.PlanId, completedOn, ct);
+        // Was NICHT gespeichert wird, darf auch nicht mitgehasht werden, sonst prüft
+        // der Nachweis später gegen einen Inhalt, den die Zeile nie getragen hat.
+        var signature = customerAbsent ? null : signatureDataUrl;
+
+        var content = new ProtocolHash.ProtocolContent(
+            input.Items, input.Photos, signerName, customerAbsent,
+            string.IsNullOrEmpty(signature) ? null : ProtocolHash.Sha256HexOfText(signature));
+        var hash = ProtocolHash.Compute(content, ProtocolHash.CurrentVersion);
+
+        await port.CompleteAsync(protocolId, hash, ProtocolHash.CurrentVersion, signerName,
+            signature, customerAbsent, state.TaskId, state.PlanId, completedOn, ct);
 
         return new Result(hash, WasAlreadyComplete: false);
     }

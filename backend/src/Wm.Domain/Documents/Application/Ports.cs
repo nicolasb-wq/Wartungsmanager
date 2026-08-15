@@ -11,19 +11,32 @@ public interface IProtocolPort
 {
     Task<ProtocolState?> GetStateAsync(Guid protocolId, CancellationToken ct = default);
 
-    /// <summary>Kanonische Items des Protokolls (für die Hash-Berechnung).</summary>
-    Task<IReadOnlyList<ProtocolHash.ProtocolItemContent>> GetItemsAsync(Guid protocolId, CancellationToken ct = default);
+    /// <summary>
+    /// ALLES, was der Abschluss versiegelt und der Hash bezeugen muss: Prüfpunkte
+    /// (inkl. Mangel-Entwurf und Typ) und sämtliche Fotos mit Bild-Prüfsumme.
+    /// Die Unterschriftsfelder fehlen bewusst — sie werden erst im
+    /// complete-Aufruf geschrieben und kommen von dort.
+    /// </summary>
+    Task<ProtocolHashInput> GetHashInputAsync(Guid protocolId, CancellationToken ct = default);
 
     /// <summary>
-    /// Friert das Protokoll atomar ein: status='completed', content_hash, signer,
-    /// completed_at — UND setzt in DERSELBEN Transaktion Task→completed und
-    /// last_completed_on am Plan. MUSS transaktional sein (alles oder nichts).
+    /// Friert das Protokoll atomar ein: status='completed', content_hash +
+    /// content_hash_version, signer, completed_at — UND setzt in DERSELBEN
+    /// Transaktion Task→completed und last_completed_on am Plan. MUSS
+    /// transaktional sein (alles oder nichts).
     /// </summary>
-    Task CompleteAsync(Guid protocolId, string contentHash, string? signerName,
-        string? signatureDataUrl, bool customerAbsent, Guid taskId, Guid planId,
-        DateOnly completedOn, CancellationToken ct = default);
+    Task CompleteAsync(Guid protocolId, string contentHash, int contentHashVersion,
+        string? signerName, string? signatureDataUrl, bool customerAbsent,
+        Guid taskId, Guid planId, DateOnly completedOn, CancellationToken ct = default);
 }
+
+/// <summary>Die aus der DB lesbaren Hash-Bestandteile eines Protokolls.</summary>
+public sealed record ProtocolHashInput(
+    IReadOnlyList<ProtocolHash.ProtocolItemContent> Items,
+    IReadOnlyList<ProtocolHash.ProtocolPhotoContent> Photos);
 
 public sealed record ProtocolState(
     Guid ProtocolId, Guid TaskId, Guid PlanId,
-    ProtocolStatus Status, string? ContentHash);
+    ProtocolStatus Status, string? ContentHash,
+    int ContentHashVersion = ProtocolHash.V1,
+    string? SignerName = null, string? SignatureDataUrl = null, bool CustomerAbsent = false);
