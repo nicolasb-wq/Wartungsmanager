@@ -202,9 +202,15 @@ public sealed class InvoiceRepository(WmDbContext ctx, ITenantContext tenant)
                     // zugleich als „bezahlt" UND voll offen — eine Scheinforderung in OP-Liste/Export.
                     var open = r.Status is InvoiceStatus.Cancelled or InvoiceStatus.Paid
                         ? 0 : InvoicePayments.OpenCents(gross + r.ReminderFeeCents, r.Paid);
+                    // Konsistenz im Export: Eine als „bezahlt" markierte Rechnung ohne Zahlungsdatensatz
+                    // wies „Bezahlt 0,00 / Offen 0,00" aus — verwirrend für die Buchhaltung (bezahlt,
+                    // aber nichts bezahlt?). Bei Status „bezahlt" gilt die volle Forderung als beglichen;
+                    // erfasste (Teil-)Zahlungen bleiben maßgeblich, wo sie höher sind. Storno unberührt.
+                    var paid = r.Status == InvoiceStatus.Paid
+                        ? Math.Max(r.Paid, gross + r.ReminderFeeCents) : r.Paid;
                     return new Wm.Domain.Sales.Export.InvoiceExportRow(
                         r.Number, r.IssuedOn, r.DueOn, names.GetValueOrDefault(r.CustomerId, "—"),
-                        net, tax, gross, r.ReminderFeeCents, r.Paid, open, r.PaidOn, Wire(r.Status));
+                        net, tax, gross, r.ReminderFeeCents, paid, open, r.PaidOn, Wire(r.Status));
                 }).ToList();
         }, ct);
 
