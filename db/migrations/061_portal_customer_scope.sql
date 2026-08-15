@@ -18,16 +18,19 @@
 -- Die Tabellen, die ein Kunde über das Portal liest, sind customer (eigener Datensatz) und invoice
 -- (eigene Belege) — genau diese werden begrenzt.
 
+-- WICHTIG: NULLIF(..., '') vor dem ::uuid-Cast — sonst wirft ein leeres GUC „invalid input
+-- syntax for type uuid: ''", weil PostgreSQL das OR nicht garantiert kurzschließt und den Cast
+-- auch dann auswertet, wenn eine frühere OR-Bedingung true ist. NULLIF macht aus '' (und aus dem
+-- ungesetzten NULL) sauber NULL: dann greift die IS-NULL-Bedingung und der Cast bekommt NULL
+-- (NULL::uuid = NULL, kein Fehler). Gleiches Muster wie die Lookup-Policies (011/059).
 CREATE POLICY portal_customer_scope ON customer AS RESTRICTIVE FOR SELECT
     USING (
-        current_setting('app.current_customer', true) IS NULL
-        OR current_setting('app.current_customer', true) = ''
-        OR id = current_setting('app.current_customer', true)::uuid
+        NULLIF(current_setting('app.current_customer', true), '') IS NULL
+        OR id = NULLIF(current_setting('app.current_customer', true), '')::uuid
     );
 
 CREATE POLICY portal_invoice_scope ON invoice AS RESTRICTIVE FOR SELECT
     USING (
-        current_setting('app.current_customer', true) IS NULL
-        OR current_setting('app.current_customer', true) = ''
-        OR customer_id = current_setting('app.current_customer', true)::uuid
+        NULLIF(current_setting('app.current_customer', true), '') IS NULL
+        OR customer_id = NULLIF(current_setting('app.current_customer', true), '')::uuid
     );
