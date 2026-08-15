@@ -100,7 +100,15 @@ export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Prom
   if (res.status === 404) {
     // Vertrag: 404 ist für get()-artige Endpoints ein legitimes „nicht vorhanden".
     // Der Aufrufer entscheidet (manche mappen auf null) — hier als typisierter Fehler.
-    throw new ApiError(404, 'Nicht gefunden.')
+    // Trägt die Antwort ein RFC-7807-Detail (z. B. WELCHER Datensatz fehlt, oder ein
+    // fachliches „… wurde bereits storniert"), bleibt dieses erhalten statt vom
+    // Standardtext verdeckt zu werden. apiFetchOrNull prüft weiter nur den Status.
+    let detail: string | undefined
+    try {
+      const problem = await res.json() as { detail?: string }
+      detail = problem.detail ?? undefined
+    } catch { /* kein problem+json — Standardtext behalten */ }
+    throw new ApiError(404, detail ?? 'Nicht gefunden.', detail)
   }
 
   if (!res.ok) {

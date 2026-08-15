@@ -66,9 +66,15 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          // frische index.html für den nächsten Offline-Fall mitnehmen
-          const copy = res.clone();
-          caches.open(SHELL_CACHE).then((c) => c.put('/index.html', copy)).catch(() => {});
+          // frische index.html für den nächsten Offline-Fall mitnehmen — ABER nur eine
+          // echte, erfolgreiche Shell. Ohne diese Wache landete auch eine 5xx-Fehlerseite
+          // oder eine (Login-)Weiterleitung als '/index.html' im Cache und vergiftete den
+          // Offline-Start dauerhaft (bis zum nächsten geglückten Online-Aufruf). Analog
+          // zur Asset-Wache unten. res.redirected schließt umgeleitete Auth-Antworten aus.
+          if (res.ok && !res.redirected) {
+            const copy = res.clone();
+            caches.open(SHELL_CACHE).then((c) => c.put('/index.html', copy)).catch(() => {});
+          }
           return res;
         })
         .catch(() => caches.match('/index.html').then((r) => r || caches.match('/'))),
