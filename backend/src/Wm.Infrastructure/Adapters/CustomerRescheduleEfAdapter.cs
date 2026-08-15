@@ -85,10 +85,14 @@ public sealed class CustomerRescheduleEfAdapter(WmDbContext ctx, ITenantContext 
             var region = PlzProximity.RegionOf(ownPlz);
             if (region is null) return [];
 
-            // Fenster [from, to] als UTC-Grenzen (Termine sind als UTC gespeichert; der
-            // „Tag" wird konsistent zum Rest der App aus dem UTC-Zeitpunkt abgeleitet).
-            var fromUtc = new DateTimeOffset(fromInclusive.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-            var toUtcExcl = new DateTimeOffset(toInclusive.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            // Fenster [from, to] als UTC-Grenzen der BERLINER Kalendertage (P-01). Die Grenzen
+            // kommen als Kalendertage herein (Fälligkeitsfenster der Aufgabe bzw. „ab heute");
+            // Termine liegen als UTC-Zeitpunkte in der DB. Der frühere Kommentar behauptete, der
+            // „Tag" werde app-weit aus dem UTC-Zeitpunkt abgeleitet — das gilt seit P-01 nicht
+            // mehr (WmZone.LocalDate/Today rechnen in Europe/Berlin). Mit UTC-Mitternacht war das
+            // Vorschlagsfenster um ein bis zwei Stunden verschoben.
+            var fromUtc = Wm.Infrastructure.Common.WmTime.DayStartUtc(fromInclusive);
+            var toUtcExcl = Wm.Infrastructure.Common.WmTime.DayStartUtc(toInclusive.AddDays(1));
 
             // Grobfilter in der DB: gleiche Leitregion (2-stellig). Die feinere Stufe
             // (3-stellig) rechnet PlzProximity.Tier je Kandidat in-memory (C3, ADR-0058).

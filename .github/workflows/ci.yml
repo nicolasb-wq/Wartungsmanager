@@ -34,6 +34,22 @@ jobs:
             echo "::error::UTC-statt-Berlin-Kalendertag gefunden — WmZone.Today()/LocalDate(...)/YearStartUtc(...) verwenden (P-01/V2-3/V2-12)."
             exit 1
           fi
+          # Dieselbe Familie, andere RICHTUNG: aus einem BERLINER Kalendertag eine UTC-Grenze
+          # bauen. `new DateTimeOffset(tag.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)` ergibt
+          # UTC-Mitternacht — in Berlin erst 01:00/02:00. Damit begannen Abfragefenster zu spät
+          # (Kalender-Abo ohne die Termine der Randnacht, Tageslimit zu niedrig gezählt).
+          # Richtig ist WmZone/WmTime.DayStartUtc(tag). Bewusst nur Wm.Infrastructure: dort
+          # entstehen UTC-Abfragegrenzen. Der Domänen-Standard IClock.Now leitet absichtlich
+          # eine deterministische Test-Zeit aus Today ab und ist keine Fachdaten-Umrechnung.
+          PAT2='ToDateTime\(TimeOnly\.M(in|ax)Value\)[[:space:]]*,[[:space:]]*TimeSpan\.Zero'
+          echo 'new DateTimeOffset(t.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);' | grep -qE "$PAT2" \
+            || { echo "::error::Tagesgrenzen-Wächter-Selbsttest fehlgeschlagen — der Wächter erkennt seinen Beispiel-Verstoß nicht mehr."; exit 1; }
+          HITS2=$(grep -rnE "$PAT2" backend/src/Wm.Infrastructure --include=*.cs | grep -vE ':[0-9]+:[[:space:]]*//' || true)
+          if [ -n "$HITS2" ]; then
+            echo "$HITS2"
+            echo "::error::UTC-Mitternacht als Beginn eines Berliner Kalendertags — WmTime.DayStartUtc(tag) verwenden (P-01)."
+            exit 1
+          fi
       # (2) Kein Mail-Versand innerhalb einer DB-Transaktion (V2-8/V2-B3): ein SMTP-
       # Roundtrip haelt sonst eine Tenant-Transaktion offen (Sperre + Doppelversand bei
       # Commit-Fehler). Brace-genauer Scanner statt Zeilen-Grep (SendAsync ist ueberladen).

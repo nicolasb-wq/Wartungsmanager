@@ -51,8 +51,11 @@ public sealed class IcsFeedEfAdapter(WmDbContext ctx, ITenantContext tenant, ICl
         {
             // Läuft im (von GetFeedUserAsync gesetzten) Tenant-Scope. Strikt
             // user-gebunden: nur Einsätze, die diesem Techniker zugewiesen sind.
-            var cutoff = new DateTimeOffset(
-                clock.Today.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            // Tagesbeginn in BERLIN (P-01), nicht UTC-Mitternacht: clock.Today ist bereits der
+            // Berliner Kalendertag; mit TimeSpan.Zero begann das Fenster erst um 01:00/02:00
+            // Berliner Zeit. Ein Termin des heutigen Tages zwischen 00:00 und 02:00 lag davor
+            // und verschwand aus dem Kalender-Abo des Technikers.
+            var cutoff = Wm.Infrastructure.Common.WmTime.DayStartUtc(clock.Today);
 
             var rows = await (
                 from t in ctx.MaintenanceTasks.AsNoTracking()

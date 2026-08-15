@@ -39,8 +39,10 @@ public sealed class TechnicianOverviewRepository(
             // Grobfilter: zugewiesene Aufgaben, die entweder noch offen sind ODER einen
             // Termin im jüngeren Vergangenheits-/Zukunftsfenster tragen (begrenzt die Menge;
             // die Kategorisierung macht TechnicianWorkload.Compute).
-            var cutoff = new DateTimeOffset(
-                clock.Today.AddDays(-30).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            // Tagesbeginn in BERLIN (P-01), nicht UTC-Mitternacht — sonst liegt die 30-Tage-
+            // Grenze um ein bis zwei Stunden daneben und Termine der Randnacht fallen falsch
+            // in bzw. aus dem Rückblick.
+            var cutoff = Wm.Infrastructure.Common.WmTime.DayStartUtc(clock.Today.AddDays(-30));
 
             var rows = await (
                 from t in ctx.MaintenanceTasks.AsNoTracking()
