@@ -69,4 +69,38 @@ BEGIN
 END $$;
 COMMIT;
 
+-- A5 (Härtung 059): Im ECHTEN Mandanten-Kontext darf die Login-Lookup-Policy NICHT greifen.
+-- Sonst könnte eine bereits authentifizierte Sitzung durch Setzen von app.login_email fremde
+-- User (inkl. password_hash) org-übergreifend lesen. Die Policy ist jetzt an den Auth-Kontext
+-- (Dummy-Org) gebunden ⇒ außerhalb inert. (Ohne 059 läge hier ein Cross-Tenant-Leck vor: n = 1.)
+BEGIN;
+SELECT set_config('app.current_org', 'a2222222-2222-2222-2222-222222222222', true);  -- echte Org B
+SELECT set_config('app.login_email', 'auth-a@test.de', true);                        -- fremder User (Org A)
+DO $$
+DECLARE n int;
+BEGIN
+    SELECT count(*) INTO n FROM app_user WHERE email = 'auth-a@test.de';
+    IF n <> 0 THEN
+        RAISE EXCEPTION 'FAIL A5: login_email_lookup öffnet im echten Mandanten-Kontext % fremde User (Cross-Tenant-Leck)', n;
+    END IF;
+    RAISE NOTICE 'PASS A5: login_email_lookup ist außerhalb des Auth-Kontexts inert';
+END $$;
+COMMIT;
+
+-- A6 (Härtung 059): Gegenprobe — im Auth-Kontext (Dummy-Org) findet der Login-Lookup den User
+-- weiterhin (der Auth-Fluss ist NICHT beschädigt).
+BEGIN;
+SELECT set_config('app.current_org', '00000000-0000-0000-0000-000000000000', true);
+SELECT set_config('app.login_email', 'auth-a@test.de', true);
+DO $$
+DECLARE n int;
+BEGIN
+    SELECT count(*) INTO n FROM app_user WHERE email = 'auth-a@test.de';
+    IF n <> 1 THEN
+        RAISE EXCEPTION 'FAIL A6: login_email_lookup findet im Auth-Kontext % statt 1 (Auth beschädigt)', n;
+    END IF;
+    RAISE NOTICE 'PASS A6: login_email_lookup funktioniert im Auth-Kontext unverändert';
+END $$;
+COMMIT;
+
 \echo === AUTH-RLS-TEST: ALLE TESTS BESTANDEN ===
