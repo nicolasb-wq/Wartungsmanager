@@ -334,6 +334,19 @@ builder.Services.AddCors(o => o.AddPolicy("app", p => p
     .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
     .WithHeaders("Authorization", "Content-Type", "X-Auth-Transport", "X-Client-Version", "Idempotency-Key")));
 
+// --- Wartung ohne Ausfall: geordnetes Ausklingen beim rollierenden Deploy ---
+// MUSS nach dem Webserver registriert werden (der WebApplicationBuilder trägt Kestrel
+// als ersten HostedService ein). Der Host stoppt in UMGEKEHRTER Reihenfolge, also läuft
+// die Abklingzeit unten, WÄHREND Kestrel noch bedient — genau so ist es gewollt.
+builder.Services.AddSingleton(sp => new Wm.Api.Common.GracefulDrain(
+    Wm.Api.Common.GracefulDrain.DefaultDelay,
+    sp.GetRequiredService<ILogger<Wm.Api.Common.GracefulDrain>>()));
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Wm.Api.Common.GracefulDrain>());
+// Ausdrücklich statt auf den Vorgabewert zu vertrauen: das Zeitfenster zum Herunterfahren
+// MUSS grösser sein als die Abklingzeit, sonst schneidet der Host sie ab. Passt zu
+// stop_grace_period in deploy/compose.prod.yml.
+builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(30));
+
 var app = builder.Build();
 
 app.UseForwardedHeaders();   // ZUERST: korrigiert Scheme/Host/RemoteIp aus den Proxy-Headern
@@ -445,11 +458,20 @@ app.MapGet("/api/version", (IConfiguration cfg) =>
 // Liveness: läuft der Prozess? (Docker-HEALTHCHECK, immer ok, kein DB-Zugriff).
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 // Readiness: ist die DB erreichbar? (Deploy-/Smoke-Gate, 503 wenn nicht).
-app.MapGet("/health/ready", async (Wm.Infrastructure.Persistence.WmDbContext db, CancellationToken ct) =>
-    await db.Database.CanConnectAsync(ct)
-        ? Results.Ok(new { status = "ready" })
-        : Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
-            title: "Nicht bereit", detail: "Datenbank nicht erreichbar."));
+// Zusätzlich das Ausklingen (GracefulDrain): Wer SIGTERM bekommen hat, meldet SOFORT
+// „nicht bereit", bedient aber noch weiter. So nimmt der Proxy diese Instanz aus dem
+// Lastausgleich, BEVOR sie Verbindungen ablehnt — der rollierende Deploy bleibt für
+// den Nutzer unsichtbar. Ohne diese Abmeldung schickt der Proxy bis zu einem
+// Prüfintervall lang Anfragen an einen bereits schliessenden Prozess.
+app.MapGet("/health/ready", async (Wm.Infrastructure.Persistence.WmDbContext db,
+    Wm.Api.Common.GracefulDrain drain, CancellationToken ct) =>
+    drain.IsDraining
+        ? Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+            title: "Wird beendet", detail: "Diese Instanz klingt aus (rollierender Deploy).")
+        : await db.Database.CanConnectAsync(ct)
+            ? Results.Ok(new { status = "ready" })
+            : Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Nicht bereit", detail: "Datenbank nicht erreichbar."));
 app.MapAuthEndpoints();
 app.MapMeEndpoints();
 app.MapUserEndpoints();

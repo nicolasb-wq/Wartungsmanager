@@ -21,7 +21,38 @@
     # liefert index.html statt JSON/ICS (z. B. Kalender-Abo → kaputt).
     @backend path /api/* /health /health/* /feed/* /reschedule/*
     handle @backend {
-        reverse_proxy api:8080
+        # WARTUNG OHNE AUSFALL: Es laufen ZWEI API-Instanzen (api_blue/api_green in
+        # compose.prod.yml), beide unter dem Netzwerk-Alias "api". Beim Deployment
+        # wird immer nur EINE ersetzt — die andere bedient durchgehend weiter.
+        reverse_proxy {
+            # `dynamic a` löst den Alias regelmässig NEU auf. Ein statisches
+            # `reverse_proxy api:8080` würde die IP beim Start einmal auflösen und
+            # nach dem Ersetzen eines Containers ins Leere zeigen, bis Caddy neu
+            # startet — also genau der Ausfall, den das hier verhindern soll.
+            dynamic a {
+                name api
+                port 8080
+                refresh 2s
+            }
+            lb_policy least_conn
+
+            # Aktive Bereitschaftsprüfung. Eine Instanz, die SIGTERM bekommen hat,
+            # meldet dank GracefulDrain sofort 503 und fliegt hier raus, BEVOR sie
+            # Verbindungen ablehnt. fail_duration hält sie danach draussen, bis sie
+            # sich wieder gesund meldet.
+            health_uri /health/ready
+            health_interval 3s
+            health_timeout 2s
+            fail_duration 15s
+
+            # Trifft eine Anfrage doch die scheidende Instanz, wird die Verbindung
+            # ABGELEHNT (der Prozess hört nicht mehr zu). Caddy wiederholt sie dann
+            # auf der gesunden Instanz. Das ist unbedenklich auch für POST/PATCH:
+            # wiederholt wird nur, was NICHT zugestellt werden konnte — eine bereits
+            # ausgeführte Anfrage wird nie ein zweites Mal geschickt.
+            lb_try_duration 10s
+            lb_try_interval 250ms
+        }
     }
 
     # Alles andere: statische SPA mit History-Fallback auf index.html.

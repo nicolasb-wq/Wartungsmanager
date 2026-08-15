@@ -45,12 +45,80 @@ und setzt die Rollen-Passwörter → `api` startet (wartet auf `migrate`) → `c
 holt automatisch das TLS-Zertifikat. Danach: **https://DEINE-DOMAIN** öffnen →
 „Registrieren" → der C5-Kernpfad läuft (Kunde → Anlage → Plan → Protokoll → PDF).
 
-## Updates / neue Migrationen
+## Updates / neue Migrationen — OHNE Ausfall
 
 ```bash
 git pull
-docker compose --env-file deploy/.env -f deploy/compose.prod.yml up -d --build
+./deploy/rollout.sh
 ```
+
+**Der Nutzer merkt davon nichts.** Es laufen zwei API-Instanzen (`api_blue`,
+`api_green`) unter dem gemeinsamen Netzwerk-Alias `api`; Caddy verteilt darauf und
+prüft laufend `/health/ready`. `rollout.sh` baut, migriert und ersetzt dann die
+Instanzen **nacheinander** — die jeweils andere bedient durchgehend weiter.
+
+Damit dabei wirklich keine Anfrage verlorengeht, meldet eine Instanz beim
+Beenden zuerst „nicht bereit" und bedient noch 8 Sekunden weiter
+(`GracefulDrain`, Program.cs). Caddy nimmt sie in dieser Zeit aus dem
+Lastausgleich, *bevor* sie Verbindungen ablehnt.
+
+> `docker compose … up -d --build` **ersetzt beide Instanzen gleichzeitig** und
+> erzeugt damit genau den Ausfall, den `rollout.sh` vermeidet. Für Updates immer
+> das Skript nehmen.
+
+Schlägt eine Instanz beim Hochfahren fehl, bricht `rollout.sh` sofort ab und lässt
+die andere in Ruhe: der Betrieb läuft dann auf der alten Version weiter, statt halb
+umgestellt zu sein.
+
+### Migrationen müssen rückwärtskompatibel sein
+
+Zwischen „migriert" und „beide Instanzen neu" arbeiten alte und neue
+Programmversion einige Sekunden auf **demselben** Schema. Deshalb gilt
+*erweitern jetzt, aufräumen im nächsten Release*:
+
+| Release | erlaubt |
+|---|---|
+| N | Spalte/Tabelle **hinzufügen** (nullable oder mit `DEFAULT`), `CHECK … NOT VALID` |
+| N+1 | Altes **entfernen** — jetzt liest es keine laufende Version mehr |
+
+Der CI-Wächter `db/tools/rolling-migration-guard.py` erzwingt das für alle
+Migrationen ab `067`. Braucht ein Schritt wirklich einen Ausfall, wird das
+ausdrücklich in der Migrationsdatei vermerkt:
+
+```sql
+-- deploy: wartungsfenster (Begründung)
+```
+
+### Datenbank-Wartung
+
+Ein PostgreSQL-Neustart (Minor-Upgrade, z. B. 16.3 → 16.4) trifft beide Instanzen
+gleichzeitig — für ~10–30 Sekunden ist die API nicht bereit. Der Client
+überbrückt das: lesende Anfragen und schreibende **mit** Idempotency-Key werden
+kurz wiederholt (`client.ts`), der Nutzer sieht eine Verzögerung statt eines
+Fehlers. Schreibende ohne Idempotency-Key werden bewusst **nicht** wiederholt —
+sie könnten sonst doppelt ausgeführt werden.
+
+### Was auf EINEM Server nicht geht
+
+Ehrlich benannt, damit niemand sich in Sicherheit wiegt:
+
+- **Neustart des Betriebssystems / Kernel-Update** — trifft alles auf der Maschine.
+  Dagegen hilft nur eine zweite Maschine.
+- **Ausfall der Maschine selbst.** Dafür gibt es Backups und PITR (siehe unten),
+  aber keine automatische Übernahme.
+- **Ein zweites, gleichzeitig SCHREIBENDES System** (Ausweichsystem mit
+  Rückschaltung der Daten) ist für dieses Produkt **kein** gangbarer Weg: Rechnungs-,
+  Angebots- und Vertragsnummern werden fortlaufend je Betrieb vergeben
+  (`organization.next_invoice_number` + `UNIQUE (organization_id, number)`), und
+  eine bereits gestellte Rechnungsnummer ist nach §14 UStG/GoBD nicht mehr
+  änderbar. Dazu kommen `ux_protocol_task` (genau ein revisionssicheres Protokoll
+  je Wartung) und `ex_task_technician_no_overlap` (keine Doppelbuchung) — beide
+  Regeln setzen **einen** schreibenden Stand voraus. Zwei Systeme erzeugen
+  Konflikte, die sich hinterher nicht mehr auflösen lassen.
+- **Der Techniker im Feld ist davon ohnehin unberührt:** die App arbeitet offline
+  weiter (Outbox in IndexedDB) und synchronisiert danach — das ist das
+  Ausweichsystem, und zwar eines ohne Konflikte, weil die Nummernvergabe beim
+  Primärsystem bleibt.
 
 `migrate` ist idempotent (Tracking-Tabelle `schema_migrations`): nur **neue**
 Migrationsdateien werden angewendet, bereits angewendete übersprungen. Migrationen
@@ -72,7 +140,7 @@ droppt+erzeugt die Objekte selbst:
 
 ```bash
 docker compose -f deploy/compose.prod.yml exec -e FORCE=1 backup restore.sh latest
-docker compose -f deploy/compose.prod.yml restart api      # frische Pool-Verbindungen
+docker compose -f deploy/compose.prod.yml restart api_blue api_green   # frische Pool-Verbindungen
 ```
 
 Bei **komplettem** Verlust (leerer Cluster) zuerst `migrate` laufen lassen —
@@ -107,7 +175,7 @@ Der Sync-Weg ist geprüft (erstmalig, idempotent, Rotation spiegelt Löschungen)
 
 ## Betrieb
 
-- Logs: `docker compose -f deploy/compose.prod.yml logs -f api`
+- Logs: `docker compose -f deploy/compose.prod.yml logs -f api_blue api_green`
 - Health: `curl -fsS https://DEINE-DOMAIN/health` → `{"status":"ok"}`
 - Caddyfile lokal prüfen: `docker run --rm -v "$PWD/deploy/Caddyfile:/c" caddy:2-alpine caddy validate --config /c`
 

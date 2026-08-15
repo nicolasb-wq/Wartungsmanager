@@ -56,6 +56,13 @@ jobs:
       # Commit-Fehler). Brace-genauer Scanner statt Zeilen-Grep (SendAsync ist ueberladen).
       - name: Muster-Wächter (Mail nicht in Transaktion)
         run: python3 backend/tools/mailtx-guard.py
+      # Seit deploy/rollout.sh laeuft das Deployment ROLLIEREND: erst migrieren, dann die
+      # beiden API-Instanzen NACHEINANDER ersetzen. Dazwischen arbeiten alte und neue
+      # Programmversion einige Sekunden auf DEMSELBEN Schema. Eine Migration, die der alten
+      # Version den Boden wegzieht, macht genau daraus einen sichtbaren Ausfall — also das
+      # Gegenteil dessen, was der ausfallfreie Deploy erreichen soll.
+      - name: Muster-Wächter (Migration rückwärtskompatibel)
+        run: python3 db/tools/rolling-migration-guard.py
       - name: NuGet-Schwachstellen-Scan (Gate)
         run: |
           # Fail-CLOSED: erst muss der Scan fehlerfrei LAUFEN, dann eine erkennbare
