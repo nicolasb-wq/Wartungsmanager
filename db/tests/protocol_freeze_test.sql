@@ -78,4 +78,30 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- P7 (Migration 065): Der Revisionsnachweis trägt seine REGELFASSUNG.
+-- Ohne sie wäre nach jeder Regeländerung nicht mehr bestimmbar, nach welchen Regeln ein
+-- gespeicherter content_hash entstand — jedes Altprotokoll erschiene beim Nachrechnen als
+-- manipuliert. Altbestand steht deshalb auf 1; und die Fassung ist genauso eingefroren
+-- wie der Hash selbst.
+BEGIN;
+SELECT set_config('app.current_org', '11111111-1111-1111-1111-111111111111', true);
+DO $$
+DECLARE v integer;
+BEGIN
+    SELECT content_hash_version INTO v FROM protocol
+     WHERE id='aaaaaaaa-0000-0000-0000-0000000000d1';
+    IF v IS DISTINCT FROM 1 THEN
+        RAISE EXCEPTION 'FAIL P7: Altbestand muss Regelfassung 1 tragen, war %', v;
+    END IF;
+    RAISE NOTICE 'PASS P7: Altbestand trägt Regelfassung 1';
+    BEGIN
+        UPDATE protocol SET content_hash_version = 2
+         WHERE id='aaaaaaaa-0000-0000-0000-0000000000d1';
+        RAISE EXCEPTION 'FAIL P7b: Regelfassung nach Abschluss änderbar!';
+    EXCEPTION WHEN raise_exception THEN
+        RAISE NOTICE 'PASS P7b: Regelfassung nach Abschluss eingefroren';
+    END;
+END $$;
+ROLLBACK;
+
 \echo '=== PROTOKOLL-FREEZE-TEST: ALLE TESTS BESTANDEN ==='

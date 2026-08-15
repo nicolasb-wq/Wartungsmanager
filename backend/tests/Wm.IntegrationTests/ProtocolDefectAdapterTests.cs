@@ -28,7 +28,7 @@ public sealed class ProtocolDefectAdapterTests(PostgresFixture fx)
     }
 
     [Fact]
-    public async Task GetItems_kommt_kanonisch_und_in_Positionsreihenfolge()
+    public async Task GetHashInput_kommt_kanonisch_und_in_Positionsreihenfolge()
     {
         var s = await SeedDraftProtocol(fx);
         await using var ctx = fx.CreateContext(s.Tenant);
@@ -39,16 +39,88 @@ public sealed class ProtocolDefectAdapterTests(PostgresFixture fx)
                     Label = "Dichtheit prüfen", Result = ProtocolItemResult.Defect },
                 new ProtocolItem { Id = Guid.NewGuid(), ProtocolId = s.ProtocolId, Position = 1,
                     Label = "Brennerdruck", ItemType = ChecklistItemType.Measurement,
-                    Result = ProtocolItemResult.Ok, MeasuredValue = 20.5m, Unit = "mbar" });
+                    Result = ProtocolItemResult.Ok, MeasuredValue = 20.5m, Unit = "mbar" },
+                // NICHT beurteilt: muss als offener Zustand ankommen, nicht als „ok" —
+                // sonst bezeugt der Revisionsnachweis eine Prüfung, die nie stattfand.
+                new ProtocolItem { Id = Guid.NewGuid(), ProtocolId = s.ProtocolId, Position = 3,
+                    Label = "Noch offen", Result = null });
             await ctx.SaveChangesAsync();
         });
 
-        var items = await new ProtocolEfAdapter(ctx).GetItemsAsync(s.ProtocolId);
+        var input = await new ProtocolEfAdapter(ctx).GetHashInputAsync(s.ProtocolId);
+        var items = input.Items;
 
-        Assert.Equal(2, items.Count);
+        Assert.Equal(3, items.Count);
         Assert.Equal((1, "Brennerdruck", 20.5m, "mbar"),
             (items[0].Position, items[0].Label, items[0].MeasuredValue, items[0].Unit));
+        Assert.Equal(ChecklistItemType.Measurement, items[0].Type);
         Assert.Equal(ProtocolHash.ItemResult.Defect, items[1].Result);   // ToContent-Kanonisierung
+        Assert.Null(items[2].Result);
+        Assert.Empty(input.Photos);
+    }
+
+    [Fact]
+    public async Task GetHashInput_traegt_Fotos_mit_Bildpruefsumme_und_Pruefpunkt_Position()
+    {
+        var s = await SeedDraftProtocol(fx, withItem: true);
+        await using var ctx = fx.CreateContext(s.Tenant);
+        var bytes = new byte[] { 1, 2, 3, 4 };
+        Guid itemId = default;
+        await TestData.InTx(ctx, async () =>
+        {
+            // Lesen MUSS in der Transaktion liegen: erst dort setzt der
+            // TenantTransactionInterceptor app.current_org — ohne ihn scheitert die
+            // RLS-Policy fail-closed (leerer uuid-Cast).
+            itemId = await ctx.ProtocolItems.AsNoTracking()
+                .Where(i => i.ProtocolId == s.ProtocolId).Select(i => i.Id).SingleAsync();
+            ctx.AddRange(
+                new ProtocolPhoto { Id = Guid.NewGuid(), ProtocolId = s.ProtocolId,
+                    ProtocolItemId = itemId, Bytes = bytes, CreatedAt = DateTimeOffset.UtcNow },
+                // ADR-0053: Dokumentationsfoto ohne Prüfpunkt, dafür mit freier Teil-Bezeichnung.
+                new ProtocolPhoto { Id = Guid.NewGuid(), ProtocolId = s.ProtocolId,
+                    PartLabel = "Pumpe", Bytes = [9, 9], CreatedAt = DateTimeOffset.UtcNow });
+            await ctx.SaveChangesAsync();
+        });
+
+        var input = await new ProtocolEfAdapter(ctx).GetHashInputAsync(s.ProtocolId);
+
+        Assert.Equal(2, input.Photos.Count);
+        var amPunkt = input.Photos.Single(p => p.ItemPosition is not null);
+        Assert.Equal(1, amPunkt.ItemPosition);   // POSITION, nicht Item-Id
+        Assert.Equal(ProtocolHash.Sha256Hex(bytes), amPunkt.Sha256);
+        Assert.Equal("Pumpe", input.Photos.Single(p => p.ItemPosition is null).PartLabel);
+    }
+
+    [Fact]
+    public async Task Revisionsnachweis_prueft_sich_gegen_die_ECHTE_DB_und_schlaegt_bei_Manipulation_an()
+    {
+        // Der volle Kreis über Postgres: abschließen ⇒ nachrechnen ⇒ am Freeze VORBEI
+        // manipulieren (wie es nur ein direkter DB-Zugriff könnte) ⇒ muss auffallen.
+        var s = await SeedDraftProtocol(fx, withItem: true);
+        await using var ctx = fx.CreateContext(s.Tenant);
+        var port = new ProtocolEfAdapter(ctx);
+
+        await new ProtocolCompletionService(port).CompleteAsync(
+            s.ProtocolId, "Frau Meier", "data:image/png;base64,iVBORw0KGgo=", false,
+            new DateOnly(2027, 4, 12));
+
+        Assert.Equal(ProtocolHash.CurrentVersion, await fx.RawScalar(
+            "SELECT content_hash_version FROM protocol WHERE id = @id", ("id", s.ProtocolId)));
+
+        var pruefung = new ProtocolVerificationService(port);
+        var vorher = await pruefung.VerifyAsync(s.ProtocolId);
+        Assert.True(vorher.Valid, vorher.Verdict.ToString());
+        Assert.Equal(vorher.StoredHash, vorher.ComputedHash);
+
+        // Am Freeze-Trigger vorbei (session_replication_role: genau der Weg, den eine
+        // Migration oder ein Datenbank-Zugriff von Hand nehmen würde).
+        await fx.RawExec("UPDATE protocol_item SET note = 'nachträglich ergänzt' WHERE protocol_id = @id",
+            bypassTriggers: true, ("id", s.ProtocolId));
+
+        var nachher = await pruefung.VerifyAsync(s.ProtocolId);
+        Assert.Equal(RevisionVerdict.Mismatch, nachher.Verdict);
+        Assert.False(nachher.Valid);
+        Assert.NotEqual(nachher.StoredHash, nachher.ComputedHash);
     }
 
     [Fact]
@@ -59,7 +131,7 @@ public sealed class ProtocolDefectAdapterTests(PostgresFixture fx)
         var port = new ProtocolEfAdapter(ctx);
         var completedOn = new DateOnly(2027, 4, 12);
 
-        await port.CompleteAsync(s.ProtocolId, "hash-abc", "Frau Meier",
+        await port.CompleteAsync(s.ProtocolId, "hash-abc", ProtocolHash.CurrentVersion, "Frau Meier",
             "data:image/png;base64,iVBORw0KGgo=", false, s.TaskId, s.PlanId, completedOn);
 
         Assert.Equal("completed", await fx.RawScalar(
@@ -78,8 +150,8 @@ public sealed class ProtocolDefectAdapterTests(PostgresFixture fx)
         // ProtocolNotDraftException, OHNE in den Freeze-Trigger zu laufen — der
         // Handler übersetzt das in 409 (nicht 500).
         var ex = await Assert.ThrowsAsync<Wm.Domain.Documents.Application.ProtocolNotDraftException>(
-            () => port.CompleteAsync(s.ProtocolId, "hash-anders", null, null, true,
-                s.TaskId, s.PlanId, completedOn));
+            () => port.CompleteAsync(s.ProtocolId, "hash-anders", ProtocolHash.CurrentVersion, null,
+                null, true, s.TaskId, s.PlanId, completedOn));
         Assert.Contains("nicht (mehr) im Entwurfsstatus", ex.Message);
         Assert.Equal("hash-abc", await fx.RawScalar(
             "SELECT content_hash FROM protocol WHERE id = @id", ("id", s.ProtocolId)));
@@ -110,8 +182,8 @@ public sealed class ProtocolDefectAdapterTests(PostgresFixture fx)
 
         // Falsche PlanId ⇒ dritter Schritt findet 0 Zeilen ⇒ GESAMTE Transaktion zurück.
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => port.CompleteAsync(s.ProtocolId, "hash-x", "X", null, false,
-                s.TaskId, Guid.NewGuid(), new DateOnly(2027, 6, 1)));
+            () => port.CompleteAsync(s.ProtocolId, "hash-x", ProtocolHash.CurrentVersion, "X", null,
+                false, s.TaskId, Guid.NewGuid(), new DateOnly(2027, 6, 1)));
 
         Assert.Equal("draft", await fx.RawScalar(
             "SELECT status FROM protocol WHERE id = @id", ("id", s.ProtocolId)));

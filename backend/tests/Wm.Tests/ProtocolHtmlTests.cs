@@ -119,5 +119,17 @@ public static class ProtocolHtmlTests
             Assert.True(html.Contains(">!</span> Mangel"));
             Assert.True(html.Contains(">\u2013</span> n.\u00a0a."));
         }),
+
+        ("Ein NICHT beurteilter Pr\u00fcfpunkt wird als solcher gedruckt \u2014 nie als OK", () =>
+        {
+            // Vorher fiel ein leeres Ergebnis in den OK-Zweig: das Dokument bescheinigte
+            // dem Kunden schriftlich eine Pr\u00fcfung, die nie stattgefunden hat.
+            var html = Render(Basis(items:
+                [new(10, "Nie angefasst", null, null, null, null),
+                 new(20, "Wirklich gepr\u00fcft", ProtocolHash.ItemResult.Ok, null, null, null)]));
+            Assert.True(html.Contains(">?</span> Nicht gepr\u00fcft"), "eigener Ergebnistext fehlt");
+            Assert.True(html.Contains("tr class=\"offen\""), "eigene Zeilen-Klasse fehlt");
+            Assert.True(html.Contains(">\u2713</span> OK"), "echtes OK muss unver\u00e4ndert bleiben");
+        }),
     };
 }

@@ -104,6 +104,28 @@ public sealed class PostgresFixture : IAsyncLifetime
         return await cmd.ExecuteScalarAsync();
     }
 
+    /// <summary>Roh-Anweisung als Superuser ausführen (RLS-Bypass, bewusst).</summary>
+    public Task<int> RawExec(string sql, params (string Name, object Value)[] args)
+        => RawExec(sql, bypassTriggers: false, args);
+
+    /// <summary>
+    /// Wie <see cref="RawExec(string, ValueTuple{string, object}[])"/>, aber mit
+    /// <c>session_replication_role = replica</c> — die Trigger feuern NICHT. Damit lässt
+    /// sich nachstellen, was eine Migration oder ein Datenbank-Zugriff von Hand anrichtet:
+    /// eine Änderung AM Freeze VORBEI. Genau dafür gibt es den Revisionsnachweis.
+    /// </summary>
+    public async Task<int> RawExec(string sql, bool bypassTriggers,
+        params (string Name, object Value)[] args)
+    {
+        await using var conn = new NpgsqlConnection(AdminConnectionString);
+        await conn.OpenAsync();
+        if (bypassTriggers) await Exec(conn, "SET session_replication_role = replica");
+        await using var cmd = new NpgsqlCommand(sql, conn);
+        foreach (var (name, value) in args)
+            cmd.Parameters.AddWithValue(name, value);
+        return await cmd.ExecuteNonQueryAsync();
+    }
+
     private string ConnString(string db, string user, string pass) =>
         $"Host={_host};Port={_port};Database={db};Username={user};Password={pass};Include Error Detail=true";
 

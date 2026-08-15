@@ -19,6 +19,14 @@ public class Protocol : ITenantEntity
     public Guid TaskId { get; set; }
     public ProtocolStatus Status { get; set; } = ProtocolStatus.Draft;
     public string? ContentHash { get; set; }
+    /// <summary>Regelfassung, nach der <see cref="ContentHash"/> gebildet wurde
+    /// (Migration 065). Altbestand = 1; nachgerechnet wird IMMER mit dieser Fassung,
+    /// sonst entwertet jede Regeländerung rückwirkend alle Nachweise.</summary>
+    public int ContentHashVersion { get; set; } = ProtocolHash.V1;
+    /// <summary>Gesetzt von der DSGVO-Anonymisierung (Migration 066). Ab hier ist der
+    /// <see cref="ContentHash"/> RECHTMÄSSIG entwertet — die Revisionsprüfung meldet
+    /// „anonymisiert" statt „manipuliert".</summary>
+    public DateTimeOffset? AnonymizedAt { get; set; }
     public string? SignerName { get; set; }
     /// <summary>Unterschriftsbild als Data-URL (PNG), beim Abschluss atomar gesetzt
     /// (Migration 015). Null bei „Kunde nicht anwesend" oder unsignierten Altfällen.</summary>
@@ -54,16 +62,24 @@ public class ProtocolItem : ITenantEntity
     /// sie fürs DTO. Aufnahmereihenfolge.</summary>
     public List<Guid> DefectPhotoIds { get; set; } = [];
 
-    /// <summary>Brücke zur Hash-Kanonisierung (AP 7.3) — eine Wahrheit, kein Mapping-Drift.</summary>
+    /// <summary>
+    /// Brücke zur Hash-Kanonisierung (AP 7.3) — eine Wahrheit, kein Mapping-Drift.
+    /// Ein NICHT beurteilter Prüfpunkt bleibt hier null; vorher kollabierte dieses
+    /// Mapping ihn zu „ok", wodurch der Revisionsnachweis eine Prüfung bezeugte, die
+    /// nie stattgefunden hat. Ab v2 hasht die Kanonisierung den offenen Zustand
+    /// eigenständig (v1 rechnet den alten Kollaps für Altbestand weiter nach).
+    /// </summary>
     public ProtocolHash.ProtocolItemContent ToContent() => new(
         Position, Label,
         Result switch
         {
+            ProtocolItemResult.Ok => ProtocolHash.ItemResult.Ok,
             ProtocolItemResult.Defect => ProtocolHash.ItemResult.Defect,
             ProtocolItemResult.Na => ProtocolHash.ItemResult.NotApplicable,
-            _ => ProtocolHash.ItemResult.Ok,
+            _ => null,
         },
-        MeasuredValue, Unit, Note);
+        MeasuredValue, Unit, Note,
+        ItemType, DefectDescription, DefectSeverity, DefectRepairRecommended);
 }
 
 /// <summary>C2 (ADR-0006): gecachtes Protokoll-PDF. Eigene Tabelle wegen Freeze-Trigger.</summary>
