@@ -116,8 +116,12 @@ public sealed class AssetEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         const string label = "Therme mit laufender Wartung";
         var assetId = await IdOf(await client.PostAsJsonAsync($"/api/v1/properties/{propId}/assets",
             new { label }));
+        // Wunschmonat DREI Monate voraus: Die Aufgabe muss (a) im Generierungs-Horizont liegen
+        // (er endet bei heute+11 Monaten) und (b) ZUKÜNFTIG fällig sein — nur dann trifft sie
+        // überhaupt die Löschmenge „offen + unterminiert + Zukunft", um die es hier geht.
+        var wunschmonat = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(3).Month;
         (await client.PutAsJsonAsync($"/api/v1/assets/{assetId}/plan",
-            new { intervalMonths = 12, preferredMonth = (int?)null, lastCompletedOn = (DateOnly?)null }))
+            new { intervalMonths = 12, preferredMonth = wunschmonat, lastCompletedOn = (DateOnly?)null }))
             .EnsureSuccessStatusCode();
 
         var alle = await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks");
@@ -131,7 +135,7 @@ public sealed class AssetEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
 
         // Büro ändert das Intervall — darf NICHT am Fremdschlüssel scheitern.
         var geaendert = await client.PutAsJsonAsync($"/api/v1/assets/{assetId}/plan",
-            new { intervalMonths = 6, preferredMonth = (int?)null, lastCompletedOn = (DateOnly?)null });
+            new { intervalMonths = 6, preferredMonth = wunschmonat, lastCompletedOn = (DateOnly?)null });
         Assert.Equal(HttpStatusCode.OK, geaendert.StatusCode);
 
         // Und die Aufgabe unter der laufenden Wartung lebt noch (samt ihrem Protokoll).
