@@ -270,6 +270,19 @@ export default function Aufgaben() {
           aria-label="Nach PLZ filtern" onChange={(e) => setPlzFilter(e.target.value)} />
       </div>
 
+      {/* Ehrliche Aussage statt stiller Lücke: die Liste führt offene Wartungen
+          VOLLSTÄNDIG (auch lange überfällige), erledigte und abgesagte aber nur ein
+          Jahr zurück. Ohne diesen Satz sähe die Historie bei „Erledigt" schlicht
+          unvollständig aus, ohne dass irgendetwas darauf hinweist. Die vollständige
+          Historie einer Anlage steht an der Anlage selbst. */}
+      {(statusFilter === 'completed' || statusFilter === 'cancelled' || statusFilter === 'alle') && (
+        <p className="mt-2 text-sm text-(--color-ink-muted)">
+          Offene Wartungen stehen vollständig in der Liste — auch lange überfällige.
+          Erledigte und abgesagte reichen zwölf Monate zurück, gerechnet nach ihrem
+          Fälligkeitsmonat; ältere finden Sie in der Anlagenakte.
+        </p>
+      )}
+
       {isOffice && ausgewaehlt.length > 0 && (
         <div className="mt-3 space-y-3 rounded-lg border border-(--color-accent) bg-(--color-surface-raised) p-3 text-sm">
           <div className="flex flex-wrap items-center gap-2">

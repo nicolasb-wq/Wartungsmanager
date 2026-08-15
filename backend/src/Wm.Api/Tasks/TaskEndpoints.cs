@@ -15,10 +15,19 @@ public static class TaskEndpoints
     {
         var api = app.MapGroup("/api/v1").RequireAuthorization();
 
-        // GET /tasks?status=&month=&postalCode=
+        // GET /tasks?status=&month=&postalCode=&history=
+        //
+        // `history` = Rückschau auf die ABGESCHLOSSENE Historie in Monaten (Vorgabe 12);
+        // `history=all` hebt das Fenster auf (Export/Prüfung), `history=0` blendet
+        // Erledigtes/Abgesagtes ganz aus. OFFENE Aufgaben liefert die Liste IMMER
+        // vollständig — auch jahrealt Überfälliges. Vorher gab es kein Fenster: die
+        // Antwort trug jede jemals erzeugte Aufgabe der Organisation und wuchs mit jedem
+        // Betriebsjahr, obwohl keine Ansicht die Altdaten zeigt — und das Telefon des
+        // Technikers spiegelt die ganze Antwort in den Offline-Speicher.
         api.MapGet("/tasks", async (
-            string? status, string? month, string? postalCode,
-            TaskQueryRepository repo, CancellationToken ct) =>
+            string? status, string? month, string? postalCode, string? history,
+            TaskQueryRepository repo, HttpContext http,
+            ILoggerFactory logs, CancellationToken ct) =>
         {
             var statusFilter = EnumWire.TryParse<TaskStatus>(status, out var s) ? s : (TaskStatus?)null;
             int? year = null, m = null;
@@ -28,8 +37,36 @@ public static class TaskEndpoints
                 if (parts.Length == 2 && int.TryParse(parts[0], out var y) && int.TryParse(parts[1], out var mm))
                     (year, m) = (y, mm);
             }
-            var rows = await repo.ListAsync(statusFilter, year, m, postalCode?.Trim(), ct);
-            return Results.Ok(rows.Select(TaskDto.From).ToList());
+
+            int? historyMonths = TaskQueryRepository.DefaultHistoryMonths;
+            if (!string.IsNullOrWhiteSpace(history))
+            {
+                var h = history.Trim();
+                if (string.Equals(h, "all", StringComparison.OrdinalIgnoreCase))
+                    historyMonths = null;
+                else if (int.TryParse(h, out var hm) && hm >= 0)
+                    historyMonths = hm;
+                else
+                    return Validator.Single("history",
+                        "Die Rückschau muss eine Monatszahl (0 oder mehr) oder „all\" sein.");
+            }
+
+            var list = await repo.ListAsync(statusFilter, year, m, postalCode?.Trim(), historyMonths, ct);
+
+            // Abschneiden darf NIE still passieren: der Aufrufer bekommt es am Kopf zu
+            // sehen, und der Betreiber im Protokoll. Mit dem Historienfenster ist das ein
+            // Netz, das im Normalbetrieb nicht greift.
+            if (list.Truncated)
+            {
+                http.Response.Headers["X-Wm-Result-Truncated"] = "true";
+                http.Response.Headers["X-Wm-Result-Limit"] =
+                    TaskQueryRepository.MaxRows.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                logs.CreateLogger("Wm.Api.Tasks").LogWarning(
+                    "Aufgabenliste bei {Limit} Zeilen abgeschnitten (history={History}) — "
+                    + "die Abfrage braucht engere Filter oder der Betrieb ist über die Auslegung gewachsen.",
+                    TaskQueryRepository.MaxRows, historyMonths?.ToString() ?? "all");
+            }
+            return Results.Ok(list.Rows.Select(TaskDto.From).ToList());
         });
 
         // GET /technicians

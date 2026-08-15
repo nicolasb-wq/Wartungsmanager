@@ -6,6 +6,7 @@ jobs:
   # scannt auf bekannte NuGet-Schwachstellen (fängt NU1903-artige Regressionen).
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -87,6 +88,7 @@ jobs:
   # Chromium automatisch (kein /opt/pw-browsers auf dem Runner).
   integration-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16
@@ -107,12 +109,19 @@ jobs:
           PGHOST: localhost
           PGUSER: postgres
           PGPASSWORD: ci
-        run: dotnet test backend/tests/Wm.IntegrationTests -c Release --no-restore
+        # --blame-hang: bleibt ein Test haengen, benennt VSTest ihn samt Stapel, statt
+        # den Job bis zum Zeitlimit stumm laufen zu lassen. Ein voller Durchlauf braucht
+        # rund vier Minuten, ein EINZELNER Test nie mehr als Sekunden — 5 Minuten sind
+        # also grosszuegig und schlagen nur bei echtem Stillstand an.
+        run: >-
+          dotnet test backend/tests/Wm.IntegrationTests -c Release --no-restore
+          --blame-hang --blame-hang-timeout 5m
 
   # SQL/RLS-Suite (als wm_app): spielt ALLE Migrationen ein und fährt Isolations-,
   # Dedup-, Checklisten-, Freeze-, Auth-, Overlap- und Audit-Append-only-Tests.
   rls-sql-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16
@@ -136,6 +145,7 @@ jobs:
   # Mock-Vitest nicht sieht.
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -152,6 +162,7 @@ jobs:
   # Backend-Realität — den weder tsc noch der Mock-Vitest sieht. Browserlos.
   durchstich:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16
