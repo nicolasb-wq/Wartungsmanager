@@ -103,6 +103,43 @@ public sealed class AssetEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Planaenderung_loescht_keine_Aufgabe_mit_laufender_Wartung()
+    {
+        // Eine Aufgabe bleibt während der Wartung auf „fällig" (Due→InProgress ist kein
+        // erlaubter Übergang, der Protokollstart lässt den Status bewusst stehen). Die
+        // Plan-Neuberechnung löscht aber genau diese Menge — und protocol.task_id ist ein
+        // einfacher Fremdschlüssel. Ergebnis vorher: JEDE Planänderung scheiterte am
+        // Fremdschlüssel, sobald ein Techniker eine künftige Wartung begonnen hatte; der
+        // Aufrufer sah ein irreführendes 422, und der Plan war bereits gespeichert (halb
+        // angewandt).
+        var (client, _, propId) = await SeedCustomerProperty();
+        const string label = "Therme mit laufender Wartung";
+        var assetId = await IdOf(await client.PostAsJsonAsync($"/api/v1/properties/{propId}/assets",
+            new { label }));
+        (await client.PutAsJsonAsync($"/api/v1/assets/{assetId}/plan",
+            new { intervalMonths = 12, preferredMonth = (int?)null, lastCompletedOn = (DateOnly?)null }))
+            .EnsureSuccessStatusCode();
+
+        var alle = await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks");
+        var taskId = alle.EnumerateArray()
+            .First(t => t.GetProperty("assetLabel").GetString() == label)
+            .GetProperty("id").GetGuid();
+
+        // Techniker beginnt die Wartung ⇒ Protokoll referenziert die (weiter „fällige") Aufgabe.
+        (await client.PostAsJsonAsync($"/api/v1/tasks/{taskId}/protocol",
+            new { clientProtocolId = Guid.NewGuid() })).EnsureSuccessStatusCode();
+
+        // Büro ändert das Intervall — darf NICHT am Fremdschlüssel scheitern.
+        var geaendert = await client.PutAsJsonAsync($"/api/v1/assets/{assetId}/plan",
+            new { intervalMonths = 6, preferredMonth = (int?)null, lastCompletedOn = (DateOnly?)null });
+        Assert.Equal(HttpStatusCode.OK, geaendert.StatusCode);
+
+        // Und die Aufgabe unter der laufenden Wartung lebt noch (samt ihrem Protokoll).
+        Assert.Equal(1L, await Fx.RawScalar(
+            "SELECT count(*) FROM maintenance_task WHERE id = @t", ("t", taskId)));
+    }
+
+    [Fact]
     public async Task Plan_Lebenszyklus()
     {
         var (client, _, propId) = await SeedCustomerProperty();

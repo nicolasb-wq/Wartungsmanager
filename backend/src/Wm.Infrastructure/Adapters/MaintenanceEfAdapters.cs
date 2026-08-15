@@ -73,7 +73,17 @@ public sealed class MaintenanceTaskEfRepository(WmDbContext ctx, ITenantContext 
         => ctx.InTxAsync(() => ctx.MaintenanceTasks
             .Where(t => t.PlanId == planId
                         && t.Status == TaskStatus.Due
-                        && t.DueFrom > referenceDate)
+                        && t.DueFrom > referenceDate
+                        // NIE eine Aufgabe löschen, an der schon gearbeitet wird. Eine Aufgabe
+                        // bleibt während der Wartung auf 'due' (Due→InProgress ist kein erlaubter
+                        // Übergang, der Protokollstart lässt den Status dann bewusst stehen), und
+                        // protocol.task_id ist ein einfacher Fremdschlüssel ohne ON DELETE. Ohne
+                        // diese Bedingung scheiterte JEDE Planänderung am Fremdschlüssel (23503),
+                        // sobald ein Techniker eine künftige Wartung begonnen hatte — der Aufrufer
+                        // sah ein irreführendes 422 („Verweis zeigt auf einen Datensatz, den es
+                        // hier nicht gibt"), und da der Plan in einer EIGENEN Transaktion schon
+                        // gespeichert war, blieb die Änderung halb angewandt zurück.
+                        && !ctx.Protocols.Any(p => p.TaskId == t.Id))
             .ExecuteDeleteAsync(ct), ct);
 
     public Task<TaskStatusInfo?> GetStatusAsync(Guid taskId, CancellationToken ct = default)
