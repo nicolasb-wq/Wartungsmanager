@@ -117,13 +117,26 @@ public sealed class PostgresFixture : IAsyncLifetime
     public async Task<int> RawExec(string sql, bool bypassTriggers,
         params (string Name, object Value)[] args)
     {
-        await using var conn = new NpgsqlConnection(AdminConnectionString);
+        // `session_replication_role` ist eine SITZUNGS-Einstellung. Über eine GEPOOLTE
+        // Verbindung würde sie den Test überleben und in irgendeinem späteren Test die
+        // Freeze-Trigger stillschweigend abschalten — ein Testlauf, der grün ist, weil
+        // die Netze aus waren. Deshalb für den Bypass eine eigene, ungepoolte Verbindung
+        // und die Einstellung am Ende trotzdem ausdrücklich zurücksetzen.
+        var cs = bypassTriggers ? AdminConnectionString + ";Pooling=false" : AdminConnectionString;
+        await using var conn = new NpgsqlConnection(cs);
         await conn.OpenAsync();
         if (bypassTriggers) await Exec(conn, "SET session_replication_role = replica");
-        await using var cmd = new NpgsqlCommand(sql, conn);
-        foreach (var (name, value) in args)
-            cmd.Parameters.AddWithValue(name, value);
-        return await cmd.ExecuteNonQueryAsync();
+        try
+        {
+            await using var cmd = new NpgsqlCommand(sql, conn);
+            foreach (var (name, value) in args)
+                cmd.Parameters.AddWithValue(name, value);
+            return await cmd.ExecuteNonQueryAsync();
+        }
+        finally
+        {
+            if (bypassTriggers) await Exec(conn, "SET session_replication_role = DEFAULT");
+        }
     }
 
     private string ConnString(string db, string user, string pass) =>

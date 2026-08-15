@@ -133,7 +133,7 @@ sich zu `{ plan, deleted, created }`, damit das Büro die Konsequenz sieht.
 ## 5. Aufgaben & Terminierung — Quelle: `TaskStatusService`, `BulkSchedulingService`
 | Methode | Route | Body → Response | Service | Codes |
 |---|---|---|---|---|
-| GET | `/tasks?status=&month=&postalCode=` | `TaskDto[]` | Repo (gefiltert) | 200 |
+| GET | `/tasks?status=&month=&postalCode=&history=` | `TaskDto[]` | Repo (gefiltert, Historienfenster) | 200/422 |
 | GET | `/technicians` | `TechnicianDto[]` | Repo | 200 |
 | GET | `/technicians/overview` | `TechnicianOverviewDto[]` | Repo (ADR-0051 ④a) | 200/403 **office** |
 | GET | `/technicians/{id}/messages` | `TechnicianMessageDto[]` (quittiert) | Repo (ADR-0052 ④b) | 200 **office** |
@@ -144,6 +144,18 @@ sich zu `{ plan, deleted, created }`, damit das Büro die Konsequenz sieht.
 | POST | `/tasks/{id}/status` | `{target}` → `TaskDto` | `TaskStatusService.ChangeStatusAsync` | 200/404/409 |
 | POST | `/tasks/bulk-assign` | `{taskIds[], technicianId}` → `BulkOutcome[]` | (neuer schlanker Service, s. u.) | 200 |
 | POST | `/tasks/bulk-schedule` | `BulkScheduleRequest` → `BulkReport` | `BulkSchedulingService.ScheduleAsync` | 200 |
+
+**Historienfenster der Aufgabenliste.** `GET /tasks` liefert OFFENE Aufgaben immer
+vollständig — auch jahrealt überfällige und fehlgeschlagene. Nur `completed` und
+`cancelled` (die einzigen Zustände ohne Rückweg) bekommen ein Fenster: Vorgabe
+zwölf Monate, gemessen am Fälligkeitsmonat (`due_from`). `history=<Monate>` stellt
+es um, `history=0` heißt keine Rückschau (Grenze = heute; was heute oder später
+fällig ist, bleibt drin), `history=all` hebt das Fenster auf (Export/Prüfung);
+alles andere ⇒ 422. Begrenzt wird nach fachlicher Bedeutung statt
+nach Seiten, weil fünf Ansichten und der Offline-Spiegel des Technikers die
+VOLLSTÄNDIGE Liste erwarten. Zusätzlich ein hartes Netz bei 5000 Zeilen; greift es,
+sagen die Kopfzeilen `X-Wm-Result-Truncated: true` und `X-Wm-Result-Limit` es an —
+still abgeschnitten wird nie.
 
 **AUFGELÖST (war offener Punkt 1):** Es sind ZWEI fachlich verschiedene Vorgänge,
 nicht eine Doppelung — beide bleiben:
@@ -192,6 +204,22 @@ kann an einen Prüfpunkt (Teil), ein freies `partLabel` ODER an nichts (nur die 
 | GET | `/tasks/{taskId}/protocol-draft` | `ProtocolDto?` | `findDraftByTask` | 200 |
 | PATCH | `/protocols/{id}/items/{itemId}` | `ItemPatch` → `ProtocolItemDto` | idempotenter Item-Patch | 200/404/409 |
 | POST | `/protocols/{id}/complete` | `CompleteRequest` → `ProtocolDto` | `ProtocolCompletionService.CompleteAsync` | 200/404/409/422 |
+| GET | `/protocols/{id}/revision` | `RevisionCheckDto` | `ProtocolVerificationService.VerifyAsync` | 200/404 |
+
+**Revisionsprüfung** `GET /protocols/{id}/revision` → `RevisionCheckDto`
+`{ protocolId, verdict, valid, version, storedHash?, computedHash?, message }`.
+Rechnet den `contentHash` aus dem GESPEICHERTEN Inhalt neu und vergleicht — immer
+nach der am Protokoll hinterlegten Regelfassung (`content_hash_version`, Migration
+065), nie nach der aktuellen, sonst gälte jeder Altbestand als manipuliert.
+`verdict`: `valid` · `mismatch` (nachträglich verändert) · `notcompleted` (Entwurf) ·
+`missinghash` (Dateninkonsistenz) · `unknownversion` (neuere Regelfassung, NICHT
+prüfbar) · `anonymized` (DSGVO-Löschung, Migration 066 — rechtmäßig entwertet).
+Die drei letzten sind ausdrücklich KEIN Manipulationsbefund.
+Fassung 1 = Altbestand (Position, Label, Ergebnis, Messwert, Einheit, Notiz; leeres
+Ergebnis wurde als „ok" gehasht). Fassung 2 = alles, was der Abschluss versiegelt:
+zusätzlich offener Prüfpunkt als eigener Code, Prüfpunkt-Typ, Mangelentwurf
+(Text/Schwere/Reparaturempfehlung), alle Fotos inkl. Bild-Prüfsumme sowie
+Unterzeichner, Abwesenheitsvermerk und Unterschriftsbild.
 
 `CompleteRequest`: `{ signerName?, customerAbsent, signatureDataUrl?, completedOn }`.
 **Antwort:** das vollständige `ProtocolDto` (Status `completed`, gesetzter

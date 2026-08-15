@@ -20,6 +20,14 @@ public sealed class TaskEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
 {
     private sealed record Seed(IReadOnlyList<Guid> TaskIds, Guid TechnicianId);
 
+    /// <summary>
+    /// Seed-Jahr = nächstes Jahr. Bewusst RELATIV: mit einem festen Jahr wäre der Seed
+    /// irgendwann Vergangenheit, und seit die Aufgabenliste ein Historienfenster hat
+    /// (abgeschlossene Aufgaben nur 12 Monate zurück) würde genau das die Tests hier
+    /// eines Tages ohne Codeänderung umkippen.
+    /// </summary>
+    private static readonly int SeedYear = DateOnly.FromDateTime(DateTime.UtcNow).Year + 1;
+
     private async Task<Seed> SeedChain(Guid orgId, params (TaskStatus Status, int Month)[] tasks)
     {
         var tenant = new TenantContext { OrganizationId = orgId };
@@ -49,7 +57,7 @@ public sealed class TaskEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
                 var t = new MaintenanceTask
                 {
                     Id = Guid.NewGuid(), PlanId = plan.Id, Status = status,
-                    DueFrom = new DateOnly(2027, month, 1), DueUntil = new DateOnly(2027, month, 28),
+                    DueFrom = new DateOnly(SeedYear, month, 1), DueUntil = new DateOnly(SeedYear, month, 28),
                 };
                 ctx.AddRange(asset, plan, t);
                 ids.Add(t.Id);
@@ -90,13 +98,148 @@ public sealed class TaskEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Equal("due", due[0].GetProperty("status").GetString());
 
         // month-Filter
-        var july = await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks?month=2027-07");
+        var july = await client.GetFromJsonAsync<JsonElement>($"/api/v1/tasks?month={SeedYear}-07");
         Assert.Equal(2, july.GetArrayLength());
 
         // postalCode-Präfix
         var plz = await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks?postalCode=21");
         Assert.Equal(3, plz.GetArrayLength());
         Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks?postalCode=99")).GetArrayLength());
+    }
+
+    /// <summary>
+    /// Seedet EINE Aufgabe mit frei wählbarem Fälligkeitsdatum (eigene Anlage+Plan,
+    /// damit ux_task_plan_duefrom_open nie kollidiert).
+    /// </summary>
+    private async Task<Guid> SeedTaskAt(Guid orgId, TaskStatus status, DateOnly dueFrom, string label)
+    {
+        var tenant = new TenantContext { OrganizationId = orgId };
+        await using var ctx = Fx.CreateContext(tenant);
+        var customer = new Customer { Id = Guid.NewGuid(), DisplayName = "Familie Yilmaz" };
+        var property = new Property { Id = Guid.NewGuid(), CustomerId = customer.Id,
+            Label = "Objekt", PostalCode = "21073", City = "Hamburg" };
+        var asset = new Asset { Id = Guid.NewGuid(), PropertyId = property.Id, Label = label };
+        var plan = new MaintenancePlan { Id = Guid.NewGuid(), AssetId = asset.Id, IntervalMonths = 12 };
+        var t = new MaintenanceTask
+        {
+            Id = Guid.NewGuid(), PlanId = plan.Id, Status = status,
+            DueFrom = dueFrom, DueUntil = dueFrom.AddDays(27),
+        };
+        await TestData.InTx(ctx, async () =>
+        {
+            ctx.AddRange(customer, property, asset, plan, t);
+            await ctx.SaveChangesAsync();
+        });
+        return t.Id;
+    }
+
+    [Fact]
+    public async Task Aufgabenliste_haelt_Offenes_vollstaendig_und_deckelt_nur_die_Historie()
+    {
+        // Der Befund: die Liste lieferte JEDE jemals erzeugte Aufgabe der Organisation.
+        // Bei zwölf Monaten Vorausplanung je Anlage wächst das mit jedem Betriebsjahr,
+        // obwohl keine der fünf Ansichten Altdaten zeigt — und der Techniker spiegelt die
+        // ganze Antwort in den Offline-Speicher seines Telefons.
+        // Begrenzt wird deshalb nach FACHLICHER Bedeutung: Offenes bleibt vollständig,
+        // Erledigtes/Abgesagtes bekommt ein Fenster.
+        var (client, orgId) = await RegisterAsync();
+        var heute = DateOnly.FromDateTime(DateTime.UtcNow);
+        var uralt = heute.AddYears(-3);
+
+        var altErledigt = await SeedTaskAt(orgId, TaskStatus.Completed, uralt, "Alt erledigt");
+        var altAbgesagt = await SeedTaskAt(orgId, TaskStatus.Cancelled, uralt, "Alt abgesagt");
+        // Jahrealt ÜBERFÄLLIG und jahrealt FEHLGESCHLAGEN: beides ist offene Arbeit und
+        // MUSS sichtbar bleiben — genau das darf ein Fenster nie wegschneiden.
+        var altOffen = await SeedTaskAt(orgId, TaskStatus.Due, uralt, "Alt überfällig");
+        var altFehl = await SeedTaskAt(orgId, TaskStatus.Failed, uralt, "Alt fehlgeschlagen");
+        var neuErledigt = await SeedTaskAt(orgId, TaskStatus.Completed, heute, "Neu erledigt");
+        var mittelErledigt = await SeedTaskAt(
+            orgId, TaskStatus.Completed, heute.AddMonths(-2), "Vor zwei Monaten erledigt");
+
+        static HashSet<Guid> Ids(JsonElement arr)
+            => arr.EnumerateArray().Select(e => e.GetProperty("id").GetGuid()).ToHashSet();
+
+        var standard = Ids(await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks"));
+        Assert.Contains(altOffen, standard);
+        Assert.Contains(altFehl, standard);
+        Assert.Contains(neuErledigt, standard);
+        Assert.Contains(mittelErledigt, standard);   // innerhalb der zwölf Monate
+        Assert.DoesNotContain(altErledigt, standard);
+        Assert.DoesNotContain(altAbgesagt, standard);
+
+        // history=all: Prüfung/Export bekommt weiterhin ALLES.
+        var alles = Ids(await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks?history=all"));
+        Assert.Contains(altErledigt, alles);
+        Assert.Contains(altAbgesagt, alles);
+
+        // history=0: keine RÜCKSCHAU. Die Grenze ist damit HEUTE — was heute oder später
+        // fällig ist, liegt gar nicht in der Vergangenheit und bleibt drin (sonst gäbe es
+        // einen Sprung zwischen history=0 und history=1). Offenes bleibt ohnehin.
+        var ohne = Ids(await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks?history=0"));
+        Assert.DoesNotContain(mittelErledigt, ohne);   // vor zwei Monaten fällig ⇒ raus
+        Assert.Contains(neuErledigt, ohne);            // heute fällig ⇒ keine Rückschau nötig
+        Assert.Contains(altOffen, ohne);
+        Assert.Contains(altFehl, ohne);
+
+        // history=48 holt die drei Jahre alten wieder herein.
+        var vier = Ids(await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks?history=48"));
+        Assert.Contains(altErledigt, vier);
+
+        // Unsinnige Rückschau ⇒ 422 statt stiller Vorgabe (sonst denkt der Aufrufer,
+        // sein Fenster sei angekommen).
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await client.GetAsync("/api/v1/tasks?history=vorgestern")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await client.GetAsync("/api/v1/tasks?history=-3")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Aufgabenliste_schneidet_am_Netz_ab_und_sagt_es_im_Kopf()
+    {
+        // Das Historienfenster ist die fachliche Grenze; DIESE hier ist das letzte Netz.
+        // Ein Netz, das man nicht prüft, hält im Ernstfall nicht — und stilles Abschneiden
+        // wäre schlimmer als eine lange Antwort: die Liste sähe vollständig aus.
+        var (client, orgId) = await RegisterAsync();
+        var planId = await SeedPlanOnly(orgId);
+        var start = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(1);
+
+        // In EINER Anweisung als Superuser: 5001 offene Aufgaben mit verschiedenen
+        // Fälligkeitsmonaten (ux_task_plan_duefrom_open verlangt verschiedene).
+        await Fx.RawExec(
+            "INSERT INTO maintenance_task (id, organization_id, plan_id, status, due_from, due_until) "
+            + "SELECT gen_random_uuid(), @org, @plan, 'due', @start::date + (n * 40), "
+            + "@start::date + (n * 40) + 27 FROM generate_series(0, 5000) AS n",
+            ("org", orgId), ("plan", planId), ("start", start));
+
+        var res = await client.GetAsync("/api/v1/tasks");
+        var rows = await res.Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal(5000, rows.GetArrayLength());
+        Assert.True(res.Headers.TryGetValues("X-Wm-Result-Truncated", out var flag)
+                    && flag.Single() == "true",
+            "Abschneiden MUSS am Kopf sichtbar sein — sonst sieht die Liste vollständig aus");
+        Assert.Equal("5000", res.Headers.GetValues("X-Wm-Result-Limit").Single());
+
+        // Aufsteigend nach Fälligkeit: weggefallen ist das FERNE Ende, nicht das Dringende.
+        Assert.Equal(start.ToString("yyyy-MM-dd"), rows[0].GetProperty("dueFrom").GetString());
+    }
+
+    /// <summary>Kunde+Objekt+Anlage+Plan ohne Aufgaben — für Massen-Seeds per SQL.</summary>
+    private async Task<Guid> SeedPlanOnly(Guid orgId)
+    {
+        var tenant = new TenantContext { OrganizationId = orgId };
+        await using var ctx = Fx.CreateContext(tenant);
+        var customer = new Customer { Id = Guid.NewGuid(), DisplayName = "Massenbetrieb" };
+        var property = new Property { Id = Guid.NewGuid(), CustomerId = customer.Id,
+            Label = "Objekt", PostalCode = "21073", City = "Hamburg" };
+        var asset = new Asset { Id = Guid.NewGuid(), PropertyId = property.Id, Label = "Kessel" };
+        var plan = new MaintenancePlan { Id = Guid.NewGuid(), AssetId = asset.Id, IntervalMonths = 12 };
+        await TestData.InTx(ctx, async () =>
+        {
+            ctx.AddRange(customer, property, asset, plan);
+            await ctx.SaveChangesAsync();
+        });
+        return plan.Id;
     }
 
     [Fact]
