@@ -286,8 +286,9 @@ export interface ReminderRun {
   planned: number       // neu eingereihte Erinnerungen
   sent: number          // echt an Kunden versandt (Testmodus AUS)
   redirected: number    // im Testmodus an die Betriebsadresse umgeleitet
-  blocked: number       // vom SendGate blockiert (Consent/Limit/Kill-Switch)
+  blocked: number       // vom SendGate TERMINAL blockiert (Consent weg / Org aus / Kill-Switch)
   failed: number        // Transportfehler — bleibt in der Warteschlange, nächster Lauf versucht erneut
+  deferred: number      // Tageslimit erreicht — bleibt in der Warteschlange, geht im Folgelauf raus
 }
 
 /** Vorschau des Wochen-Digests (ADR-0043): Kennzahlen + Betreff + Text, nichts gesendet. */

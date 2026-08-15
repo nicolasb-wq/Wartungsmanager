@@ -37,9 +37,9 @@ public sealed class ReminderPlanningService(IReminderDataPort data, IClock clock
 /// </summary>
 public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
 {
-    public sealed record SendReport(int Sent, int Redirected, int Blocked, int Failed = 0)
+    public sealed record SendReport(int Sent, int Redirected, int Blocked, int Failed = 0, int Deferred = 0)
     {
-        public int Total => Sent + Redirected + Blocked + Failed;
+        public int Total => Sent + Redirected + Blocked + Failed + Deferred;
     }
 
     /// <summary>
@@ -56,7 +56,7 @@ public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
         var settings = await data.GetSettingsAsync(ct);
         var queued = await data.GetQueuedExternalAsync(ct);
 
-        int sent = 0, redirected = 0, blocked = 0, failed = 0, hintereinander = 0;
+        int sent = 0, redirected = 0, blocked = 0, failed = 0, deferred = 0, hintereinander = 0;
         // sentToday wird lokal mitgezählt, damit das Limit INNERHALB des Batches greift
         // (nicht erst beim nächsten DB-Refresh) — sonst könnte ein großer Batch das
         // Tageslimit überschreiten, bevor CountSentToday es widerspiegelt.
@@ -79,6 +79,16 @@ public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
 
                 var verdict = SendGate.Evaluate(
                     globalPaused, settings, consentValid, q.RecipientEmail, sentToday);
+
+                // Tageslimit erreicht: die Notification NICHT terminal blockieren, sondern
+                // 'queued' lassen. sentToday wächst nur — jede weitere Mail dieses Laufs würde
+                // ebenfalls verschoben ⇒ Schleife hier abbrechen und den Rest als „deferred"
+                // zählen (drainiert in Folgeläufen, älteste zuerst / FIFO).
+                if (verdict.Verdict == SendGate.Verdict.Deferred)
+                {
+                    deferred = queued.Count - (sent + redirected + blocked + failed);
+                    break;
+                }
 
                 switch (verdict.Verdict)
                 {
@@ -108,7 +118,7 @@ public sealed class ReminderSendService(ISendDataPort data, IEmailSender email)
                 if (++hintereinander >= MaxConsecutiveFailures) break;
             }
         }
-        return new SendReport(sent, redirected, blocked, failed);
+        return new SendReport(sent, redirected, blocked, failed, deferred);
     }
 }
 
