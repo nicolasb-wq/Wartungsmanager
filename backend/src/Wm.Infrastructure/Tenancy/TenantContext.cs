@@ -15,11 +15,18 @@ public interface ITenantContext
     Guid RequiredOrganizationId => OrganizationId
         ?? throw new InvalidOperationException(
             "Kein Tenant-Kontext gesetzt — Zugriff auf Mandantendaten verweigert (fail-closed).");
+
+    /// <summary>Nur für Portal-Sitzungen (Rolle Kunde) gesetzt (aus dem JWT-Claim "cust").
+    /// Bindet die restriktive Policy portal_customer_scope (Migration 061) an genau diesen
+    /// Kunden: gesetzt ⇒ nur die eigenen Kunden-/Rechnungsdaten sichtbar; ungesetzt (Büro/Admin/
+    /// Jobs) ⇒ die Policy erlaubt alles (nur tenant_isolation greift). null bei allen Nicht-Kunden.</summary>
+    Guid? CustomerId { get; set; }
 }
 
 public sealed class TenantContext : ITenantContext
 {
     public Guid? OrganizationId { get; set; }
+    public Guid? CustomerId { get; set; }
 }
 
 /// <summary>
@@ -50,11 +57,22 @@ public sealed class TenantTransactionInterceptor(ITenantContext tenant) : DbTran
         {
             await using var cmd = connection.CreateCommand();
             cmd.Transaction = result;
-            cmd.CommandText = "SELECT set_config('app.current_org', @org, true)";
+            // app.current_customer NUR für Portal-Sitzungen (Rolle Kunde) setzen — transaktionslokal,
+            // wie current_org. Die restriktive Policy portal_customer_scope (061) greift ausschließlich,
+            // wenn dieser GUC gesetzt ist; Büro/Admin/Jobs lassen ihn ungesetzt ⇒ Policy erlaubt alles.
+            cmd.CommandText = "SELECT set_config('app.current_org', @org, true)"
+                + (tenant.CustomerId is not null ? ", set_config('app.current_customer', @cust, true)" : "");
             var p = cmd.CreateParameter();
             p.ParameterName = "org";
             p.Value = orgId.ToString();
             cmd.Parameters.Add(p);
+            if (tenant.CustomerId is { } custId)
+            {
+                var pc = cmd.CreateParameter();
+                pc.ParameterName = "cust";
+                pc.Value = custId.ToString();
+                cmd.Parameters.Add(pc);
+            }
             await cmd.ExecuteNonQueryAsync(cancellationToken);
         }
         return await base.TransactionStartedAsync(connection, eventData, result, cancellationToken);
@@ -72,11 +90,19 @@ public sealed class TenantTransactionInterceptor(ITenantContext tenant) : DbTran
         {
             using var cmd = connection.CreateCommand();
             cmd.Transaction = result;
-            cmd.CommandText = "SELECT set_config('app.current_org', @org, true)";
+            cmd.CommandText = "SELECT set_config('app.current_org', @org, true)"
+                + (tenant.CustomerId is not null ? ", set_config('app.current_customer', @cust, true)" : "");
             var p = cmd.CreateParameter();
             p.ParameterName = "org";
             p.Value = orgId.ToString();
             cmd.Parameters.Add(p);
+            if (tenant.CustomerId is { } custId)
+            {
+                var pc = cmd.CreateParameter();
+                pc.ParameterName = "cust";
+                pc.Value = custId.ToString();
+                cmd.Parameters.Add(pc);
+            }
             cmd.ExecuteNonQuery();
         }
         return base.TransactionStarted(connection, eventData, result);
