@@ -66,10 +66,18 @@ async function render() {
   return { container, cleanup: async () => { await act(async () => { root.unmount() }); container.remove() } }
 }
 
+// WICHTIG: eine Runde MAKRO-Task (setTimeout 0) durchlaufen lassen, nicht nur Mikrotasks
+// (Promise.resolve()). React Query löst seine Queries über die Makrotask-/Timer-Schleife auf;
+// ein reiner Mikrotask-Flush ließ 'Therme' unter CI-Last gelegentlich noch nicht gerendert sein
+// (flaky, Z-29). Ein Timer-Tick pro Iteration flusht beides und macht das Warten deterministisch.
+async function tick() {
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+}
+
 async function warteAuf(container: HTMLElement, text: string, tries = 60) {
   for (let i = 0; i < tries; i++) {
     if (container.textContent?.includes(text)) return true
-    await act(async () => { await Promise.resolve() })
+    await tick()
   }
   return false
 }
@@ -79,7 +87,7 @@ async function klickeStart(container: HTMLElement) {
     .find((b) => (b.textContent ?? '').includes('starten'))
   expect(knopf, 'Start-Knopf muss sichtbar sein').toBeTruthy()
   await act(async () => { knopf!.click() })
-  for (let i = 0; i < 40; i++) await act(async () => { await Promise.resolve() })
+  for (let i = 0; i < 40; i++) await tick()
 }
 
 describe('Heute — Offline-Start und der Checklisten-Cache', () => {
