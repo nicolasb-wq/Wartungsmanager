@@ -153,6 +153,8 @@ public sealed class TaskEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         var altOffen = await SeedTaskAt(orgId, TaskStatus.Due, uralt, "Alt überfällig");
         var altFehl = await SeedTaskAt(orgId, TaskStatus.Failed, uralt, "Alt fehlgeschlagen");
         var neuErledigt = await SeedTaskAt(orgId, TaskStatus.Completed, heute, "Neu erledigt");
+        var mittelErledigt = await SeedTaskAt(
+            orgId, TaskStatus.Completed, heute.AddMonths(-2), "Vor zwei Monaten erledigt");
 
         static HashSet<Guid> Ids(JsonElement arr)
             => arr.EnumerateArray().Select(e => e.GetProperty("id").GetGuid()).ToHashSet();
@@ -161,6 +163,7 @@ public sealed class TaskEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Contains(altOffen, standard);
         Assert.Contains(altFehl, standard);
         Assert.Contains(neuErledigt, standard);
+        Assert.Contains(mittelErledigt, standard);   // innerhalb der zwölf Monate
         Assert.DoesNotContain(altErledigt, standard);
         Assert.DoesNotContain(altAbgesagt, standard);
 
@@ -169,9 +172,12 @@ public sealed class TaskEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         Assert.Contains(altErledigt, alles);
         Assert.Contains(altAbgesagt, alles);
 
-        // history=0: gar keine abgeschlossene Historie — Offenes bleibt trotzdem drin.
+        // history=0: keine RÜCKSCHAU. Die Grenze ist damit HEUTE — was heute oder später
+        // fällig ist, liegt gar nicht in der Vergangenheit und bleibt drin (sonst gäbe es
+        // einen Sprung zwischen history=0 und history=1). Offenes bleibt ohnehin.
         var ohne = Ids(await client.GetFromJsonAsync<JsonElement>("/api/v1/tasks?history=0"));
-        Assert.DoesNotContain(neuErledigt, ohne);
+        Assert.DoesNotContain(mittelErledigt, ohne);   // vor zwei Monaten fällig ⇒ raus
+        Assert.Contains(neuErledigt, ohne);            // heute fällig ⇒ keine Rückschau nötig
         Assert.Contains(altOffen, ohne);
         Assert.Contains(altFehl, ohne);
 

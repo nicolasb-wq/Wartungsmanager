@@ -57,8 +57,10 @@ public sealed class TaskQueryRepository(WmDbContext ctx)
     // durchschaut EF für Filter/Sort. Ein benannter Record als Zwischentyp bricht
     // die Übersetzung (500-Befund) — die Projektion auf TaskRow kommt zuletzt.
     /// <param name="historyMonths">
-    /// Wie weit die abgeschlossene Historie zurückreicht. <c>null</c> = unbegrenzt
-    /// (Export/Prüfung), <c>0</c> = gar keine Historie.
+    /// Wie weit die abgeschlossene Historie ZURÜCKreicht. <c>null</c> = unbegrenzt
+    /// (Export/Prüfung), <c>0</c> = keine Rückschau — die Grenze ist dann HEUTE, was
+    /// heute oder später fällig ist, liegt gar nicht in der Vergangenheit und bleibt
+    /// drin (sonst gäbe es einen Sprung zwischen 0 und 1).
     /// Der Befund dahinter: die Liste lieferte JEDE Aufgabe der Organisation seit
     /// Inbetriebnahme — bei zwölf Monaten Vorausplanung je Anlage wächst das mit jedem
     /// Betriebsjahr weiter, ohne dass irgendeine Ansicht die Altdaten je zeigt (alle fünf

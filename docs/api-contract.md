@@ -149,8 +149,9 @@ sich zu `{ plan, deleted, created }`, damit das Büro die Konsequenz sieht.
 vollständig — auch jahrealt überfällige und fehlgeschlagene. Nur `completed` und
 `cancelled` (die einzigen Zustände ohne Rückweg) bekommen ein Fenster: Vorgabe
 zwölf Monate, gemessen am Fälligkeitsmonat (`due_from`). `history=<Monate>` stellt
-es um, `history=0` blendet die Historie ganz aus, `history=all` hebt es auf
-(Export/Prüfung); alles andere ⇒ 422. Begrenzt wird nach fachlicher Bedeutung statt
+es um, `history=0` heißt keine Rückschau (Grenze = heute; was heute oder später
+fällig ist, bleibt drin), `history=all` hebt das Fenster auf (Export/Prüfung);
+alles andere ⇒ 422. Begrenzt wird nach fachlicher Bedeutung statt
 nach Seiten, weil fünf Ansichten und der Offline-Spiegel des Technikers die
 VOLLSTÄNDIGE Liste erwarten. Zusätzlich ein hartes Netz bei 5000 Zeilen; greift es,
 sagen die Kopfzeilen `X-Wm-Result-Truncated: true` und `X-Wm-Result-Limit` es an —

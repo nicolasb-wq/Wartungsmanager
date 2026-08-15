@@ -18,8 +18,8 @@ public static class TaskEndpoints
         // GET /tasks?status=&month=&postalCode=&history=
         //
         // `history` = Rückschau auf die ABGESCHLOSSENE Historie in Monaten (Vorgabe 12);
-        // `history=all` hebt das Fenster auf (Export/Prüfung), `history=0` blendet
-        // Erledigtes/Abgesagtes ganz aus. OFFENE Aufgaben liefert die Liste IMMER
+        // `history=all` hebt das Fenster auf (Export/Prüfung), `history=0` heisst keine
+        // Rückschau (Grenze = heute). OFFENE Aufgaben liefert die Liste IMMER
         // vollständig — auch jahrealt Überfälliges. Vorher gab es kein Fenster: die
         // Antwort trug jede jemals erzeugte Aufgabe der Organisation und wuchs mit jedem
         // Betriebsjahr, obwohl keine Ansicht die Altdaten zeigt — und das Telefon des
