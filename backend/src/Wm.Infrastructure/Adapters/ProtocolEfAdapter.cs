@@ -58,12 +58,29 @@ public sealed class ProtocolEfAdapter(WmDbContext ctx) : IProtocolPort
                 // Race-Verlierer: der Handler übersetzt das in 409 (nicht 500).
                 throw new ProtocolNotDraftException(protocolId);
 
-            var taskDone = await ctx.MaintenanceTasks
+            // Der Abschluss setzt die Aufgabe auf „erledigt" — das MUSS die Zustandsmaschine
+            // achten. Vorher lief das UPDATE ohne Status-Filter, sodass der Protokollweg den
+            // Lebenszyklus komplett umging: eine ABGESAGTE (oder fehlgeschlagene) Aufgabe wurde
+            // zu „erledigt", und schlimmer — unten wird plan.last_completed_on gesetzt, was den
+            // gesamten Folgezyklus der Anlage verschiebt. Erreichbar war das real, weil weder
+            // der Protokollstart noch die Oberfläche terminale Aufgaben aussperrten.
+            // Der Status-Filter im UPDATE ist zugleich die TOCTOU-sichere Durchsetzung.
+            var taskStatus = await ctx.MaintenanceTasks.AsNoTracking()
                 .Where(t => t.Id == taskId)
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, TaskStatus.Completed), ct);
-            if (taskDone == 0)
+                .Select(t => (TaskStatus?)t.Status)
+                .SingleOrDefaultAsync(ct);
+            if (taskStatus is null)
                 throw new InvalidOperationException(
                     $"Aufgabe {taskId} zum Protokoll {protocolId} nicht gefunden — Transaktion wird zurückgerollt.");
+            if (!TaskStateMachine.CanCompleteByProtocol(taskStatus.Value))
+                throw new InvalidTransitionException(taskStatus.Value, TaskStatus.Completed);
+
+            var taskDone = await ctx.MaintenanceTasks
+                .Where(t => t.Id == taskId && TaskStateMachine.CompletableByProtocol.Contains(t.Status))
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, TaskStatus.Completed), ct);
+            if (taskDone == 0)
+                // Nebenläufig terminal geworden (z. B. zwischenzeitlich abgesagt) ⇒ 409, kein 500.
+                throw new InvalidTransitionException(taskStatus.Value, TaskStatus.Completed);
 
             var planTouched = await ctx.MaintenancePlans
                 .Where(p => p.Id == planId)

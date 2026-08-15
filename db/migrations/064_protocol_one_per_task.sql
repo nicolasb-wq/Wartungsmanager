@@ -1,0 +1,29 @@
+-- 064 — Harte Regel: zu EINER Wartungsaufgabe gehört GENAU EIN Protokoll.
+--
+-- BEFUND: protocol.task_id trug nur einen gewöhnlichen Index (016). Die Idempotenz des
+-- Starts hing allein an der vom CLIENT gelieferten Protokoll-UUID; wer mit einer frischen
+-- UUID startete, bekam ein ZWEITES Protokoll zur selben Aufgabe. Real erreichbar über den
+-- Offline-Start: die Outbox mintet beim Start eine neue Client-Id, und der sonst übliche
+-- Wiedereinstieg (`/tasks/{id}/protocol-draft`) liefert nach dem Abschluss nichts mehr.
+--
+-- Folgen eines zweiten Protokolls:
+--   * ein zweites eingefrorenes „revisionssicheres" Dokument zur selben Wartung —
+--     der Nachweis wird mehrdeutig,
+--   * ein ZWEITER Satz Mangel-Datensätze (defect) ⇒ doppelte Verkaufschancen,
+--   * plan.last_completed_on wird erneut überschrieben ⇒ der Folgezyklus der Anlage
+--     verschiebt sich auf das spätere Datum.
+--
+-- FIX: Unique-Index auf task_id. Die Anwendung gibt seit dem zugehörigen Fix bei einem
+-- zweiten Start das BESTEHENDE Protokoll zurück (idempotent je Aufgabe); dieser Index ist
+-- das physische Netz darunter — mehrere Prozesse/Repliken können die Regel nicht umgehen.
+--
+-- Verworfen wurde ein Teilindex (nur abgeschlossene): auch zwei ENTWÜRFE zur selben Aufgabe
+-- sind bereits falsch (der Techniker füllte sonst zwei halbe Checklisten). Ein Verwerfen von
+-- Protokollen gibt es nicht (kein Löschpfad), der Wiedereinstieg läuft über „fortsetzen" —
+-- ein voller Unique-Index blockiert also keinen legitimen Ablauf.
+--
+-- Hinweis für den Betrieb: Existieren in einer Bestandsdatenbank bereits Doppel, schlägt
+-- diese Migration LAUT fehl (statt die Mehrdeutigkeit still fortzuschreiben). Die Doppel sind
+-- dann fachlich zu bereinigen — bei einem Revisionsnachweis ist genau das die richtige Reaktion.
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_protocol_task ON protocol (task_id);

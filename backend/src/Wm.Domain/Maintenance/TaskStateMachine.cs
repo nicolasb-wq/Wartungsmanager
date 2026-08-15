@@ -24,6 +24,27 @@ public static class TaskStateMachine
             [TaskStatus.Cancelled] = [],
         };
 
+    /// <summary>
+    /// Aus DIESEN Zuständen darf ein Protokollabschluss die Aufgabe auf „erledigt" setzen.
+    ///
+    /// Bewusst inklusive <see cref="TaskStatus.Due"/>: der spontane Fällig-Einsatz ohne
+    /// vorherige Terminierung ist ein dokumentierter Arbeitsablauf (ProtocolRepository.StartAsync
+    /// lässt den Status dann unverändert) — eine starre Prüfung gegen <see cref="Allowed"/>
+    /// (Completed nur aus InProgress) würde genau diesen echten Feldfall abwürgen.
+    ///
+    /// Ausgeschlossen sind die terminalen Zustände (completed/cancelled/failed) und der
+    /// geparkte (postponed): Eine abgesagte oder bereits erledigte Wartung darf über den
+    /// Protokollweg NICHT nachträglich zu „erledigt" werden — das verschöbe über
+    /// plan.last_completed_on den gesamten Folgezyklus der Anlage. Verschobenes wird erst
+    /// wieder terminiert (postponed → scheduled), dann gearbeitet.
+    /// </summary>
+    public static readonly TaskStatus[] CompletableByProtocol =
+        [TaskStatus.Due, TaskStatus.Scheduled, TaskStatus.Confirmed, TaskStatus.InProgress];
+
+    /// <summary>Darf für diese Aufgabe ein Protokoll begonnen/abgeschlossen werden?</summary>
+    public static bool CanCompleteByProtocol(TaskStatus from)
+        => Array.IndexOf(CompletableByProtocol, from) >= 0;
+
     public static bool CanTransition(TaskStatus from, TaskStatus to)
         => Allowed.TryGetValue(from, out var targets) && Array.IndexOf(targets, to) >= 0;
 
