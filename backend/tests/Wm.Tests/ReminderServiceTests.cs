@@ -164,13 +164,18 @@ public static class ReminderServiceTests
             Assert.Equal("betrieb@firma.de", data.Sent[0].Email);
         }),
 
-        ("Senden: Tageslimit greift INNERHALB des Batches (200. blockiert, davor nicht)", () =>
+        ("Senden: Tageslimit greift INNERHALB des Batches (verschiebt statt terminal zu blockieren)", () =>
         {
             var data = new FakeSendData { Settings = Settings(), AlreadySentToday = 198 };
             for (int i = 0; i < 5; i++) data.Queued.Add(Q(Guid.NewGuid()));   // 199, 200, dann Stopp
             var report = new ReminderSendService(data, new CountingEmailSender()).SendAsync().GetAwaiter().GetResult();
-            Assert.Equal(2, report.Sent);      // Mail 199 und 200
-            Assert.Equal(3, report.Blocked);   // 201..203 über Limit
+            Assert.Equal(2, report.Sent);        // Mail 199 und 200
+            Assert.Equal(3, report.Deferred);    // 201..203 über Limit → auf Folgelauf verschoben
+            Assert.Equal(0, report.Blocked);     // NICHT terminal blockiert
+            // Kern des Prüfbefunds: die verschobenen Erinnerungen dürfen NICHT als 'blocked'
+            // festgeschrieben werden — sonst legt der Planer sie (Dedup) nie neu an ⇒ dauerhaft weg.
+            Assert.Empty(data.Blocked);
+            Assert.Equal(5, report.Total);       // 2 gesendet + 3 verschoben, nichts verloren
         }),
 
         ("Senden: auch Testmodus-Mails zählen gegen das Tageslimit (Massen-Fehlversand-Schutz)", () =>
@@ -182,7 +187,9 @@ public static class ReminderServiceTests
             for (int i = 0; i < 5; i++) data.Queued.Add(Q(Guid.NewGuid()));
             var report = new ReminderSendService(data, new CountingEmailSender()).SendAsync().GetAwaiter().GetResult();
             Assert.Equal(2, report.Redirected);   // 199, 200 im Testmodus
-            Assert.Equal(3, report.Blocked);       // 201..203 über Limit — trotz Testmodus!
+            Assert.Equal(3, report.Deferred);      // 201..203 über Limit — verschoben, trotz Testmodus!
+            Assert.Equal(0, report.Blocked);       // NICHT terminal blockiert
+            Assert.Empty(data.Blocked);
         }),
 
         ("Senden: externe Erinnerung ohne Kundenbezug wird blockiert (kein Consent prüfbar)", () =>

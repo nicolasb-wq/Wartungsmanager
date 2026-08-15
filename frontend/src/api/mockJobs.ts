@@ -6,7 +6,7 @@ export function createMockJobs(): JobsApi {
   return {
     async runReminders(): Promise<ReminderRun> {
       // Testmodus ist im Mock konzeptuell AN → umgeleitet statt echt gesendet.
-      return { planned: 1, sent: 0, redirected: 1, blocked: 0, failed: 0 }
+      return { planned: 1, sent: 0, redirected: 1, blocked: 0, failed: 0, deferred: 0 }
     },
     async previewDigest(): Promise<DigestPreview> {
       // Demo-Vorschau: eine plausible Lage inkl. Retention-Zeile, damit der Knopf wirkt.

@@ -319,6 +319,7 @@ function VersandEinstellungen() {
             <span role={lauf.failed > 0 ? 'alert' : undefined}
               className={`text-sm ${lauf.failed > 0 ? 'text-(--color-overdue)' : 'text-(--color-ink-muted)'}`}>
               {lauf.planned} geplant · {lauf.sent} gesendet · {lauf.redirected} umgeleitet (Testmodus) · {lauf.blocked} blockiert
+              {lauf.deferred > 0 && ` · ${lauf.deferred} verschoben (Tageslimit — gehen im nächsten Lauf raus)`}
               {lauf.failed > 0 && ` · ${lauf.failed} fehlgeschlagen (bleiben in der Warteschlange)`}
             </span>
           )}

@@ -4,8 +4,8 @@ using Wm.Infrastructure.Audit;
 
 namespace Wm.Api.Jobs;
 
-/// <summary>{geplant, gesendet, umgeleitet, blockiert} eines Erinnerungslaufs.</summary>
-public sealed record ReminderRunDto(int Planned, int Sent, int Redirected, int Blocked, int Failed);
+/// <summary>{geplant, gesendet, umgeleitet, blockiert, fehlgeschlagen, verschoben} eines Erinnerungslaufs.</summary>
+public sealed record ReminderRunDto(int Planned, int Sent, int Redirected, int Blocked, int Failed, int Deferred);
 
 /// <summary>Vorschau des Wochen-Digests (ADR-0043): Kennzahlen + Betreff + Text, NICHTS
 /// gesendet. skippedReason gesetzt, wenn keine Digest-Adresse hinterlegt ist.</summary>
@@ -38,12 +38,14 @@ public static class JobEndpoints
             await audit.AppendAsync(http.ActorUserId(), "reminders.run_manually", "organization", orgId,
                 $"Erinnerungslauf manuell ausgelöst: {planned} geplant, {report.Sent} gesendet, "
                 + $"{report.Redirected} umgeleitet (Testmodus), {report.Blocked} blockiert, "
-                + $"{report.Failed} fehlgeschlagen.", ct);
+                + $"{report.Failed} fehlgeschlagen, {report.Deferred} verschoben (Tageslimit).", ct);
 
             // Z-05: `failed` gehört in die Antwort. Der Sendedienst isoliert jetzt pro Erinnerung —
             // ohne diese Zahl läse sich ein Lauf, in dem NICHTS rausging, wie ein Erfolg.
+            // `deferred` (Tageslimit) ist bewusst getrennt von `blocked` (terminal): verschobene
+            // Erinnerungen gehen in Folgeläufen raus, blockierte nie.
             return Results.Ok(new ReminderRunDto(
-                planned, report.Sent, report.Redirected, report.Blocked, report.Failed));
+                planned, report.Sent, report.Redirected, report.Blocked, report.Failed, report.Deferred));
         });
 
         // Wochen-Digest-Vorschau (ADR-0043): rendert den Digest DIESER Org, ohne zu

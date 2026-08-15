@@ -137,12 +137,14 @@ public static class ReminderTests
             Assert.Equal(SendGate.Verdict.Blocked, g.Verdict);
         }),
 
-        ("SendGate: Batch-Limit — Mail Nr. 200 wird blockiert, Nr. 199 nicht", () =>
+        ("SendGate: Tageslimit — Mail Nr. 200 wird VERSCHOBEN (nicht terminal blockiert), Nr. 199 nicht", () =>
         {
             var ok = SendGate.Evaluate(false, Settings(), true, "kunde@mail.de", 199);
             Assert.Equal(SendGate.Verdict.Send, ok.Verdict);
-            var blocked = SendGate.Evaluate(false, Settings(), true, "kunde@mail.de", 200);
-            Assert.Equal(SendGate.Verdict.Blocked, blocked.Verdict);
+            // Tageslimit ist transient (Tages-Deckel), nicht terminal: Deferred, nicht Blocked.
+            // Sonst gingen die Erinnerungen jenseits des Limits dauerhaft verloren (Dedup).
+            var deferred = SendGate.Evaluate(false, Settings(), true, "kunde@mail.de", 200);
+            Assert.Equal(SendGate.Verdict.Deferred, deferred.Verdict);
         }),
 
         ("SendGate: Testmodus leitet an Betriebsadresse um (Kunde bekommt NICHTS)", () =>

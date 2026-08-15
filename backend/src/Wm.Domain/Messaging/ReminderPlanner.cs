@@ -94,11 +94,19 @@ public static class ReminderPlanner
 
 public static class SendGate
 {
-    public enum Verdict { Send, RedirectTestMode, Blocked }
+    // Blocked = TERMINAL (Consent weg, Org aus, Kill-Switch): die Notification wird als
+    // 'blocked' festgeschrieben und nie wieder versucht. Deferred = TRANSIENT: nur das
+    // Tageslimit ist erreicht; die Notification bleibt 'queued' und geht in einem der
+    // Folgeläufe raus (das Limit ist ein Tages-Throttle, kein endgültiges Nein). Diese
+    // Trennung verhindert, dass die Erinnerungen 201..N einer großen Nacht dauerhaft
+    // verloren gehen (Prüfbefund: 'blocked' ist terminal, und der Planer legt sie wegen
+    // des Dedup-Schlüssels nie neu an).
+    public enum Verdict { Send, RedirectTestMode, Blocked, Deferred }
 
     public sealed record GateResult(Verdict Verdict, string RecipientEmail, string? BlockReason)
     {
         public static GateResult Blocked_(string reason) => new(Verdict.Blocked, "", reason);
+        public static GateResult Deferred_(string reason) => new(Verdict.Deferred, "", reason);
     }
 
     /// <summary>
@@ -120,9 +128,13 @@ public static class SendGate
         if (!customerConsentStillValid)
             return GateResult.Blocked_("Kunden-Consent liegt nicht (mehr) vor.");
         if (sentTodayForOrg >= dailyBatchLimitPerOrg)
-            return GateResult.Blocked_(
-                $"Batch-Limit erreicht ({dailyBatchLimitPerOrg}/Tag) — Alarm an Betreiber, " +
-                "möglicher Logikfehler (Schutz vor Massen-Fehlversand).");
+            // TRANSIENT (nicht terminal): Tageslimit erreicht ⇒ auf einen Folgelauf verschieben,
+            // NICHT als 'blocked' festschreiben. Das Limit schützt vor Massen-Fehlversand, ist
+            // aber ein Tages-Deckel — würde man hier terminal blockieren, gingen alle Erinnerungen
+            // jenseits des Limits unwiederbringlich verloren (Dedup verhindert Neuplanung).
+            return GateResult.Deferred_(
+                $"Tageslimit erreicht ({dailyBatchLimitPerOrg}/Tag) — Rest wird auf den nächsten " +
+                "Lauf verschoben (Schutz vor Massen-Fehlversand).");
 
         // Testmodus (AP 6.2 Nr. 5): Umleitung an Betriebsadresse, Betreff bekommt
         // im Template den Banner "TESTMODUS" — der Betrieb schaltet bewusst scharf.
