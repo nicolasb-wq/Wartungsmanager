@@ -40,18 +40,34 @@ file sealed class FakeSendData : ISendDataPort
     public int AlreadySentToday;
     public List<(Guid Id, string Email)> Sent = [];
     public List<(Guid Id, string Reason)> Blocked = [];
+    /// <summary>Simuliert einen Fehler in Phase 3 (Bestätigung NACH erfolgreichem Versand).</summary>
+    public bool FailMarkSent;
+    /// <summary>Statusspiegel wie in der DB ('queued'/'sending'/'sent'/'blocked'); fehlt ⇒ 'queued'.</summary>
+    public Dictionary<Guid, string> Status = new();
+    private string Stat(Guid id) => Status.TryGetValue(id, out var s) ? s : "queued";
 
     public Task<bool> IsGlobalSendPausedAsync(CancellationToken ct = default) => Task.FromResult(GlobalPaused);
     public Task<OrgReminderSettings> GetSettingsAsync(CancellationToken ct = default) => Task.FromResult(Settings);
+    // Wie die DB: nur 'queued' Zeilen werden gezogen — 'sending' (zugestellt, unbestätigt) NICHT.
     public Task<IReadOnlyList<QueuedNotification>> GetQueuedExternalAsync(CancellationToken ct = default)
-        => Task.FromResult<IReadOnlyList<QueuedNotification>>(Queued);
+        => Task.FromResult<IReadOnlyList<QueuedNotification>>(Queued.Where(q => Stat(q.Id) == "queued").ToList());
     public Task<int> CountSentTodayAsync(CancellationToken ct = default) => Task.FromResult(AlreadySentToday);
     public Task<bool> HasValidConsentAsync(Guid customerId, CancellationToken ct = default)
         => Task.FromResult(!RevokedConsent.Contains(customerId));
+    public Task<bool> ClaimForSendAsync(Guid id, CancellationToken ct = default)
+    {
+        if (Stat(id) != "queued") return Task.FromResult(false);   // Rennen verloren / schon in Arbeit
+        Status[id] = "sending"; return Task.FromResult(true);
+    }
+    public Task RequeueAsync(Guid id, CancellationToken ct = default)
+    { if (Stat(id) == "sending") Status[id] = "queued"; return Task.CompletedTask; }
     public Task MarkSentAsync(Guid id, string email, CancellationToken ct = default)
-    { Sent.Add((id, email)); return Task.CompletedTask; }
+    {
+        if (FailMarkSent) throw new InvalidOperationException("Bestätigung fehlgeschlagen (simuliert).");
+        Status[id] = "sent"; Sent.Add((id, email)); return Task.CompletedTask;
+    }
     public Task MarkBlockedAsync(Guid id, string reason, CancellationToken ct = default)
-    { Blocked.Add((id, reason)); return Task.CompletedTask; }
+    { Status[id] = "blocked"; Blocked.Add((id, reason)); return Task.CompletedTask; }
 }
 
 file sealed class CountingEmailSender : IEmailSender
@@ -222,6 +238,45 @@ public static class ReminderServiceTests
             Assert.Equal(3, report.Total);
             // Und sie wurde NICHT als gesendet festgeschrieben ⇒ nächster Lauf versucht erneut.
             Assert.False(data.Sent.Any(s => s.Id == kaputt.Id));
+        }),
+
+        // ---- Zweiphasiger Versand (claim → send → confirm): keine Dublette, kein Verlust ----
+
+        ("Senden: schlägt die BESTÄTIGUNG nach erfolgtem Versand fehl, wird NICHT erneut gesendet", () =>
+        {
+            // Der Kernbefund: bisher blieb die Zeile bei einem Fehler NACH dem Versand 'queued'
+            // und der nächste Lauf schickte dieselbe Mail erneut (Dublette). Jetzt steht sie auf
+            // 'sending' (zugestellt, unbestätigt) und wird nie wieder gezogen.
+            var cid = Guid.NewGuid();
+            var data = new FakeSendData { Settings = Settings(), Queued = { Q(cid) }, FailMarkSent = true };
+            var mail = new CountingEmailSender();
+            var svc = new ReminderSendService(data, mail);
+
+            var r1 = svc.SendAsync().GetAwaiter().GetResult();
+            Assert.Equal(1, mail.Count);   // genau einmal gesendet
+            Assert.Equal(1, r1.Sent);      // als gesendet gezählt (die Mail IST raus)
+
+            // Zweiter Lauf (Bestätigung ginge jetzt durch): die Mail darf NICHT ein zweites Mal raus.
+            data.FailMarkSent = false;
+            var r2 = svc.SendAsync().GetAwaiter().GetResult();
+            Assert.Equal(1, mail.Count);   // IMMER NOCH einmal — keine Dublette
+            Assert.Equal(0, r2.Sent);      // nichts mehr offen
+        }),
+
+        ("Senden: schlägt der VERSAND fehl, wird die Erinnerung erneut eingereiht (kein Verlust)", () =>
+        {
+            // Gegenprobe: geht die Mail NICHT raus, muss die Zeile zurück auf 'queued' und ein
+            // späterer Lauf stellt sie zu — der zweiphasige Versand darf nichts verschlucken.
+            var cid = Guid.NewGuid();
+            var data = new FakeSendData { Settings = Settings(), Queued = { Q(cid) } };
+            var r1 = new ReminderSendService(data, new FailingEmailSender()).SendAsync().GetAwaiter().GetResult();
+            Assert.Equal(1, r1.Failed);
+            Assert.Empty(data.Sent);
+
+            var mail2 = new CountingEmailSender();
+            var r2 = new ReminderSendService(data, mail2).SendAsync().GetAwaiter().GetResult();
+            Assert.Equal(1, mail2.Count);   // beim zweiten Lauf zugestellt
+            Assert.Equal(1, r2.Sent);
         }),
 
         ("Senden: bei dauerhaftem Transportausfall bricht der Lauf nach 5 Fehlern ab", () =>

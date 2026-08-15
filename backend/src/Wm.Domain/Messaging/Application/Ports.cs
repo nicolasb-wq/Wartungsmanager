@@ -41,6 +41,22 @@ public interface ISendDataPort
     /// <summary>Prüft, ob der Kunde AKTUELL noch Consent hat (Zweitprüfung, Widerruf möglich).</summary>
     Task<bool> HasValidConsentAsync(Guid customerId, CancellationToken ct = default);
 
+    /// <summary>
+    /// Phase 1 des zweiphasigen Versands: beansprucht die Notification exklusiv, indem sie
+    /// von 'queued' auf 'sending' gesetzt wird — NUR wenn sie noch 'queued' ist. true, wenn
+    /// dieser Lauf sie beansprucht hat; false, wenn ein paralleler Lauf schneller war (dann
+    /// überspringen, nicht doppelt senden). Der 'sending'-Zwischenstand trennt „Versand läuft"
+    /// von „noch offen", damit ein Fehler NACH dem Versand (Bestätigung scheitert) nicht zu
+    /// einer zweiten Mail führt.
+    /// </summary>
+    Task<bool> ClaimForSendAsync(Guid notificationId, CancellationToken ct = default);
+
+    /// <summary>Rollback von <see cref="ClaimForSendAsync"/>: setzt 'sending' zurück auf 'queued'
+    /// (nur wenn noch 'sending'). Aufruf NUR, wenn der Versand FEHLSCHLUG (die Mail also NICHT
+    /// rausging) — so wird im nächsten Lauf erneut versucht, ohne Verlust und ohne Dublette.</summary>
+    Task RequeueAsync(Guid notificationId, CancellationToken ct = default);
+
+    /// <summary>Phase 3: bestätigt den erfolgreichen Versand ('sending'/'queued' → 'sent').</summary>
     Task MarkSentAsync(Guid notificationId, string recipientEmail, CancellationToken ct = default);
     Task MarkBlockedAsync(Guid notificationId, string reason, CancellationToken ct = default);
 }
