@@ -119,7 +119,7 @@ public sealed class InvoiceReminderService(
             where i.Id == invoiceId
             select new
             {
-                i.Status, i.DueOn, i.ReminderLevel, i.TaxRatePercent, i.SmallBusiness,
+                i.Status, i.DueOn, i.ReminderLevel, i.LastRemindedOn, i.TaxRatePercent, i.SmallBusiness,
                 OrgFee = o.ReminderFeeCents,
                 Lines = i.Lines.Select(l => new { l.Quantity, l.UnitPriceCents }).ToList(),
                 // Prüfbefund P-08: Teilzahlungen MÜSSEN in die Mahnung einfließen. Ohne sie forderte
@@ -152,24 +152,44 @@ public sealed class InvoiceReminderService(
         if (total <= 0)
             return new ReminderResult(ReminderStatus.NotOverdue, null, nextLevel, label, fee, total);
 
-        // 2. Versenden (Empfänger/Testmodus/PDF über den Beleg-Mailweg).
-        var sendResult = await mail.SendAsync(DocumentKind.Invoice, invoiceId, requestedTo, subject, body, ct);
+        // 2. Kadenz-Marker VORAB claimen (Prüfbefund: at-least-once-Lücke). LastRemindedOn ist der
+        // Dedup-/Kadenz-Schlüssel des Sammel-Mahnlaufs (RunOverdueRemindersAsync filtert darauf). Ihn
+        // VOR dem Versand zu setzen bedeutet: scheitert die Stufen-/Gebühren-Fortschreibung NACH einem
+        // erfolgreichen Versand (transienter DB-Fehler), überspringt der nächste Lauf diese Rechnung
+        // (Kadenz greift) statt DENSELBEN Mahnbrief ERNEUT zu schicken. Ging kein Brief raus, wird der
+        // Marker unten wieder zurückgesetzt (kein Verlust, keine verfrühte Kadenz-Sperre).
+        await SetLastRemindedAsync(invoiceId, Today, ct);
+
+        // 3. Versenden (Empfänger/Testmodus/PDF über den Beleg-Mailweg).
+        DocumentMailResult sendResult;
+        try
+        {
+            sendResult = await mail.SendAsync(DocumentKind.Invoice, invoiceId, requestedTo, subject, body, ct);
+        }
+        catch
+        {
+            await SetLastRemindedAsync(invoiceId, head.LastRemindedOn, ct);   // kein Brief ⇒ Marker zurück
+            throw;
+        }
         switch (sendResult.Status)
         {
             case DocumentMailStatus.NotFound:
+                await SetLastRemindedAsync(invoiceId, head.LastRemindedOn, ct);
                 return new ReminderResult(ReminderStatus.NotFound, null, nextLevel, label, fee, total);
             case DocumentMailStatus.NoRecipient:
-                // Kein Empfänger ⇒ NICHT eskalieren (Stufe bleibt, erneut versuchbar).
+                // Kein Empfänger ⇒ NICHT eskalieren (Stufe bleibt, erneut versuchbar) ⇒ Marker zurück.
+                await SetLastRemindedAsync(invoiceId, head.LastRemindedOn, ct);
                 return new ReminderResult(ReminderStatus.NoRecipient, null, nextLevel, label, fee, total);
         }
 
-        // 3. Mahnstand fortführen (erst nach erfolgreichem Versand).
+        // 4. Mahnstufe + Gebühr fortschreiben (LastRemindedOn ist schon gesetzt). Schlägt DAS fehl,
+        // verhindert der bereits gesetzte Marker die Dublette: der nächste Sammel-Lauf überspringt die
+        // Rechnung, statt den Brief erneut zu schicken (Eskalation holt der Folgelauf sauber nach).
         await ctx.InTxAsync(async () =>
         {
             await ctx.Invoices.Where(x => x.Id == invoiceId)
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(x => x.ReminderLevel, nextLevel)
-                    .SetProperty(x => x.LastRemindedOn, Today)
                     .SetProperty(x => x.ReminderFeeCents, fee), ct);
             return 0;
         }, ct);
@@ -186,4 +206,15 @@ public sealed class InvoiceReminderService(
         return new ReminderResult(status, sendResult.SentTo, nextLevel, label, fee, total,
             sendResult.RealDelivery);
     }
+
+    /// <summary>Setzt NUR den Kadenz-Marker <c>LastRemindedOn</c> (im Org-Scope/RLS). Wird zum
+    /// Vorab-Claim (auf heute) und zum Zurücksetzen (auf den alten Wert, wenn kein Brief rausging)
+    /// des zweistufigen Mahnversands genutzt.</summary>
+    private Task SetLastRemindedAsync(Guid invoiceId, DateOnly? value, CancellationToken ct)
+        => ctx.InTxAsync(async () =>
+        {
+            await ctx.Invoices.Where(x => x.Id == invoiceId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastRemindedOn, value), ct);
+            return 0;
+        }, ct);
 }
