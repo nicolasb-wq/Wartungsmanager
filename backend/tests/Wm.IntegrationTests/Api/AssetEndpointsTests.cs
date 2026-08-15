@@ -133,6 +133,21 @@ public sealed class AssetEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
         // DELETE deaktiviert ⇒ GET wieder 404
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/assets/{assetId}/plan")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/assets/{assetId}/plan")).StatusCode);
+
+        // Reaktivieren darf den Abschluss-ANKER nicht löschen: Die Bearbeitungsmaske lädt den
+        // Plan über den GET, der inaktive Pläne ausblendet — sie kommt also LEER zurück und
+        // schickt lastCompletedOn=null. Vorher überschrieb das den realen Anker, und die
+        // Folgefälligkeit rechnete still ab Wunschmonat/Anlagedatum weiter.
+        var anker = new DateOnly(2026, 3, 14);
+        await client.PutAsJsonAsync($"/api/v1/assets/{assetId}/plan",
+            new { intervalMonths = 12, preferredMonth = 5, lastCompletedOn = anker });
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/assets/{assetId}/plan")).StatusCode);
+
+        var reaktiviert = await client.PutAsJsonAsync($"/api/v1/assets/{assetId}/plan",
+            new { intervalMonths = 12, preferredMonth = 5, lastCompletedOn = (string?)null });
+        Assert.Equal(HttpStatusCode.OK, reaktiviert.StatusCode);
+        var nachher = await client.GetFromJsonAsync<JsonElement>($"/api/v1/assets/{assetId}/plan");
+        Assert.Equal(anker.ToString("yyyy-MM-dd"), nachher.GetProperty("lastCompletedOn").GetString());
         // DELETE ohne Plan bleibt idempotent 204
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/assets/{assetId}/plan")).StatusCode);
     }

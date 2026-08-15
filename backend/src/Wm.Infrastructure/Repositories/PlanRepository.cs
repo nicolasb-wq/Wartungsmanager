@@ -50,7 +50,17 @@ public sealed class PlanRepository(WmDbContext ctx)
             }
             plan.IntervalMonths = intervalMonths;
             plan.PreferredMonth = preferredMonth;
-            plan.LastCompletedOn = lastCompletedOn;
+            // Ein FEHLENDES Datum löscht den Anker NICHT (nur ein neuer Wert überschreibt ihn).
+            // last_completed_on ist ein ABGELEITETER Fakt: normalerweise schreibt ihn der
+            // Protokollabschluss; im Formular ist er nur fürs Onboarding bestehender Anlagen
+            // editierbar. Vorher überschrieb jeder Speichervorgang ihn bedingungslos — und die
+            // Bearbeitungsmaske lädt den Plan über GetActiveByAssetAsync, das inaktive Pläne
+            // ausblendet. Nach einem Deaktivieren kam das Formular also LEER zurück, und das
+            // erneute Speichern (Reaktivieren) setzte den realen Abschlussanker auf null. Die
+            // Folgefälligkeit rechnete danach still ab Wunschmonat/Anlagedatum weiter — bei
+            // gesetzlich vorgeschriebenen Wartungen ein ernster, unsichtbarer Fehler.
+            // Bei einem NEUEN Plan bleibt es bei null (nichts zu bewahren).
+            plan.LastCompletedOn = lastCompletedOn ?? plan.LastCompletedOn;
             plan.IsActive = true;
             try
             {
