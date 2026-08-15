@@ -189,7 +189,7 @@ public sealed class ServiceContractRepository(WmDbContext ctx, ITenantContext te
             {
                 var plan = await plans.UpsertAsync(assetId, interval, null, null, ct);
                 if (plan is null) continue;
-                await planService.GenerateForPlanAsync(plan.Id, ct);
+                await planService.GenerateForPlanAsync(plan.Id, ct: ct);
                 created++;
             }
             return created;

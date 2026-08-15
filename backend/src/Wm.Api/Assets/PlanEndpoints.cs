@@ -65,7 +65,11 @@ public static class PlanEndpoints
             if (planId is not { } id)
                 return Results.Problem(statusCode: StatusCodes.Status404NotFound,
                     title: "Nicht gefunden", detail: "Kein Wartungsplan für diese Anlage.");
-            var created = await planService.GenerateForPlanAsync(id, ct);
+            // AUSDRÜCKLICHER Anstoß durch das Büro: Hier — und nur hier — gibt eine abgesagte
+            // Aufgabe ihren Monat wieder frei. Das ist der Heilungsweg für eine versehentliche
+            // Absage (der Status „storniert" ist terminal). Der Nachtlauf respektiert Absagen.
+            var created = await planService.GenerateForPlanAsync(
+                id, Wm.Domain.Maintenance.CancelledMonths.Regenerate, ct);
             return Results.Ok(new { created });
         }).RequireAuthorization("office");
     }

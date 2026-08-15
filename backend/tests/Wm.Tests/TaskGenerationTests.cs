@@ -17,6 +17,12 @@ public static class TaskGenerationTests
         PlanSnapshot plan, DateOnly today, params ExistingTask[] existing)
         => TaskGeneration.ComputeMissingTasks(plan, existing, today);
 
+    /// <summary>Wie <see cref="Gen"/>, aber mit ausdrücklichem Absage-Modus.</summary>
+    private static IReadOnlyList<DueWindow> Gen(
+        PlanSnapshot plan, DateOnly today, CancelledMonths cancelled, params ExistingTask[] existing)
+        => TaskGeneration.ComputeMissingTasks(
+            plan, existing, today, TaskGeneration.DefaultHorizonMonths, cancelled);
+
     public static IEnumerable<(string, Action)> All => new (string, Action)[]
     {
         // ---------- Regel 3a: Anker = last_completed_on + Intervall ----------
@@ -156,13 +162,30 @@ public static class TaskGenerationTests
             Assert.Empty(second);
         }),
 
-        ("Idempotenz: stornierte Aufgabe blockiert den Monat NICHT (wie DB-Index)", () =>
+        ("Bedien-Anstoß: stornierte Aufgabe blockiert den Monat NICHT (wie DB-Index)", () =>
         {
+            // Heilungsweg nach einer VERSEHENTLICHEN Absage: „Aufgaben jetzt erzeugen" gibt den
+            // Monat wieder frei. „Storniert" ist terminal, also ist das der einzige Rückweg.
             var plan = Plan(12, lastCompleted: new DateOnly(2026, 3, 1));
-            var r = Gen(plan, new DateOnly(2026, 7, 7),
+            var r = Gen(plan, new DateOnly(2026, 7, 7), CancelledMonths.Regenerate,
                         new ExistingTask(PlanId, new DateOnly(2027, 3, 1), TaskStatus.Cancelled));
             Assert.Single(r);
             Assert.Equal(new DateOnly(2027, 3, 1), r[0].DueFrom);
+        }),
+
+        ("Automatiklauf: stornierte Aufgabe wird NICHT wieder angelegt (Absage bleibt stehen)", () =>
+        {
+            // Der eigentliche Befund: Vorher legte der Nachtjob eine abgesagte Wartung am nächsten
+            // Morgen wieder an — Absagen war damit wirkungslos, und zwar täglich neu. Der
+            // Automatiklauf (Standard) respektiert die Entscheidung des Büros jetzt.
+            var plan = Plan(12, lastCompleted: new DateOnly(2026, 3, 1));
+            var r = Gen(plan, new DateOnly(2026, 7, 7), CancelledMonths.Respect,
+                        new ExistingTask(PlanId, new DateOnly(2027, 3, 1), TaskStatus.Cancelled));
+            Assert.Empty(r);
+            // Und der Standard IST der Automatikmodus (kein Aufrufer darf sich versehentlich
+            // die alte, überstimmende Semantik einhandeln).
+            Assert.Empty(Gen(plan, new DateOnly(2026, 7, 7),
+                        new ExistingTask(PlanId, new DateOnly(2027, 3, 1), TaskStatus.Cancelled)));
         }),
 
         ("Idempotenz: terminierte/abgeschlossene Aufgabe blockiert ihren Monat", () =>

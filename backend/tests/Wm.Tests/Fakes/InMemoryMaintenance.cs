@@ -51,9 +51,11 @@ public sealed class FakePlanAndTaskStore : IMaintenancePlanRepository, IMaintena
         return Task.CompletedTask;
     }
 
-    public Task<IReadOnlyList<ExistingTask>> GetOpenTasksForPlanAsync(Guid planId, CancellationToken ct = default)
+    // Wie der echte Adapter: ALLE Aufgaben, auch abgesagte — ob ihr Monat belegt ist,
+    // entscheidet die Domäne je nach Anlass (CancelledMonths).
+    public Task<IReadOnlyList<ExistingTask>> GetTasksForPlanAsync(Guid planId, CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<ExistingTask>>(_tasks
-            .Where(t => t.PlanId == planId && t.Status != TaskStatus.Cancelled)
+            .Where(t => t.PlanId == planId)
             .Select(t => new ExistingTask(t.PlanId, t.DueFrom, t.Status)).ToList());
 
     public Task<int> InsertTasksAsync(Guid planId, IReadOnlyList<DueWindow> windows, CancellationToken ct = default)

@@ -30,7 +30,7 @@ public sealed class MaintenanceAdapterTests(PostgresFixture fx)
         // w1 existiert ⇒ ux_task_plan_duefrom_open greift ⇒ nur w2 kommt durch:
         Assert.Equal(1, await repo.InsertTasksAsync(g.PlanId, [w1, w2]));
 
-        var open = await repo.GetOpenTasksForPlanAsync(g.PlanId);
+        var open = await repo.GetTasksForPlanAsync(g.PlanId);
         Assert.Equal(2, open.Count);
     }
 
@@ -47,12 +47,18 @@ public sealed class MaintenanceAdapterTests(PostgresFixture fx)
         var w = DueWindow.ForMonth(2027, 5);
         Assert.Equal(1, await repo.InsertTasksAsync(g.PlanId, [w]));
 
-        var cancelledId = (await repo.GetOpenTasksForPlanAsync(g.PlanId)).Count > 0
+        var cancelledId = (await repo.GetTasksForPlanAsync(g.PlanId)).Count > 0
             ? await GetSingleTaskId(fx, g.PlanId, w.DueFrom) : Guid.Empty;
         await repo.UpdateStatusAsync(cancelledId, TaskStatus.Cancelled);
 
+        // Kern dieses Tests: der PARTIELLE Index lässt die Neuanlage im selben Monat zu.
         Assert.Equal(1, await repo.InsertTasksAsync(g.PlanId, [w]));
-        Assert.Single(await repo.GetOpenTasksForPlanAsync(g.PlanId));   // storniert zählt nicht als offen
+        // Die Abfrage liefert seit der Absage-Regel BEIDE Zeilen (die stornierte und die neue) —
+        // ob ein abgesagter Monat als belegt gilt, entscheidet jetzt die Domäne je nach Anlass
+        // (CancelledMonths), nicht mehr ein stiller Filter in der Abfrage.
+        var alle = await repo.GetTasksForPlanAsync(g.PlanId);
+        Assert.Equal(2, alle.Count);
+        Assert.Single(alle.Where(t => t.Status == TaskStatus.Cancelled).ToList());
     }
 
     [Fact]
@@ -73,7 +79,7 @@ public sealed class MaintenanceAdapterTests(PostgresFixture fx)
         var deleted = await repo.DeleteUnscheduledFutureTasksAsync(g.PlanId, reference);
 
         Assert.Equal(1, deleted);   // nur August (due + zukünftig)
-        var remaining = await repo.GetOpenTasksForPlanAsync(g.PlanId);
+        var remaining = await repo.GetTasksForPlanAsync(g.PlanId);
         Assert.Equal(2, remaining.Count);
         Assert.DoesNotContain(remaining, t => t.DueFrom == new DateOnly(2027, 8, 1));
     }
