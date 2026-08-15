@@ -89,6 +89,33 @@ public sealed class ContractEndpointsTests(PostgresFixture fx) : ApiTestBase(fx)
     }
 
     [Fact]
+    public async Task Aktivierungsfenster_wird_an_den_Grenzen_exakt_geprueft()
+    {
+        // Fenster [heute-18M, heute+12M] INKLUSIVE. Vorher prüfte nur ein Mittendrin-Fall; ein
+        // Verschieben der Grenzen (z. B. auf -6M oder +2J) wäre dabei unentdeckt geblieben.
+        var (client, orgId) = await RegisterAsync();
+        var customerId = await SeedCustomer(orgId);
+        var heute = WmZone.Today();
+
+        async Task<HttpStatusCode> Aktiviere(DateOnly startOn)
+        {
+            var id = (await (await client.PostAsJsonAsync("/api/v1/contracts", new
+            {
+                customerId, title = "Fenster", termMonths = 12, priceCents = 12000, billingInterval = "yearly",
+                autoRenew = false, renewTermMonths = (int?)null, noticePeriodDays = 90,
+            })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            return (await client.PostAsJsonAsync($"/api/v1/contracts/{id}/activate", new { startOn })).StatusCode;
+        }
+
+        // Untere Grenze inklusive; ein Tag früher ⇒ 422.
+        Assert.Equal(HttpStatusCode.OK, await Aktiviere(heute.AddMonths(-18)));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, await Aktiviere(heute.AddMonths(-18).AddDays(-1)));
+        // Obere Grenze inklusive; ein Tag später ⇒ 422.
+        Assert.Equal(HttpStatusCode.OK, await Aktiviere(heute.AddYears(1)));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, await Aktiviere(heute.AddYears(1).AddDays(1)));
+    }
+
+    [Fact]
     public async Task Summary_liefert_MRR_ARR_und_auslaufende_Vertraege()
     {
         var (client, orgId) = await RegisterAsync();
