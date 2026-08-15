@@ -151,7 +151,11 @@ public static class CustomerExportHtmlDocument
     private static string German(decimal v)
         => v.ToString("0.############", CultureInfo.InvariantCulture).Replace('.', ',');
 
-    private static string DateOnlyStr(DateTimeOffset d) => d.UtcDateTime.ToString("dd.MM.yyyy");
+    // Kalendertag im BERLINER Maßstab (WmZone) — wie jedes andere Dokument (Invoice/Quote/Contract/
+    // Protokoll-PDF). Vorher UTC ⇒ ein Vorgang aus der ersten Nachtstunde des Tages (Berlin) erschien
+    // in der DSGVO-Auskunft (Art. 15) um einen Tag zu früh, widersprüchlich zum operativen Datensatz.
+    private static string DateOnlyStr(DateTimeOffset d) =>
+        Wm.Domain.Common.WmZone.LocalDate(d).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
     private static string DateTime(DateTimeOffset d) => d.UtcDateTime.ToString("dd.MM.yyyy HH:mm 'UTC'");
 
     private static void MetaRow(StringBuilder sb, string label, string? value)
