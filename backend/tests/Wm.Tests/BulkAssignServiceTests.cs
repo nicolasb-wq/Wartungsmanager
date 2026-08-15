@@ -62,10 +62,10 @@ public static class BulkAssignServiceTests
             Assert.True(r.Single(o => o.TaskId == ok2).Success);
             var fehler = r.Single(o => o.TaskId == kollidiert);
             Assert.False(fehler.Success);
-            Assert.Contains("bereits einen Termin", fehler.Error!);
+            Assert.True(fehler.Error!.Contains("bereits einen Termin"), fehler.Error);
             // Die gesunden Positionen sind wirklich geschrieben — kein Totalabbruch.
             Assert.Equal(2, port.Persisted.Count);
-            Assert.DoesNotContain(port.Persisted, a => a.TaskId == kollidiert);
+            Assert.False(port.Persisted.Any(a => a.TaskId == kollidiert));
         }),
 
         ("due und postponed werden scheduled, scheduled bleibt (Umterminierung)", () =>
