@@ -51,6 +51,11 @@ public sealed class DomainExceptionHandler(
                 => (StatusCodes.Status409Conflict, ex.Message, "Nebenläufiger Konflikt"),
             ProtocolIncompleteException
                 => (StatusCodes.Status422UnprocessableEntity, ex.Message, "Protokoll unvollständig"),
+            // CC-1: Zwei Personen beanspruchen dasselbe Konto (WM-IDMAP §23 Fall 7) —
+            // ausdrücklich unzulässig. 409 statt stillem Umhängen: ein Umhängen wäre eine
+            // Historienfälschung und muss als KORREKTUR aufgerufen werden.
+            Wm.Infrastructure.Repositories.MappingConflictException
+                => (StatusCodes.Status409Conflict, ex.Message, "Identitätszuordnung im Konflikt"),
             Wm.Infrastructure.Pdf.ProtocolNotCompletedException
                 => (StatusCodes.Status409Conflict, ex.Message, "Kein PDF verfügbar"),
             // Zweitprüfung Etappe 0: PDF-Erzeugung nicht verfügbar (Chromium fehlt/stürzt ab,

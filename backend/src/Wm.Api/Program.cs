@@ -18,6 +18,7 @@ using Wm.Api.Crm;
 using Wm.Api.Defects;
 using Wm.Api.Diagnostics;
 using Wm.Api.Feed;
+using Wm.Api.Identity;
 using Wm.Api.Jobs;
 using Wm.Api.Portal;
 using Wm.Api.Protocols;
@@ -462,6 +463,7 @@ app.MapCustomerEndpoints();
 app.MapAssetEndpoints();
 app.MapPlanEndpoints();
 app.MapTaskEndpoints();
+app.MapPersonMappingEndpoints();   // CC-1: Konto→Person-Mapping (ADR-IDENTITY/A1)
 app.MapTechnicianOverviewEndpoints();   // ADR-0051 (④a): Büro-Sicht „Techniker"
 app.MapTechnicianMessageEndpoints();    // ADR-0052 (④b): Büro↔Techniker-Nachrichten
 app.MapProtocolEndpoints();

@@ -37,6 +37,9 @@ public class WmDbContext(DbContextOptions<WmDbContext> options, ITenantContext t
     public DbSet<TechnicianMessageRead> TechnicianMessageReads => Set<TechnicianMessageRead>();
     public DbSet<ChecklistTemplate> ChecklistTemplates => Set<ChecklistTemplate>();
     public DbSet<ChecklistItemTemplate> ChecklistItemTemplates => Set<ChecklistItemTemplate>();
+    /// <summary>CC-1 (Migration 067): Konto→Person-Mapping. Wird von KEINEM
+    /// Autorisierungspfad gelesen — ein Mapping erzeugt keine Berechtigung (DEC-590).</summary>
+    public DbSet<Wm.Domain.Identity.PersonMapping> PersonMappings => Set<Wm.Domain.Identity.PersonMapping>();
     public DbSet<Protocol> Protocols => Set<Protocol>();
     public DbSet<ProtocolItem> ProtocolItems => Set<ProtocolItem>();
     public DbSet<ProtocolPdf> ProtocolPdfs => Set<ProtocolPdf>();

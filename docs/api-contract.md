@@ -130,6 +130,49 @@ sich zu `{ plan, deleted, created }`, damit das Büro die Konsequenz sieht.
 
 ---
 
+## 4b. Identität / Mapping (CC-1) — Quelle: `PersonMappingRepository`
+
+**Alle Endpunkte admin-only.** Ordnet ein lokales `app_user`-Konto (OBJ-030) einer
+kanonischen Venture-OS-Person (OBJ-010) zu — additiv, append-only, opake Referenz
+ohne Profildaten.
+
+| Methode | Route | Body → Response | Codes |
+|---|---|---|---|
+| GET | `/identity/mappings?appUserId=&onlyCurrent=` | `PersonMappingDto[]` | 200/403 |
+| GET | `/identity/unmapped` | `UnmappedAccountDto[]` | 200/403 |
+| GET | `/identity/mappings/resolve/{appUserId}?at=` | `ResolutionDto` | 200/403 |
+| POST | `/identity/mappings` | `CreateMappingRequest` → `PersonMappingDto` | 200/403/404/409/422 |
+| POST | `/identity/mappings/{id}/correct` | `CorrectMappingRequest` → `PersonMappingDto` | 200/403/404/422 |
+
+**Was das NICHT tut** (DEC-540/590, ADR-IDENTITY/A1 ACCEPTED): Ein Mapping erzeugt
+**keine** ROLE, REL, Berechtigung, Zuweisung oder Organisationsmitgliedschaft — kein
+Autorisierungspfad liest es (CI-Wächter `cc1-identity-guard.py`). `app_user` bleibt
+das lokale Konto und wird **nicht** zur Person. Es entsteht **keine**
+Personendatenbank im Produkt: gespeichert werden nur die opake Referenz und die
+Herkunft.
+
+**Es wird nie geraten.** Kein Matching über Name, E-Mail, Telefon oder Ähnlichkeit;
+`evidenceKind` kennt deshalb ausschließlich `manual_confirmation`,
+`admin_validation`, `verified_user_confirmation`, `import_source`. Ein Konto ohne
+Mapping ist ein **gültiger** Zustand — `resolve` antwortet dafür `200` mit
+`resolved: false`, ausdrücklich **kein** 404.
+
+**Kardinalität:** Konto → Person **höchstens eine aktive** (physisch erzwungen,
+Migration 067); Person → Konten **0..n**. Ein zweites aktives Mapping desselben
+Kontos auf eine andere Person ⇒ **409**; Umhängen geht nur über `correct`.
+
+**`resolve` mit `at`** liefert die **damals** gültige Auflösung, ohne `at` die
+heutige. Eine Korrektur schließt den alten Stand ab (`validTo`) und legt einen neuen
+mit `supersedesId` an — alte Stände werden **nie** überschrieben, damit „damaliger
+Wissensstand" und „heutige Auflösung" getrennt bleiben.
+
+**Offener Governance-Restpunkt:** der Transport zum nachgelagerten gemeinsamen
+Auflösungsbestand ist in A1 **nicht entschieden** und daher hier **nicht**
+implementiert. `maintenance_task.assigned_user_id` bleibt unverändert der lokale
+Bearbeiterbezug; eine REL-020-Projektion ist **nicht** Teil von CC-1.
+
+---
+
 ## 5. Aufgaben & Terminierung — Quelle: `TaskStatusService`, `BulkSchedulingService`
 | Methode | Route | Body → Response | Service | Codes |
 |---|---|---|---|---|

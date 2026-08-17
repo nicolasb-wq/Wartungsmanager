@@ -42,6 +42,7 @@ internal static class WmModelConfig
         [typeof(Organization)] = "organization",
         [typeof(AppUser)] = "app_user",
         [typeof(RefreshToken)] = "refresh_token",
+        [typeof(PersonMapping)] = "person_mapping",   // CC-1 (Migration 067)
         [typeof(Customer)] = "customer",
         [typeof(Property)] = "property",
         [typeof(Room)] = "room",
@@ -85,6 +86,12 @@ internal static class WmModelConfig
         MapEnum(b, (Defect e) => e.Severity, DefectSeverityMap);
         MapEnum(b, (Defect e) => e.Status, DefectStatusMap);
         MapEnum(b, (AppUser e) => e.Role, UserRoleMap);
+        // CC-1 (Migration 067): Die DB-Strings sind die Vertragswerte aus DEC-590 —
+        // sie MUESSEN exakt zu den CHECK-Constraints passen, sonst schreibt EF Werte,
+        // die die Datenbank ablehnt.
+        MapEnum(b, (PersonMapping e) => e.Status, PersonMappingStatusMap);
+        MapEnum(b, (PersonMapping e) => e.Confidence, MappingConfidenceMap);
+        MapEnum(b, (PersonMapping e) => e.EvidenceKind, MappingEvidenceKindMap);
         MapEnum(b, (Wm.Domain.Sales.Quote e) => e.Status, QuoteStatusMap);   // D1 (ADR-0060)
         MapEnum(b, (Wm.Domain.Sales.Invoice e) => e.Status, InvoiceStatusMap);   // D2 (ADR-0063)
         MapEnum(b, (Wm.Domain.Sales.ServiceContract e) => e.Status, ContractStatusMap);   // ADR-0076
@@ -284,6 +291,26 @@ internal static class WmModelConfig
         [UserRole.Technician] = "technician",
         [UserRole.Geschaeftsfuehrer] = "geschaeftsfuehrer",
         [UserRole.Disponent] = "disponent", [UserRole.Kunde] = "kunde",
+    };
+    private static readonly Dictionary<PersonMappingStatus, string> PersonMappingStatusMap = new()
+    {
+        [PersonMappingStatus.Proposed] = "proposed", [PersonMappingStatus.Validated] = "validated",
+        [PersonMappingStatus.Active] = "active", [PersonMappingStatus.Disputed] = "disputed",
+        [PersonMappingStatus.Dormant] = "dormant", [PersonMappingStatus.Superseded] = "superseded",
+        [PersonMappingStatus.Ended] = "ended", [PersonMappingStatus.Misassigned] = "misassigned",
+        [PersonMappingStatus.Merged] = "merged", [PersonMappingStatus.Split] = "split",
+    };
+    private static readonly Dictionary<MappingConfidence, string> MappingConfidenceMap = new()
+    {
+        [MappingConfidence.Low] = "low", [MappingConfidence.Medium] = "medium",
+        [MappingConfidence.High] = "high", [MappingConfidence.Unspecified] = "unspecified",
+    };
+    private static readonly Dictionary<MappingEvidenceKind, string> MappingEvidenceKindMap = new()
+    {
+        [MappingEvidenceKind.ManualConfirmation] = "manual_confirmation",
+        [MappingEvidenceKind.AdminValidation] = "admin_validation",
+        [MappingEvidenceKind.VerifiedUserConfirmation] = "verified_user_confirmation",
+        [MappingEvidenceKind.ImportSource] = "import_source",
     };
     private static readonly Dictionary<QuoteStatus, string> QuoteStatusMap = new()
     {

@@ -56,6 +56,12 @@ jobs:
       # Commit-Fehler). Brace-genauer Scanner statt Zeilen-Grep (SendAsync ist ueberladen).
       - name: Muster-Wächter (Mail nicht in Transaktion)
         run: python3 backend/tools/mailtx-guard.py
+      # CC-1 (ADR-IDENTITY/A1): Die drei Nicht-Wirkungen des Konto-Person-Mappings.
+      # Sie erodieren still — ein spaeterer Handgriff, der die Personreferenz "nur kurz"
+      # in eine Rechtepruefung zieht, faellt in keinem Fachtest auf, weil danach alles
+      # funktioniert. Deshalb strukturell festgenagelt.
+      - name: "Muster-Wächter (CC-1 Identity: kein Recht, kein UWM/Kurier)"
+        run: python3 backend/tools/cc1-identity-guard.py
       - name: NuGet-Schwachstellen-Scan (Gate)
         run: |
           # Fail-CLOSED: erst muss der Scan fehlerfrei LAUFEN, dann eine erkennbare

@@ -75,6 +75,7 @@ public static class DependencyInjection
         services.AddScoped<Repositories.AssetsRepository>();
         services.AddScoped<Repositories.PlanRepository>();
         services.AddScoped<Repositories.TaskQueryRepository>();
+        services.AddScoped<Repositories.PersonMappingRepository>();   // CC-1 (Migration 067)
         services.AddScoped<Repositories.TechnicianOverviewRepository>();   // ADR-0051 (④a)
         services.AddScoped<Repositories.TechnicianMessageRepository>();    // ADR-0052 (④b)
         services.AddScoped<Repositories.ProtocolRepository>();
