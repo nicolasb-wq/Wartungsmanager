@@ -58,6 +58,13 @@ der 3 Endzustände (behoben / blockiert-extern / entscheidung-nötig) UND alle M
   DB-Kollision, nicht Code: die SQL-Suite droppt `wartungsmanager`, das die Integrationstests parallel
   nutzten; isolierter Wiederholungslauf 348/348. Ehrlichkeitsnotiz in FEHLERLISTE.) Alle 3 Commits
   signiert + gepusht (e9e2810, 0ac5a79, 41847c2).
+- **Unabhängiges Verifikations-Gate (2026-09-09, frischer Container, `master` @ `77a7660`):** alle
+  SECHS Ebenen von Grund auf neu erhoben (nicht übernommen) und **grün** — SQL-/RLS-Suite,
+  .NET Unit **327/0**, .NET Integration **375/0**, `tsc -b`, Vitest **296 (+12 skip)**,
+  Browser-E2E **32/32 GRÜN** (3 Profile, echtes Chromium, Wegwerf-PG-16 ohne Docker). Damit ist die
+  v4-Restnotiz „E2E lief in dieser Umgebung nicht mit" geschlossen. Details + Kommandos +
+  Ehrlichkeitsnotiz (Z-27-Familie erneut aufgetreten und eingefangen) in `ZWEITPRUEFUNG.md`. Keine
+  Quelländerung, reine Verifikation. GitHub-Actions-CI in diesem Gate nicht neu angestoßen.
 - **Nächster konkreter Schritt / Abschluss-Gate-Stand:** Die inhaltliche Prüfung (Etappen A–F) über
   3 Zyklen ist durch; alle FEHLERLISTE-Funde tragen einen Endzustand. **Für Etappe G (Merge nach
   `main`) fehlt Entscheidung/Freigabe:** (1) Merge nach `main` ist eine schwer umkehrbare, „andere

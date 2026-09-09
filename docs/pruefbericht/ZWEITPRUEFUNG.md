@@ -960,3 +960,44 @@ Profile + Browser und lief in dieser Umgebung nicht mit; CI fährt sie (Job `dur
 
 **Konfidenz:** Bestätigt (ausgeführt, Zähler oben). Offen für den vollen Zyklus 2: erneute
 Brillen-Lesung der in Runde 1 geänderten Dateien durch Subagenten (nicht nur Testlauf), dann Zyklus 3.
+
+---
+
+## Unabhängiges Verifikations-Gate (2026-09-09, frischer Container)
+
+Zweck: die „alles grün"-Aussage aus STATUS/RELEASE-STATUS **nicht übernehmen, sondern von Grund
+auf neu erheben** (AUFTRAG, Epistemik: frühere Ergebnisse sind überprüfungsbedürftig; ein „fertig"
+ohne eigenen Beleg zählt nicht). Geprüfter Stand: **`master` @ `77a7660`** (= `origin/master`).
+
+**Umgebung (ehrlich benannt):** frischer, kurzlebiger Container **ohne Docker**. PostgreSQL wurde
+als **Wegwerf-Cluster** lokal hochgezogen (PG 16, `initdb` + `pg_ctl`, `trust` nur für
+`127.0.0.1`) — regelkonform („lokale Testläufe nur gegen Wegwerf-Datenbanken"). Echtes Chromium aus
+`/opt/pw-browsers/chromium` (`WM_CHROMIUM`), `dotnet 10.0.110`, `node v22.22.2`.
+
+**Alle sechs Ebenen, jede mit ihrem Kommando (R25):**
+
+| Ebene | Kommando | Ergebnis |
+|---|---|---|
+| SQL-/RLS-Suite | `bash db/tests/run_tests.sh` | ✅ grün (rc 0) — RLS-Isolation, Freeze-Race, Dedup, DSGVO-Anonymisierung, Auth-RLS, Portal-Scope, Overlap, Audit-Append-only |
+| .NET Unit | `dotnet run --project backend/tests/Wm.Tests` | ✅ **327 bestanden, 0 fehlgeschlagen** (33 Suiten) |
+| .NET Integration | `dotnet test backend/tests/Wm.IntegrationTests` | ✅ **375 passed, 0 failed** (5 m 51 s; inkl. echte-Chromium-PDF-Tests) |
+| Frontend Typecheck | `npx tsc -b` | ✅ grün (rc 0) |
+| Frontend Vitest | `npx vitest run` | ✅ **296 passed, 12 skipped** (47 Dateien, 1 skip) |
+| Browser-E2E | `bash frontend/e2e/run-all-e2e.sh` | ✅ **GESAMT GRÜN (32/32 E2E)** über alle 3 Server-Profile (Dev :5173, Preview-Real :4173 mit SW, Preview-Mock :4173 axe-core) |
+
+Damit ist auch die offene Stelle des v4-Zyklus-1-Abschlusses („Browser-E2E lief in dieser Umgebung
+nicht mit") **geschlossen**: die 32 E2E liefen hier vollständig grün.
+
+**Ehrlichkeitsnotiz — die Z-27-Familie kam wieder (und wurde wieder eingefangen).** Der erste
+E2E-Startversuch lief über einen `nohup`-Hintergrund-Wrapper, der sich löste: der Batchtreiber
+meldete „fertig (exit 0)", während `run-all-e2e.sh` **abgekoppelt weiterlief**. Ein zweiter Start
+erzeugte so **zwei parallele E2E-Läufe auf derselben einen DB und denselben Ports** — genau das
+verwaiste-Server-Muster, das RELEASE-STATUS §1 (Z-27) beschreibt. Erkannt über `ps`/`ss`
+(zwei `run-all-e2e.sh`, API + Vite noch am Leben), alle Reste hart beendet, Ports als frei belegt,
+danach **ein einziger, sauber verfolgter Vordergrundlauf** — dessen Ergebnis (32/32 GRÜN) steht
+oben. Die abgekoppelten Läufe zählen **nicht** als Beleg.
+
+**Konfidenz:** Bestätigt (ausgeführt, Zähler + Kommandos oben). **Abgrenzung:** dies ist eine
+unabhängige lokale Reproduktion der sechs Ebenen; die **GitHub-Actions-CI** wurde in diesem Gate
+**nicht** neu angestoßen (sie fährt beim Push). Keine Quelländerung durch dieses Gate — reine
+Verifikation; `git status` war vor und nach dem Lauf sauber.
