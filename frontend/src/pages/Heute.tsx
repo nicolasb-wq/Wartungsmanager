@@ -9,10 +9,14 @@ import { cachedTaskList, cachedTechnicians, useOnline } from '../api/offlineRead
 import { useAuth } from '../auth/AuthContext'
 import { ListSkeleton, LoadError } from '../components/ListStates'
 import { localDay } from '../lib/plan'
+import { useUrlZustand, urlText } from '../lib/urlZustand'
 import { OfflineChecklistMissingError } from '../lib/offlineProtocol'
 import type { ChecklistItemTemplate, MaintenanceTask } from '../api/types'
 
 const AKTIV = ['scheduled', 'confirmed', 'in_progress'] as const
+
+/** WM-02: leerer Wert = automatische Vorauswahl (siehe unten). */
+const WER_CODEC = urlText('')
 
 export default function Heute() {
   const navigate = useNavigate()
@@ -27,18 +31,30 @@ export default function Heute() {
     queryKey: ['tasks'], queryFn: cachedTaskList, networkMode: 'always',
   })
   const tasks = aufgabenQ.data
-  const [wer, setWer] = useState('')
+  // WM-02 (Design-Regel 3): die Technikerauswahl steht in der URL, damit das
+  // Buero den Tagesplan eines Monteurs verlinken kann.
+  //
+  // Leer = „automatisch waehlen". Dadurch bleibt die URL beim ersten Aufruf
+  // sauber, und der frueher noetige useEffect entfaellt: die Vorauswahl ist jetzt
+  // ein abgeleiteter Wert statt eines zweiten Zustands, der dem ersten nachlaeuft.
+  const [werGewaehlt, setWer] = useUrlZustand('techniker', WER_CODEC)
   const [starting, setStarting] = useState<string | null>(null)
   const [startFehler, setStartFehler] = useState<string | null>(null)
 
-  // Sinnvoller Default statt eines fest verdrahteten Mock-Technikers: der
+  // Sinnvolle Vorauswahl statt eines fest verdrahteten Mock-Technikers: der
   // eingeloggte Nutzer, falls er selbst Techniker ist — sonst der erste in der
-  // Liste. Erst setzen, wenn die Technikerliste geladen ist (leer im Real-Modus,
-  // bis unter „Einstellungen → Benutzer" Techniker angelegt wurden).
-  useEffect(() => {
-    if (wer !== '' || !techniker?.length) return
-    setWer(techniker.some((t) => t.id === me?.id) ? me!.id : techniker[0].id)
-  }, [techniker, me, wer])
+  // Liste. Abgeleitet, nicht gesetzt: solange die Technikerliste noch nicht da
+  // ist (leer im Real-Modus, bis unter „Einstellungen → Benutzer" Techniker
+  // angelegt wurden), bleibt der Wert leer und die Liste zeigt ihren Leerzustand.
+  //
+  // Eine in der URL stehende, aber nicht (mehr) existierende Techniker-ID wird
+  // NICHT uebernommen — ein altes Lesezeichen auf einen geloeschten Monteur
+  // zeigte sonst dauerhaft eine leere Liste ohne erkennbaren Grund.
+  const wer = useMemo(() => {
+    if (!techniker?.length) return ''
+    if (werGewaehlt !== '' && techniker.some((t) => t.id === werGewaehlt)) return werGewaehlt
+    return techniker.some((t) => t.id === me?.id) ? me!.id : techniker[0].id
+  }, [techniker, me, werGewaehlt])
 
   // „Heute" = die aktuelle Arbeit des Technikers: heute (oder früher, verpasst)
   // terminierte Slots, laufende Wartungen (immer sichtbar) sowie zugewiesene, aber

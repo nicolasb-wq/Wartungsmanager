@@ -9,6 +9,7 @@ import { formatCents } from '../lib/money'
 import StatusBadge from '../components/StatusBadge'
 import { ListSkeleton, LoadError } from '../components/ListStates'
 import { INVOICE_TONE } from '../lib/statusBadge'
+import { useUrlZustand, urlText } from '../lib/urlZustand'
 import { INVOICE_STATUS_LABEL } from './Rechnungen'
 import { offlineAssets } from '../api/offline'
 import { cachedRead, useOnline } from '../api/offlineReads'
@@ -408,13 +409,21 @@ function ObjektFormular(props: {
   )
 }
 
+/** WM-02: Welche Anlage aufgeklappt ist, steht in der URL — damit ist „die
+ *  Gastherme im Keller bei Kunde X" verlinkbar. Reines Aufklappen, kein Entwurf.
+ *  Der Bearbeiten-Modus daneben bleibt lokal: er hostet ein ungesendetes
+ *  Formular, und `.claude/rules/ui-design.md` verlangt, Entwuerfe beim
+ *  Mandantenwechsel zu verwerfen — eine URL ueberlebt den aber. */
+const ANLAGE_CODEC = urlText('')
+
 function AnlagenZeile({ asset, rooms, categories }: {
   asset: Asset; rooms: { id: string; name: string }[]; categories: AssetCategory[]
 }) {
   const qc = useQueryClient()
   const { isOffice } = useAuth()
   const raum = rooms.find((r) => r.id === asset.roomId)?.name
-  const [offen, setOffen] = useState(false)
+  const [offeneAnlage, setOffeneAnlage] = useUrlZustand('anlage', ANLAGE_CODEC, 'anfuegen')
+  const offen = offeneAnlage === asset.id
   const [bearbeiten, setBearbeiten] = useState(false)
   const { data: plan } = useQuery({
     queryKey: ['plan', asset.id], queryFn: () => assetsApi.planByAsset(asset.id),
@@ -460,7 +469,7 @@ function AnlagenZeile({ asset, rooms, categories }: {
         </div>
         <div className="flex shrink-0 items-center gap-3">
           {/* Anlage bearbeiten (Stammdaten wie Seriennummer) ist Feldarbeit (ADR-0014). */}
-          <button onClick={() => { setBearbeiten(!bearbeiten); setOffen(false) }}
+          <button onClick={() => { setBearbeiten(!bearbeiten); setOffeneAnlage('') }}
             className="text-xs text-(--color-ink-muted) hover:underline">Bearbeiten</button>
           {/* Löschen (Soft-Delete, ADR-0023) — Feldarbeit, offline-fähig, mit Rückfrage. */}
           <button disabled={deleteAsset.isPending}
@@ -468,7 +477,7 @@ function AnlagenZeile({ asset, rooms, categories }: {
             className="text-xs text-(--color-overdue) hover:underline disabled:opacity-40">Löschen</button>
           {/* Techniker sieht einen bestehenden Plan lesend; „Wartungsplan +" (Neuanlage) nur Büro. */}
           {(isOffice || plan) && (
-            <button onClick={() => { setOffen(!offen); setBearbeiten(false) }}
+            <button onClick={() => { setOffeneAnlage(offen ? '' : asset.id); setBearbeiten(false) }}
               className="text-xs text-(--color-accent) hover:underline">
               {plan ? `Wartung alle ${plan.intervalMonths} Mon.` : 'Wartungsplan +'}
             </button>
@@ -489,7 +498,7 @@ function AnlagenZeile({ asset, rooms, categories }: {
       )}
       {offen && (
         <WartungsplanKarte asset={asset} plan={plan ?? null} categories={categories}
-          onSaved={() => { qc.invalidateQueries({ queryKey: ['plan', asset.id] }); setOffen(false) }} />
+          onSaved={() => { qc.invalidateQueries({ queryKey: ['plan', asset.id] }); setOffeneAnlage('') }} />
       )}
     </div>
   )

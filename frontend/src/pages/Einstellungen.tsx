@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { auditApi, companyProfileApi, customersApi, feedApi, jobsApi, legalApi, orgSettingsApi, usersApi } from '../api'
 import { calendarSubscribeLinks } from '../lib/calendarLinks'
+import { useUrlZustand, urlZahl } from '../lib/urlZustand'
 import { formatLeadDays, parseLeadDays, sameLeadDays } from '../lib/reminderLeadDays'
 import { parseEuroToCents } from '../lib/money'
 import { buildAgb, buildDatenschutz, buildImpressum, type LegalTemplateData } from '../lib/legalTemplates'
@@ -124,7 +125,10 @@ function Datenaufbewahrung() {
 }
 
 function Aktivitaetsprotokoll() {
-  const [page, setPage] = useState(1)
+  // WM-02 (Design-Regel 3): Seitenzahl in die URL. Eigener Schluessel
+  // `protokollSeite`, weil die Einstellungsseite mehrere Abschnitte traegt und
+  // ein generisches `seite` spaeter mit einem zweiten Abschnitt kollidieren wuerde.
+  const [page, setPage] = useUrlZustand('protokollSeite', urlZahl(1, { min: 1, max: 9999 }))
   const auditQ = useQuery({
     queryKey: ['audit', page],
     queryFn: () => auditApi.list(page, PROTOKOLL_SEITE),

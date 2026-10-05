@@ -15,6 +15,7 @@ import type {
   BulkItemOutcome, BulkScheduleItem, BulkScheduleOutcome, MaintenanceTask,
 } from '../api/types'
 import { ampelClass, ampelFor, statusLabel, type TaskStatus } from '../lib/ampel'
+import { useUrlZustand, useUrlPatch, urlText, urlAuswahl } from '../lib/urlZustand'
 import { localDay, localTime, slotIso } from '../lib/plan'
 
 const OFFEN: TaskStatus[] = ['due', 'scheduled', 'confirmed', 'in_progress', 'postponed']
@@ -29,6 +30,18 @@ const monatKurz = (iso: string) =>
   new Date(iso + 'T00:00:00').toLocaleDateString('de-DE', { month: '2-digit', year: '2-digit' })
 const monatLang = (yyyyMm: string) =>
   new Date(yyyyMm + '-01T00:00:00').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })
+
+/** WM-02: erlaubte Werte des Statusfilters — 'offen'/'alle' plus jeder echte
+ *  Status. Ein unbekannter Wert in der URL faellt auf 'offen' zurueck, statt als
+ *  Filter durchzugehen, der nie etwas trifft. */
+const STATUS_FILTER_WERTE: readonly ('alle' | 'offen' | TaskStatus)[] =
+  ['offen', 'alle', ...(Object.keys(statusLabel) as TaskStatus[])]
+const STATUS_CODEC = urlAuswahl(STATUS_FILTER_WERTE, 'offen')
+/** Monat als `YYYY-MM` oder 'alle'. Nicht gegen die Monatsliste pruefbar, weil die
+ *  aus den geladenen Daten entsteht — ein Monat ohne Treffer landet im
+ *  Leerzustand „Keine Aufgabe passt zu diesen Filtern" samt Reset-Knopf. */
+const MONAT_CODEC = urlText('alle')
+const PLZ_CODEC = urlText('')
 
 export default function Aufgaben() {
   const TODAY = localDay(new Date())   // lokaler Tag im Render (kein Modul-Konstant, das über Mitternacht veraltet)
@@ -97,9 +110,12 @@ export default function Aufgaben() {
     }
   }
 
-  const [statusFilter, setStatusFilter] = useState<'alle' | 'offen' | TaskStatus>('offen')
-  const [monatFilter, setMonatFilter] = useState('alle')
-  const [plzFilter, setPlzFilter] = useState('')
+  // WM-02 (Design-Regel 3): die drei Filter stehen in der URL. Damit ist eine
+  // Dispo-Sicht („alle Ueberfaelligen in 20xxx") teilbar und ueberlebt den Reload.
+  const [statusFilter, setStatusFilter] = useUrlZustand('status', STATUS_CODEC)
+  const [monatFilter, setMonatFilter] = useUrlZustand('monat', MONAT_CODEC)
+  const [plzFilter, setPlzFilter] = useUrlZustand('plz', PLZ_CODEC)
+  const urlPatch = useUrlPatch()
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [zielTechniker, setZielTechniker] = useState('')
   const [report, setReport] = useState<BulkItemOutcome[] | null>(null)
@@ -226,11 +242,13 @@ export default function Aufgaben() {
 
   // §5 / ui-design.md „Leer nach Filterung": auf die weiteste Sicht zurücksetzen,
   // damit garantiert wieder etwas erscheint (Status offen ist selbst ein Filter).
-  const filterZuruecksetzen = () => {
-    setStatusFilter('alle')
-    setMonatFilter('alle')
-    setPlzFilter('')
-  }
+  // Drei Setter hintereinander wuerden sich gegenseitig verwerfen (belegt in
+  // lib/__tests__/urlZustand.test.tsx) — hier zaehlt genau der gemeinsame Patch.
+  // `status: 'alle'` muss ausgeschrieben werden, weil 'offen' der Standard ist:
+  // das Entfernen des Parameters wuerde auf „offen" zuruecksetzen, und „offen"
+  // ist selbst ein Filter — der Leerzustand soll auf die WEITESTE Sicht zuruecksetzen.
+  const filterZuruecksetzen = () =>
+    urlPatch({ status: 'alle', monat: null, plz: null })
 
   return (
     <section>
