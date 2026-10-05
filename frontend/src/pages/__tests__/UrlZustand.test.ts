@@ -28,7 +28,37 @@ const ERWARTETE_PARAMETER: Record<string, readonly string[]> = {
   'Heute.tsx': ['techniker'],
   'Einstellungen.tsx': ['protokollSeite'],
   'UiPreview.tsx': ['tab'],
+  // Reines Aufklappen / „welcher Abschnitt ist offen" — kein Entwurf dahinter.
+  'Techniker.tsx': ['chat'],
+  'KundenDetail.tsx': ['anlage'],
 }
+
+/**
+ * ABSICHTLICH NICHT in der URL — und warum. Diese Liste ist Teil der Antwort auf
+ * Design-Regel 3, nicht eine Luecke darin.
+ *
+ * 1. `.claude/rules/ui-design.md` verlangt: „Nach Mandantenwechsel offene
+ *    Entwuerfe verwerfen." Eine URL ueberlebt einen Mandantenwechsel aber — nach
+ *    dem erneuten Anmelden steht dieselbe Adresse noch da. Jeder Dialog, der ein
+ *    UNGESENDETES Formular hostet, wuerde dadurch wieder aufgehen.
+ * 2. Regel 3 nennt „geoeffnetes Objekt", und das fuehrt die App bereits ueber
+ *    Pfad-Parameter: /kunden/:id, /angebote/:id, /rechnungen/:id, /vertraege/:id,
+ *    /lager/:id, /protokoll/:protocolId. Ein Deep-Link auf einen Datensatz
+ *    funktioniert also, lange bevor ein Dialog-Parameter ins Spiel kaeme.
+ * 3. Ein Deep-Link auf ein LEERES Anlege-Formular stellt nichts wieder her.
+ *
+ * Darunter fallen: Kunden.editing (Anlegen/Bearbeiten-Dialog), KundenDetail
+ * .bearbeiten (Objekt und Anlage), Plan.edit und Aufgaben.umtermin
+ * (Umterminier-Entwurf: Datum/Zeit/Dauer/Techniker), VertragDetail.bearbeiten
+ * und .kuendigenOffen, Protokoll.mangelItem und .abschluss (Mangel- und
+ * Abschluss-Entwurf samt Foto-Outbox und Unterschrift), sowie die reinen
+ * Anlege-/Versand-Dialoge in Lager, Vertraege, Rechnungen, AngebotDetail,
+ * RechnungDetail und Einstellungen.
+ */
+const BEWUSST_LOKAL = [
+  'Kunden.tsx', 'KundenDetail.tsx', 'Plan.tsx', 'Aufgaben.tsx',
+  'VertragDetail.tsx', 'Protokoll.tsx',
+] as const
 
 describe('WM-02 Design-Regel 3: Ansichtszustand steht in der URL', () => {
   for (const [datei, parameter] of Object.entries(ERWARTETE_PARAMETER)) {
@@ -67,6 +97,16 @@ describe('WM-02 Design-Regel 3: Ansichtszustand steht in der URL', () => {
       })
     }
     expect(treffer, 'Seitenzahlen gehoeren in die URL (useUrlZustand)').toEqual([])
+  })
+
+  it('Entwurfs-Dialoge bleiben bewusst lokal (Mandantenwechsel verwirft Entwuerfe)', () => {
+    // Kein Verbotstest, sondern ein Anker fuer die Begruendung: diese Seiten
+    // HALTEN weiterhin Zustand in useState, und das ist richtig so. Faellt der
+    // Test um, weil eine Datei verschwindet, soll die Begruendung oben mitwandern.
+    for (const datei of BEWUSST_LOKAL) {
+      expect(alleSeiten, `${datei} fehlt — Begruendung in BEWUSST_LOKAL pruefen`).toContain(datei)
+      expect(quelle(datei)).toContain('useState')
+    }
   })
 
   it('der Hook bietet keinen Updater-Setter an (stiller Veraltungs-Fallstrick)', () => {

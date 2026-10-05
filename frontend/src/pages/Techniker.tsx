@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { techniciansApi } from '../api'
 import { ListSkeleton, LoadError } from '../components/ListStates'
 import { statusLabel, type TaskStatus } from '../lib/ampel'
+import { useUrlZustand, urlText } from '../lib/urlZustand'
 import type { TechnicianAppointment, TechnicianOverview } from '../api/types'
 
 const fmtTermin = (iso: string) =>
@@ -46,6 +47,13 @@ export default function Techniker() {
   )
 }
 
+/** WM-02: Welcher Nachrichtenverlauf offen ist, steht in der URL — das Buero
+ *  kann damit „der Verlauf mit Meyer" verlinken. Der Nachrichtentext selbst
+ *  bleibt lokal: ein unversandter Entwurf gehoert nicht in eine teilbare Adresse,
+ *  und `.claude/rules/ui-design.md` verlangt, Entwuerfe beim Mandantenwechsel zu
+ *  verwerfen — die URL ueberlebt den aber. */
+const CHAT_CODEC = urlText('')
+
 function TechCard({ t }: { t: TechnicianOverview }) {
   // C2 (ADR-0057): Auslastung „diese Woche" gegen die Soll-Kapazität (Termine/Woche).
   // Ohne gesetzte Kapazität (0/null) ist die Auslastung nicht definiert — sonst
@@ -53,7 +61,11 @@ function TechCard({ t }: { t: TechnicianOverview }) {
   const hasCapacity = t.capacityPerWeek > 0
   const pct = hasCapacity ? Math.round((t.next7Count / t.capacityPerWeek) * 100) : 0
   const over = pct > 100
-  const [showChat, setShowChat] = useState(false)
+  const [chatFuer, setChatFuer] = useUrlZustand('chat', CHAT_CODEC, 'anfuegen')
+  const showChat = chatFuer === t.id
+  // 'anfuegen' im Verlauf: „Zurueck" schliesst den Verlauf wieder — auf dem Handy
+  // die erwartete Geste. Beim Oeffnen wird ein etwaiger anderer Verlauf ersetzt,
+  // es ist also immer hoechstens einer offen (wie vorher auch, nur jetzt sichtbar).
   return (
     <article className="rounded-lg border border-(--color-line) bg-(--color-surface-raised) p-4">
       <header className="flex items-baseline justify-between gap-3">
@@ -110,7 +122,7 @@ function TechCard({ t }: { t: TechnicianOverview }) {
       </div>
 
       <button
-        onClick={() => setShowChat((v) => !v)}
+        onClick={() => setChatFuer(showChat ? '' : t.id)}
         aria-expanded={showChat}
         className="mt-3 rounded border border-(--color-line) px-3 py-1.5 text-xs font-medium">
         {showChat ? 'Nachrichten schließen' : 'Nachricht senden / Verlauf'}
