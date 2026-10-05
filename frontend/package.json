@@ -13,7 +13,8 @@
     "cap:sync:android": "cap sync android",
     "cap:sync:ios": "cap sync ios",
     "cap:open:android": "cap open android",
-    "cap:open:ios": "cap open ios"
+    "cap:open:ios": "cap open ios",
+    "csp:caddy": "node scripts/print-security-headers.mjs"
   },
   "dependencies": {
     "@aparajita/capacitor-secure-storage": "^8.0.0",

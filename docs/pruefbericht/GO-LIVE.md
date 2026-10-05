@@ -107,34 +107,119 @@ egal wie grün die Container aussehen.
 
 ---
 
-## Zwei Härtungen, die ich NICHT scharfgeschaltet habe
+## Zwei Härtungen — inzwischen SCHARFGESCHALTET (WM-01)
 
-Beide sind sinnvoll, beide kann ich hier nicht prüfen (kein Docker, kein echtes TLS), und eine
-falsch gesetzte Richtlinie macht die App unbedienbar. Deshalb als Vorschlag mit Prüfweg, statt
-ungetestet ausgeliefert.
+> **Stand korrigiert.** Dieser Abschnitt hiess bis WM-01 „Zwei Härtungen, die ich
+> NICHT scharfgeschaltet habe" und begründete das damit, dass kein Browser-Durchlauf
+> möglich war. Beides ist jetzt aktiv und durch einen Browser-Lauf belegt. Der
+> ursprüngliche Vorschlagstext enthielt ausserdem einen Fehler, der die App
+> beschädigt hätte — siehe „Was am Vorschlag falsch war".
 
-**Content-Security-Policy.** Die App rendert vom Nutzer eingegebene Texte (Kundennamen,
-Positionstexte) in HTML und PDF. Das Escaping ist da und getestet; eine CSP ist die zweite Reihe.
-Vorschlag für den `header`-Block in `deploy/Caddyfile`:
-
-```
-Content-Security-Policy-Report-Only "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
-```
-
-Zuerst **Report-Only**, dann in der Browser-Konsole prüfen, ob beim Fotografieren, beim
-PDF-Download und im Offline-Betrieb etwas blockiert würde. Erst wenn dort nichts mehr auftaucht,
-auf `Content-Security-Policy` umstellen. `blob:` bei `img-src` ist nötig (Mangelfotos),
-`'unsafe-inline'` bei `style-src` wegen der Inline-Styles von React/Tailwind.
-
-**Permissions-Policy.** Die App braucht weder Mikrofon noch Standort noch `getUserMedia`
-(Fotos laufen über den System-Dialog `<input capture>`):
+**Content-Security-Policy.** Aktiv, durchgesetzt (nicht Report-Only).
+Quelle der Wahrheit: `frontend/security-headers.mjs`. Gespiegelt in
+`deploy/Caddyfile` (Caddy kann kein JS lesen); `vite preview` und der Dev-Server
+senden dieselbe Richtlinie, wodurch **alle** Browser-E2E unter der echten CSP laufen.
 
 ```
-Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+default-src 'self'; base-uri 'self'; object-src 'none'; frame-src 'none';
+frame-ancestors 'none'; form-action 'self'; script-src 'self';
+style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self';
+connect-src 'self'; worker-src 'self'; manifest-src 'self'
 ```
 
-Nach dem Setzen einmal ein Mangelfoto aufnehmen — bestätigt, dass der Dateidialog davon
-unberührt bleibt.
+**Permissions-Policy.** Aktiv:
+
+```
+camera=(self), microphone=(self), geolocation=(), payment=(), usb=()
+```
+
+### Was am Vorschlag falsch war
+
+1. **`microphone=()` hätte das Diktat abgeschaltet.** Die alte Begründung „Die App
+   braucht weder Mikrofon noch Standort noch `getUserMedia`" war zum Zeitpunkt des
+   Vorschlags schon überholt: seit ADR-0054 gibt es den Diktier-Knopf über die
+   Web-Speech-API, zweimal gemountet in `frontend/src/pages/Protokoll.tsx`
+   (Bemerkungsfeld und Mangelbeschreibung). `microphone=()` hätte ihn in den
+   Fehlerpfad „Mikrofon-Zugriff wurde abgelehnt" geschickt — still, ohne Fehlermeldung
+   im Betrieb. Jetzt `microphone=(self)`.
+2. **`camera=()` war ein unnötiges Risiko.** `getUserMedia` kommt im Code nicht vor,
+   Fotos laufen über `<input capture>`. Spezifikationsseitig ist der Datei-Dialog
+   nicht betroffen, aber Chrome auf Android öffnet ihn per Kamera-Intent, und ohne
+   echtes Gerät (WM-08 ist extern blockiert) ist das nicht prüfbar. Ein still
+   kaputter Foto-Knopf ist der teuerste Fehler in der Feldarbeit; `camera=(self)`
+   erlaubt nur eigenen Code und kostet nichts, weil es kein `<iframe>` gibt.
+3. **`upgrade-insecure-requests` fehlt absichtlich.** Der Caddyfile erlaubt
+   ausdrücklich `WM_DOMAIN=:80` für lokale Tests, und `vite preview` läuft über
+   `http://localhost` — ein Upgrade hätte beides unbenutzbar gemacht. Gegen sslstrip
+   schützt der bereits vorhandene HSTS-Header.
+4. **`worker-src`/`manifest-src` waren nicht genannt.** Beide fielen über
+   `default-src 'self'` zwar richtig zurück, aber ältere Safari-Versionen lösten
+   `worker-src` über `child-src` auf — der Service Worker wäre dort still
+   ausgefallen. Jetzt explizit.
+
+### Wie es belegt ist
+
+* `frontend/e2e/csp-e2e.mjs` — echtes Chromium: prüft, dass beide Header auf der
+  Dokument-Antwort stehen, dass die Richtlinie die Pflicht-Direktiven enthält und
+  **kein** `unsafe-inline`/`unsafe-eval` bei `script-src`, dass `microphone=(self)`
+  gesetzt ist, und sammelt über 17 Ansichten plus die Befehlspalette jeden
+  `securitypolicyviolation`. Im Scharf-Betrieb ist ein einziger Verstoss ein
+  Fehlschlag. Erkundungslauf `WM_CSP_MODE=report-only` listet Verstösse nur auf —
+  der Prüfweg bleibt für jede künftige Frontend-Änderung wiederholbar.
+* `frontend/src/lib/__tests__/securityHeaders.test.ts` — Wächter: `'unsafe-inline'`
+  darf ausschliesslich bei `style-src` stehen, und `deploy/Caddyfile` muss
+  **wortgleich** dieselbe Richtlinie führen (sonst fährt Produktion eine andere
+  Richtlinie als jeder Test). Schlägt auch an, wenn jemand den Caddyfile auf
+  Report-Only zurückdreht.
+* Die gesamte E2E-Suite läuft seither unter der durchgesetzten CSP, weil der
+  Vite-Preview-/Dev-Server sie mitsendet.
+
+### Der Dev-Server laeuft bewusst OHNE diese CSP
+
+Belegt durch einen Lauf, nicht vermutet: `@vitejs/plugin-react` spritzt im
+Dev-Betrieb den React-Refresh-Preamble als **Inline-`<script>`** in die HTML.
+Unter `script-src 'self'` lehnt der Browser das ab — „Refused to execute inline
+script because it violates the following Content Security Policy directive" —
+und die App bootet nicht. Im ersten Scharf-Lauf fielen daran **28 von 33**
+E2E-Szenarien aus; grün blieben genau die Profile, die `vite preview` benutzen.
+
+Dieses Inline-Script existiert im Produktions-Bundle **nicht** (`vite build`
+emittiert nur gehashte externe Module). Die naheliegende „Lösung", `'unsafe-inline'`
+bei `script-src` zu ergänzen, hätte den Schutz in **Produktion** aufgehoben, um ein
+Werkzeug zufriedenzustellen, das nie ausgeliefert wird. Deshalb:
+
+| Wo | Richtlinie |
+|---|---|
+| Caddy (Produktion) | scharf |
+| `vite preview` (identischer Build) | scharf — hier laufen die Browser-E2E |
+| `vite dev` | keine, ausser `WM_CSP_MODE` ist gesetzt |
+
+Folge für die Testdeckung, ehrlich benannt: die Szenarien auf dem Dev-Server
+(Kernpfad, die elf Offline-Slices, Fotos, Faktura) laufen **nicht** unter der CSP.
+Deshalb prüft `csp-e2e.mjs` die drei Direktiven, von denen jene Pfade abhängen,
+direkt im Browser unter der scharfen Richtlinie: ein `blob:`-Bild (Mangel- und
+Wartungsfotos), ein `data:`-Bild (Unterschrift) und ein `fetch()` auf den eigenen
+Origin (jeder API-Aufruf). Ein E2E-Profil, das die Kernpfade gegen den
+Produktions-Build fährt, steht als **WM-13** im Backlog.
+
+### Zwei Dinge, die man dabei wissen muss
+
+* **Keine `<meta http-equiv="Content-Security-Policy">` in `index.html`** — ein
+  Hinweis dort erklärt, warum. Eine Meta-CSP wanderte in `dist/` mit und gälte damit
+  auch in der nativen Capacitor-Hülle, die die API cross-origin über eine absolute
+  `VITE_API_BASE` ruft; `connect-src 'self'` würde dort jeden API-Aufruf abschneiden.
+* **`style-src 'unsafe-inline'` bleibt nötig.** 11 Stellen setzen dynamische
+  Geometrie per `style={{…}}` (Balkenbreiten in Prozent, `var(--row-h)`,
+  `minHeight: 60vh`). Das schärfere `style-src-attr` unterstützt Firefox nicht und
+  fällt dort auf `style-src` zurück — die Auslastungsbalken wären kaputt.
+  Script-Injektion, der eigentliche Vektor, ist über `script-src 'self'` zu.
+
+### Anpassen
+
+Wert in `frontend/security-headers.mjs` ändern (mit Begründung im Kommentar), dann
+`npm run csp:caddy` und die beiden Zeilen in `deploy/Caddyfile` ersetzen, dann
+`npx vitest run securityHeaders` und `WM_CSP_MODE=report-only` + `csp-e2e` laufen
+lassen, bevor wieder scharfgeschaltet wird.
 
 ---
 

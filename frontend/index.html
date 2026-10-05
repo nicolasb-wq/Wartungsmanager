@@ -4,6 +4,12 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- WM-01: HIER BEWUSST KEINE <meta http-equiv="Content-Security-Policy">.
+         Die CSP kommt als HTTP-Header (Caddy in Produktion, `vite preview`/dev
+         lokal) aus frontend/security-headers.mjs. Eine Meta-CSP wanderte in
+         dist/ mit und gilte damit auch in der nativen Capacitor-Huelle, die die
+         API cross-origin ueber eine absolute VITE_API_BASE ruft — dort wuerde
+         `connect-src 'self'` JEDEN API-Aufruf der App blockieren. -->
     <title>Wartungsmanager</title>
 
     <!-- PWA-Fundament (Stufe 1): installierbar (Android/Desktop) -->

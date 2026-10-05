@@ -33,7 +33,13 @@ const VIEWS = [
 ]
 
 async function scan(page, label) {
-  await page.addScriptTag({ content: AXE_SOURCE })
+  // axe wird per addInitScript in JEDES Dokument injiziert (siehe scanScheme):
+  // ein <script>-Element via addScriptTag waere ein Inline-Script und damit von
+  // der CSP `script-src 'self'` blockiert (WM-01). addInitScript laeuft ueber
+  // CDP und unterliegt der CSP nicht — die Pruefung selbst bleibt unveraendert.
+  if (!(await page.evaluate(() => typeof window.axe !== 'undefined'))) {
+    throw new Error('axe-core wurde nicht injiziert — addInitScript hat nicht gegriffen.')
+  }
   // WCAG 2.1 A/AA-Regelsatz; Ergebnis kommt als serialisierbares Objekt zurück.
   const results = await page.evaluate(async () => {
     // eslint-disable-next-line no-undef
@@ -56,7 +62,10 @@ async function scan(page, label) {
 // selbst zu (App liest matchMedia) — mit eigener Token-Palette, die getrennt gegen
 // die WCAG-Kontrastschwellen laufen muss.
 async function scanScheme(browser, colorScheme) {
-  const page = await (await browser.newContext({ colorScheme })).newPage()
+  const context = await browser.newContext({ colorScheme })
+  // axe-core vor allen Seitenskripten bereitstellen (CSP-fest, siehe scan()).
+  await context.addInitScript({ content: AXE_SOURCE })
+  const page = await context.newPage()
   page.setDefaultTimeout(20_000)
   let blocking = 0
   console.log(`\n— Farbschema: ${colorScheme} —`)
