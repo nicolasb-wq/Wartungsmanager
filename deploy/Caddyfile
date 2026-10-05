@@ -46,6 +46,25 @@
         # mitlesen. max-age 1 Jahr. Bei WM_DOMAIN=:80 (lokaler Test ohne TLS) ignorieren Browser
         # den Header ohnehin — er schadet dort nicht.
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+        # WM-01 — Content-Security-Policy (zweite Reihe hinter dem Escaping: die App
+        # rendert vom Nutzer eingegebene Texte in HTML und PDF). Die Werte stehen
+        # als EINZIGE Quelle in frontend/security-headers.mjs; Caddy kann kein JS
+        # lesen, deshalb hier wörtlich gespiegelt. Gegen Auseinanderlaufen wacht
+        # frontend/src/lib/__tests__/securityHeaders.test.ts, und `vite preview`
+        # sendet dieselbe Richtlinie, sodass alle Browser-E2E darunter laufen.
+        #
+        # Wer hier etwas ändert: Wert in security-headers.mjs ändern, Begründung
+        # dort hinterlegen, dann `npm run csp:caddy` und den Test laufen lassen.
+        # 'unsafe-inline' bei style-src ist nötig (dynamische Geometrie per
+        # style={{…}}); bei script-src wäre es das Ende des Schutzes.
+        Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'"
+
+        # Kamera und Mikrofon bleiben für den EIGENEN Origin erlaubt: Fotos laufen
+        # über <input capture> und das Diktat über die Web-Speech-API (ADR-0054).
+        # camera=()/microphone=() — wie in GO-LIVE.md vorgeschlagen — würde das
+        # Diktat sicher und den Foto-Knopf möglicherweise still abschalten.
+        Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"
         -Server
     }
 }

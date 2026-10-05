@@ -35,4 +35,7 @@ Der Container, in dem der Loop läuft, hat:
 
 ## Neu dazugekommen (in den Runden gefunden)
 
-_(noch leer)_
+| Kennung | Titel | Prio | Zustand | Begründung / Stand |
+|---|---|:--:|---|---|
+| **WM-11** | CSP-Verstoßmeldungen in Produktion einsammeln (`report-to`) | 3 | offen | Gefunden in Runde 1 (WM-01): die CSP ist scharf, aber ein Verstoß im echten Betrieb bleibt unsichtbar — niemand erfährt davon. Es gibt schon den anonymen, rate-limitierten `/api/v1/client-errors`-Endpunkt; der Browser schickt CSP-Berichte aber als `application/csp-report` mit anderem Schema, und ein unauthentifizierter Melde-Endpunkt ist eine eigene Angriffsfläche (Verstärkung, Müll-Flut). Eigene Runde mit eigenem Rate-Limit und eigenem Test, nicht an WM-01 angehängt. |
+| **WM-12** | `docs/api-contract.md` und `deploy/README.md` auf die neuen Header prüfen | 4 | offen | Gefunden in Runde 1: beide Dokumente beschreiben die Antwort-Header des Betriebs; ob sie die CSP/Permissions-Policy erwähnen müssen, ist noch nicht geprüft. Kleiner Doku-Abgleich, kein Code. |
