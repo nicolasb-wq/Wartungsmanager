@@ -22,7 +22,7 @@ Der Container, in dem der Loop läuft, hat:
 
 | Kennung | Titel | Prio | Zustand | Begründung / Stand |
 |---|---|:--:|---|---|
-| **WM-01** | Content-Security-Policy und Permissions-Policy scharfschalten | 1 | offen | Laut `GO-LIVE.md` vorbereitet aber nicht aktiv, während die App nutzereingegebene Texte rendert; zuerst Report-Only, dann durchsetzen, damit nichts still bricht. |
+| **WM-01** | Content-Security-Policy und Permissions-Policy scharfschalten | 1 | **erledigt** | Runde 1. Beide Header aktiv und durchgesetzt; Quelle `frontend/security-headers.mjs`, gespiegelt in `deploy/Caddyfile`, mitgesendet von `vite preview`. Zwei Fehler im dokumentierten Vorschlag korrigiert (`microphone=()` hätte das Diktat nach ADR-0054 abgeschaltet, `camera=()` war ein unprüfbares Risiko für den Foto-Knopf). Belege: `csp-e2e.mjs` (echtes Chromium, 17 Ansichten, blob:/data:/fetch direkt geprüft, kein Verstoß), `securityHeaders.test.ts` (Drift-Wächter gegen den Caddyfile, Rot-Probe gemacht), E2E 33/33 grün. Restlücke als WM-13 benannt. |
 | **WM-02** | Zustand in der URL (Filter, Monat, Tabs, Seite, Jahr, offene Dialoge) | 1 | offen | Bricht Design-Regel 3 des projekteigenen `CLAUDE.md`; selbst gesetzte Regel wiegt schwerer als Komfort. Gilt für alle betroffenen Ansichten. |
 | **WM-03** | Dunkel-Modus dauerhaft speichern | 2 | offen | Systemeinstellung bleibt Vorgabe, eine ausdrückliche Auswahl überschreibt sie dauerhaft. |
 | **WM-04** | Befehlspalette: Suche nach Kunde, Anlage, Auftrag, Seriennummer | 2 | offen | Der Platzhalter verspricht Suche, die Palette kann sie nicht; braucht einen mandantensauberen, rollengeprüften Such-Endpunkt mit Treffergrenze. |
@@ -31,7 +31,7 @@ Der Container, in dem der Loop läuft, hat:
 | **WM-07** | Nativer iOS-Build | 4 | offen | Build selbst braucht Mac + Xcode (extern); in dieser Runde ist nur das Runbook auf Vollständigkeit zu prüfen, danach Zustand setzen. |
 | **WM-08** | Geräte-Sichtprüfung auf echter Hardware | 4 | offen | Prüfung selbst braucht echte Geräte (extern); in dieser Runde ist die Checkliste fertigzustellen, danach Zustand setzen. |
 | **WM-09** | Zusammenspiel der Produktionscontainer (Caddy mit echtem TLS, Backup-Dauerläufer) | 4 | blockiert-extern | **Docker-Umgebung fehlt konkret:** Docker-CLI 29.6.2 ist installiert, aber es läuft kein Daemon — `/var/run/docker.sock` existiert nicht, `docker ps` scheitert. Ohne Daemon kein Compose-Hochlauf. Zusätzlich braucht echtes TLS eine Domain. |
-| **WM-10** | Merge nach `main` | 4 | offen | Freigabe liegt mit diesem Auftrag vor; Punkt wird erledigt, sobald der erste grüne Stand gemerged ist. Hinweis: der Standard-Branch dieses Repos heißt `master`, nicht `main`. |
+| **WM-10** | Merge nach `main` | 4 | **erledigt** | Runde 1. Erster grüner Stand als `8170b9e` nach **`master`** gemerged und gepusht (der Standard-Branch dieses Repos heißt `master`, nicht `main`). Grünstand selbst erhoben: SQL grün · Unit 327/0 · Integration 375/0 · tsc 0 · Vitest 303/0 · E2E 33/33. |
 
 ## Neu dazugekommen (in den Runden gefunden)
 
