@@ -7,6 +7,7 @@ import {
   Metric, Tabs, TabPanel, Dialog, DataTable,
 } from '../ui'
 import StatusBadge from '../components/StatusBadge'
+import { useUrlZustand, urlAuswahl } from '../lib/urlZustand'
 
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -23,8 +24,15 @@ const ROWS = [
   { id: '3', nr: 'WA-1044', kunde: 'Stadtwerke', ort: '53111 Bonn', betrag: '96,50 €' },
 ]
 
+/** Die Tab-Kennungen der Vorschau. Tabs.onChange liefert `string`; der Codec
+ *  validiert beim Lesen, ein unbekannter Wert landet also wieder auf 'a'. */
+const VORSCHAU_TABS = ['a', 'b', 'c'] as const
+type VorschauTab = (typeof VORSCHAU_TABS)[number]
+
 export default function UiPreview() {
-  const [tab, setTab] = useState('a')
+  // WM-02 (Design-Regel 3): „aktiver Tab" ist in der Regel ausdruecklich genannt.
+  // Tabs.tsx ist von aussen kontrolliert, also wechselt nur der Besitzer des Wertes.
+  const [tab, setTab] = useUrlZustand('tab', urlAuswahl(VORSCHAU_TABS, 'a'))
   const [dlg, setDlg] = useState(false)
   return (
     <div className="mx-auto max-w-4xl space-y-8">
@@ -86,7 +94,7 @@ export default function UiPreview() {
 
       <Block title="Tabs">
         <div className="w-full">
-          <Tabs value={tab} onChange={setTab} aria-label="Beispiel"
+          <Tabs value={tab} onChange={(id) => setTab(id as VorschauTab)} aria-label="Beispiel"
             tabs={[{ id: 'a', label: 'Übersicht' }, { id: 'b', label: 'Checkliste' }, { id: 'c', label: 'Material' }]} />
           <div className="pt-3">
             {tab === 'a' && <TabPanel id="a"><p className="text-sm text-(--color-ink-muted)">Übersicht-Inhalt.</p></TabPanel>}

@@ -2,23 +2,38 @@
 // umschaltbar Woche/Tag, mit „Nicht zugewiesen"-Zeile. Reine Sicht auf vorhandene Daten
 // (tasksApi.list + technicians), offline-fähig über den Read-Cache — kein neuer Endpunkt.
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMemo } from 'react'
 import { cachedTaskList, cachedTechnicians } from '../api/offlineReads'
 import { ListSkeleton, LoadError } from '../components/ListStates'
 import { statusLabel } from '../lib/ampel'
 import { addDays, buildBoard, dayKey, startOfWeekMonday, type DispatchAppt } from '../lib/dispatch'
+import { useUrlZustand, urlAuswahl, urlTag } from '../lib/urlZustand'
 
 type Mode = 'week' | 'day'
 
 const today0 = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()) }
+
+/** WM-02: Ansicht und Anker-Tag stehen in der URL — eine Wochensicht ist damit
+ *  teilbar („die Woche vom 12."). In der URL steht der Tag als `yyyy-mm-dd`
+ *  (dieselbe Form, die `dayKey` erzeugt), im Code bleibt es ein Date. */
+const MODUS_CODEC = urlAuswahl(['week', 'day'] as const, 'week')
+/** `yyyy-mm-dd` → lokale Mitternacht. Bewusst feldweise statt `new Date(text)`:
+ *  der String-Konstruktor liest ein reines Datum als UTC und wuerde den Tag
+ *  westlich von Greenwich um eins zurueckdrehen. */
+const tagZuDatum = (t: string) => {
+  const [j, m, d] = t.split('-').map(Number)
+  return new Date(j, m - 1, d)
+}
 const dayHeader = (d: Date) =>
   d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' })
 const longDay = (d: Date) =>
   d.toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })
 
 export default function Einsatzplan() {
-  const [mode, setMode] = useState<Mode>('week')
-  const [anchor, setAnchor] = useState<Date>(today0)
+  const [mode, setMode] = useUrlZustand('ansicht', MODUS_CODEC)
+  const tagCodec = useMemo(() => urlTag(() => dayKey(today0())), [])
+  const [ankerTag, setAnkerTag] = useUrlZustand('tag', tagCodec)
+  const anchor = useMemo(() => tagZuDatum(ankerTag), [ankerTag])
 
   const tasksQ = useQuery({ queryKey: ['tasks'], queryFn: cachedTaskList, networkMode: 'always' })
   const techsQ = useQuery({ queryKey: ['technicians'], queryFn: cachedTechnicians, networkMode: 'always' })
@@ -28,7 +43,7 @@ export default function Einsatzplan() {
     : [anchor]
 
   const board = tasksQ.data && techsQ.data ? buildBoard(tasksQ.data, techsQ.data, days) : []
-  const shift = (n: number) => setAnchor((a) => addDays(a, mode === 'week' ? n * 7 : n))
+  const shift = (n: number) => setAnkerTag(dayKey(addDays(anchor, mode === 'week' ? n * 7 : n)))
   const rangeLabel = mode === 'week'
     ? `${days[0].toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}–${
         days[6].toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}`
@@ -56,7 +71,7 @@ export default function Einsatzplan() {
         <div className="ml-auto flex items-center gap-1">
           <button onClick={() => shift(-1)} aria-label="Zurück"
             className="rounded border border-(--color-line) px-2.5 py-1.5 text-sm">←</button>
-          <button onClick={() => setAnchor(today0())}
+          <button onClick={() => setAnkerTag(dayKey(today0()))}
             className="rounded border border-(--color-line) px-3 py-1.5 text-sm font-medium">Heute</button>
           <button onClick={() => shift(1)} aria-label="Weiter"
             className="rounded border border-(--color-line) px-2.5 py-1.5 text-sm">→</button>

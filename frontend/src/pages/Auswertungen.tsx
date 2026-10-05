@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom'
 import { contractsApi, invoicesApi, reportsApi } from '../api'
 import { ApiError } from '../api/http/client'
 import { ListSkeleton, LoadError } from '../components/ListStates'
+import { useUrlZustand, urlZahl } from '../lib/urlZustand'
 import { formatCents } from '../lib/money'
 
 const MONATE = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez']
@@ -19,7 +20,11 @@ function formatDate(iso: string): string {
 
 export default function Auswertungen() {
   const thisYear = new Date().getFullYear()
-  const [year, setYear] = useState(thisYear)
+  // WM-02 (Design-Regel 3): das Auswertungsjahr steht in der URL, damit eine
+  // Jahresauswertung verlinkbar ist. Grenzen wie im Backend (2000..2100), damit
+  // ein handgetipptes `?jahr=99999` auf das laufende Jahr zurueckfaellt statt
+  // eine 422 der API zu erzeugen.
+  const [year, setYear] = useUrlZustand('jahr', urlZahl(thisYear, { min: 2000, max: 2100 }))
   const q = useQuery({ queryKey: ['report', year], queryFn: () => reportsApi.yearly(year) })
   const r = q.data
   // Wiederkehrender Umsatz (P6) — Momentanwert, jahresunabhängig.
@@ -58,10 +63,10 @@ export default function Auswertungen() {
             className="rounded border border-(--color-line) px-3 py-1 disabled:opacity-40">
             {csvBusy ? 'Export …' : `Rechnungen ${year} als CSV`}
           </button>
-          <button onClick={() => setYear((y) => y - 1)} aria-label="Vorjahr"
+          <button onClick={() => setYear(year - 1)} aria-label="Vorjahr"
             className="rounded border border-(--color-line) px-2 py-1">←</button>
           <span className="min-w-14 text-center font-medium tabular-nums">{year}</span>
-          <button onClick={() => setYear((y) => y + 1)} disabled={year >= thisYear} aria-label="Folgejahr"
+          <button onClick={() => setYear(year + 1)} disabled={year >= thisYear} aria-label="Folgejahr"
             className="rounded border border-(--color-line) px-2 py-1 disabled:opacity-40">→</button>
         </div>
       </div>

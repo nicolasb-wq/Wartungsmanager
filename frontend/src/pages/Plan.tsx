@@ -4,13 +4,14 @@
 // Migration 017 blockt Überlappungen hart, kein Override). Auslastung je Techniker
 // gegen einen 8-h-Richttag (Indikator, kein Limit).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { tasksApi } from '../api'
 import { cachedTaskList, cachedTechnicians } from '../api/offlineReads'
 import { useAuth } from '../auth/AuthContext'
 import type { BulkScheduleOutcome, Technician } from '../api/types'
 import { statusLabel } from '../lib/ampel'
 import { ListSkeleton, LoadError } from '../components/ListStates'
+import { useUrlZustand, useUrlPatch, urlAuswahl, urlTag } from '../lib/urlZustand'
 import {
   bookedMinutes, durationMinutes, formatHours, localDay, localTime, shiftDay, slotIso,
   termineFor, utilizationPct, weekDays, weekdayLabel, type Termin,
@@ -87,6 +88,10 @@ function Umterminieren({ edit, setEdit, techniker, onSave, pending }: {
   )
 }
 
+/** WM-02: Ansicht und Tag stehen in der URL — ein Tagesplan ist damit teilbar
+ *  („schau dir Dienstag an") und ueberlebt den Reload. */
+const ANSICHT_CODEC = urlAuswahl(['tag', 'woche'] as const, 'tag')
+
 export default function Plan() {
   const qc = useQueryClient()
   const { isOffice } = useAuth()   // Umterminieren ist Büro/Dispo (ADR-0014); Techniker sieht den Kalender nur lesend
@@ -108,8 +113,13 @@ export default function Plan() {
     queryKey: ['technicians'], queryFn: cachedTechnicians, networkMode: 'always',
   })
   const techniker = technikerQ.data
-  const [ansicht, setAnsicht] = useState<'tag' | 'woche'>('tag')
-  const [tag, setTag] = useState(HEUTE)
+  const [ansicht, setAnsicht] = useUrlZustand('ansicht', ANSICHT_CODEC)
+  // Der Tages-Codec haengt an HEUTE, das bewusst IM Render entsteht (Zeile 93:
+  // ein Modul-Konstant veraltete ueber Mitternacht). useMemo haelt die Identitaet
+  // stabil, solange HEUTE gleich bleibt — der Hook memoisiert darueber.
+  const tagCodec = useMemo(() => urlTag(() => HEUTE), [HEUTE])
+  const [tag, setTag] = useUrlZustand('tag', tagCodec)
+  const urlPatch = useUrlPatch()
   const [edit, setEdit] = useState<EditState | null>(null)
 
   const verschieben = useMutation({
@@ -139,7 +149,13 @@ export default function Plan() {
     taskId: t.task.id, datum: localDay(t.start), startzeit: localTime(t.start),
     dauer: durationMinutes(t), technicianId, fehler: null,
   })
-  const springeZuTag = (d: string) => { setEdit(null); setTag(d); setAnsicht('tag') }
+  // Tag UND Ansicht aendern sich gemeinsam ⇒ Patch (zwei Setter im selben Tick
+  // verwerfen den ersten, belegt in lib/__tests__/urlZustand.test.tsx).
+  // 'tag' ist der Standard der Ansicht, deshalb entfernt `null` den Parameter.
+  const springeZuTag = (d: string) => {
+    setEdit(null)
+    urlPatch({ tag: d === HEUTE ? null : d, ansicht: null })
+  }
   const formularProps = {
     setEdit, techniker: techniker ?? [], pending: verschieben.isPending,
     onSave: () => edit && verschieben.mutate(edit),

@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useModalA11y } from '../lib/useModalA11y'
+import { useUrlZustand, useUrlPatch, urlText, urlZahl } from '../lib/urlZustand'
 import { Link } from 'react-router-dom'
 import { customersApi } from '../api'
 import { ApiError } from '../api/http/client'
@@ -29,8 +30,16 @@ export default function Kunden() {
   const qc = useQueryClient()
   const { isOffice } = useAuth()   // Schreibaktionen sind Büro/Dispo (ADR-0014)
   const online = useOnline()
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
+  // WM-02 (Design-Regel 3): Suche und Seite stehen in der URL — eine gefilterte
+  // Kundenliste ist damit teilbar und ueberlebt den Reload.
+  const [search] = useUrlZustand('suche', urlText())
+  const [page, setPage] = useUrlZustand('seite', urlZahl(1, { min: 1, max: 9999 }))
+  // Suche und Seite aendern sich GEMEINSAM (neue Suche ⇒ zurueck auf Seite 1).
+  // Zwei Setter im selben Tick wuerden den ersten verwerfen — empirisch belegt in
+  // lib/__tests__/urlZustand.test.tsx. Deshalb hier der gemeinsame Patch.
+  const urlPatch = useUrlPatch()
+  const setzeSuche = (wert: string) =>
+    urlPatch({ suche: wert === '' ? null : wert, seite: null })
   const [editing, setEditing] = useState<Customer | 'neu' | null>(null)
 
   // networkMode 'always' + Read-Cache je (Suche, Seite): der zuletzt geladene
@@ -82,7 +91,7 @@ export default function Kunden() {
   // zurückklemmen. In useEffect (nicht während des Renders) → kein Doppel-Render-Smell.
   useEffect(() => {
     if (data && page > totalPages) setPage(totalPages)
-  }, [data, page, totalPages])
+  }, [data, page, totalPages, setPage])
 
   return (
     <section>
@@ -155,7 +164,7 @@ export default function Kunden() {
 
       <input
         value={search}
-        onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+        onChange={(e) => setzeSuche(e.target.value)}
         placeholder="Suchen: Name, Ort oder PLZ"
         className="mt-4 w-full rounded border border-(--color-line) bg-(--color-surface-raised) px-3 py-2 text-sm md:max-w-sm"
       />
@@ -169,7 +178,7 @@ export default function Kunden() {
           ? <EmptyState
               title={`Kein Kunde passt zu „${search.trim()}".`}
               hint="Suchbegriff prüfen oder die Suche zurücksetzen."
-              action={{ label: 'Suche zurücksetzen', onClick: () => { setSearch(''); setPage(1) } }} />
+              action={{ label: 'Suche zurücksetzen', onClick: () => setzeSuche('') }} />
           : <EmptyState
               title="Noch keine Kunden."
               hint="Lege den ersten Kunden an oder importiere die Kunden per CSV."
