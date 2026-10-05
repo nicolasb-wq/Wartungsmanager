@@ -1,3 +1,86 @@
+# STATUS — Arbeits-Loop
+
+**Gedächtnis des Loops.** Auftrag: `../../AUFTRAG.md` · Backlog: `BACKLOG.md`.
+Nach JEDER Runde fortschreiben. Konfidenz-Marker: Bestätigt / Glaube ich / Unsicher / Weiß-nicht.
+
+Branch: `claude/great-noether-iz1qal` · Standard-Branch: **`master`** (nicht `main`).
+
+## Wo der Loop steht
+
+| | |
+|---|---|
+| **Letzte Runde** | 1 — WM-01 (Content-Security-Policy und Permissions-Policy) |
+| **Ergebnis** | erledigt, grün, gemerged als `8170b9e` |
+| **Nächster Schritt** | **Runde 2: WM-02** — Zustand in der URL (Filter, Monat, Tabs, Seite, Jahr, offene Dialoge) |
+| **Offene Fragen an den Nutzer** | noch keine (WM-05 und WM-06 kommen in Runde 5 bzw. 6 als Entscheidungsvorlage) |
+
+## Belegter Grünstand (Runde 1, von mir selbst erhoben)
+
+Dokumentierte Grünstände früherer Berichte gelten laut Auftrag nicht als Beleg.
+Dieser Stand ist in dieser Sitzung neu erhoben, in einem Container, der das
+.NET-SDK zunächst gar nicht hatte:
+
+| Ebene | Ergebnis | Kommando |
+|---|---|---|
+| SQL-/RLS-Suite | grün (Exit 0) | `PGUSER=postgres PGHOST=localhost bash db/tests/run_tests.sh` |
+| .NET Unit | **327 bestanden, 0 fehlgeschlagen** (33 Suiten) | `dotnet run --project tests/Wm.Tests -c Release` |
+| .NET Integration | **375 bestanden, 0 fehlgeschlagen** | `dotnet test tests/Wm.IntegrationTests -c Release` |
+| TypeScript | 0 Fehler | `npx tsc -b` |
+| Vitest | **303 bestanden, 12 übersprungen** | `npx vitest run` |
+| Browser-E2E | **33/33 GRÜN** (3 Profile, echtes Chromium) | `bash frontend/e2e/run-all-e2e.sh` |
+
+## Umgebung dieses Loops (Bestätigt, selbst erhoben)
+
+| Werkzeug | Stand |
+|---|---|
+| Node 22.22, npm 10.9, Chromium in `/opt/pw-browsers` | vorhanden |
+| PostgreSQL 16.14 Client **und** Server; Wegwerf-Cluster unter `/var/lib/postgresql/wmtest` auf `localhost:5432`, Trust-Auth, Superuser `postgres` | selbst gestartet |
+| .NET SDK | **fehlte**; als `10.0.401` nach `/opt/dotnet10` nachinstalliert (`export PATH=/opt/dotnet10:$PATH`) |
+| Docker-CLI 29.6.2 | vorhanden, **kein Daemon** (`/var/run/docker.sock` fehlt) ⇒ WM-09 blockiert-extern |
+
+## Rundenprotokoll
+
+### Runde 1 — WM-01 · erledigt
+
+**Was gebaut wurde:** Beide Header sind scharf. Einzige Quelle
+`frontend/security-headers.mjs`, wortgleich gespiegelt in `deploy/Caddyfile`,
+mitgesendet von `vite preview`, Drift-Wächter als Vitest-Test.
+
+**Zwei Fehler im dokumentierten Vorschlag** (GO-LIVE.md), beide korrigiert:
+`microphone=()` hätte den Diktier-Knopf aus ADR-0054 still in den Fehlerpfad
+geschickt; `camera=()` war ein ohne echtes Gerät unprüfbares Risiko für den
+`<input capture>`-Pfad auf Android. Beide jetzt `(self)`.
+Zusätzlich: kein `upgrade-insecure-requests` (hätte `WM_DOMAIN=:80` und
+`vite preview` gebrochen), `worker-src`/`manifest-src` explizit (ältere Safari
+lösten `worker-src` über `child-src` auf — der Service Worker wäre still ausgefallen).
+
+**Ehrlichkeitsnotiz — mein eigener Fehler im ersten Anlauf.** Ich hatte den
+Erkundungslauf nur gegen `vite preview` gefahren und daraus geschlossen, die
+Richtlinie trage überall. Der erste vollständige Lauf war deshalb **ROT: 28 von
+33 Szenarien**. Ursache, durch die Browser-Meldung selbst belegt:
+`@vitejs/plugin-react` spritzt im Dev-Betrieb den React-Refresh-Preamble als
+Inline-`<script>` ein, das `script-src 'self'` zu Recht ablehnt — die App bootete
+nicht. Im Produktions-Bundle existiert dieses Script nicht, weshalb alle
+Preview-Profile grün blieben. `'unsafe-inline'` zu ergänzen hätte den Schutz in
+Produktion aufgehoben; stattdessen tragen Caddy und `vite preview` die scharfe
+Richtlinie, der Dev-Server keine (`WM_CSP_MODE` setzt es bewusst außer Kraft).
+
+**Benannte Restlücke:** Die Dev-Server-Szenarien (Kernpfad, elf Offline-Slices,
+Fotos, Faktura) laufen damit nicht unter der CSP. Als Ersatz prüft `csp-e2e.mjs`
+die drei Direktiven, von denen sie abhängen, direkt unter Durchsetzung
+(`blob:`-Bild, `data:`-Bild, `fetch` auf eigenen Origin). Vollständiges Schließen
+als **WM-13** im Backlog, Priorität 2.
+
+**Neue Backlog-Punkte aus dieser Runde:** WM-11 (CSP-Verstöße in Produktion
+einsammeln), WM-12 (Doku-Abgleich), WM-13 (E2E-Profil gegen den Produktions-Build).
+
+---
+
+# Historie: Totalprüfung v4 (abgeschlossener Vorgänger-Auftrag)
+
+> Der Auftrag dazu liegt in `AUFTRAG-totalpruefung-v4.md`. Der folgende Abschnitt
+> ist der Stand bei dessen Abschluss und wird nicht mehr fortgeschrieben.
+
 # STATUS — Totalprüfung v4 (Master-Checkliste)
 
 **Gedächtnis des Auftrags.** Nach jedem Arbeitspaket fortschreiben. Vollauftrag: `../../AUFTRAG.md`.
