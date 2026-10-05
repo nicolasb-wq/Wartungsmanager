@@ -174,6 +174,34 @@ camera=(self), microphone=(self), geolocation=(), payment=(), usb=()
 * Die gesamte E2E-Suite läuft seither unter der durchgesetzten CSP, weil der
   Vite-Preview-/Dev-Server sie mitsendet.
 
+### Der Dev-Server laeuft bewusst OHNE diese CSP
+
+Belegt durch einen Lauf, nicht vermutet: `@vitejs/plugin-react` spritzt im
+Dev-Betrieb den React-Refresh-Preamble als **Inline-`<script>`** in die HTML.
+Unter `script-src 'self'` lehnt der Browser das ab — „Refused to execute inline
+script because it violates the following Content Security Policy directive" —
+und die App bootet nicht. Im ersten Scharf-Lauf fielen daran **28 von 33**
+E2E-Szenarien aus; grün blieben genau die Profile, die `vite preview` benutzen.
+
+Dieses Inline-Script existiert im Produktions-Bundle **nicht** (`vite build`
+emittiert nur gehashte externe Module). Die naheliegende „Lösung", `'unsafe-inline'`
+bei `script-src` zu ergänzen, hätte den Schutz in **Produktion** aufgehoben, um ein
+Werkzeug zufriedenzustellen, das nie ausgeliefert wird. Deshalb:
+
+| Wo | Richtlinie |
+|---|---|
+| Caddy (Produktion) | scharf |
+| `vite preview` (identischer Build) | scharf — hier laufen die Browser-E2E |
+| `vite dev` | keine, ausser `WM_CSP_MODE` ist gesetzt |
+
+Folge für die Testdeckung, ehrlich benannt: die Szenarien auf dem Dev-Server
+(Kernpfad, die elf Offline-Slices, Fotos, Faktura) laufen **nicht** unter der CSP.
+Deshalb prüft `csp-e2e.mjs` die drei Direktiven, von denen jene Pfade abhängen,
+direkt im Browser unter der scharfen Richtlinie: ein `blob:`-Bild (Mangel- und
+Wartungsfotos), ein `data:`-Bild (Unterschrift) und ein `fetch()` auf den eigenen
+Origin (jeder API-Aufruf). Ein E2E-Profil, das die Kernpfade gegen den
+Produktions-Build fährt, steht als **WM-13** im Backlog.
+
 ### Zwei Dinge, die man dabei wissen muss
 
 * **Keine `<meta http-equiv="Content-Security-Policy">` in `index.html`** — ein

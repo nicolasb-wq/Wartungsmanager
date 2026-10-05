@@ -113,6 +113,57 @@ try {
   const palette = await page.$('[data-testid="command-input"]')
   step(palette ? 'Befehlspalette geoeffnet' : 'Befehlspalette nicht gefunden (nicht CSP-relevant)')
 
+  // ---- 3b. Die riskanten Erlaubnisse direkt belegen ----
+  // Hintergrund: die Schreibpfad-Szenarien (Foto, Unterschrift, PDF) laufen auf
+  // dem Vite-DEV-Server und damit bewusst NICHT unter der CSP (siehe
+  // vite.config.ts). Also werden hier genau die drei Direktiven geprueft, von
+  // denen jene Pfade abhaengen — im echten Browser, unter der scharfen Richtlinie.
+  const erlaubnisse = await page.evaluate(async () => {
+    const ergebnis = {}
+
+    // img-src blob: — so zeigt die App Mangel- und Wartungsfotos aus IndexedDB.
+    try {
+      const blob = new Blob([Uint8Array.from(atob(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=='
+      ), (c) => c.charCodeAt(0))], { type: 'image/png' })
+      const url = URL.createObjectURL(blob)
+      const img = new Image()
+      await new Promise((ok, fehler) => {
+        img.onload = ok; img.onerror = () => fehler(new Error('blob: blockiert'))
+        img.src = url
+      })
+      ergebnis.blobBild = img.naturalWidth > 0
+      URL.revokeObjectURL(url)
+    } catch (e) { ergebnis.blobBild = `FEHLER: ${e.message}` }
+
+    // img-src data: — so zeigt die App die Unterschrift (canvas.toDataURL).
+    try {
+      const c = document.createElement('canvas')
+      c.width = 4; c.height = 4
+      c.getContext('2d').fillRect(0, 0, 4, 4)
+      const img = new Image()
+      await new Promise((ok, fehler) => {
+        img.onload = ok; img.onerror = () => fehler(new Error('data: blockiert'))
+        img.src = c.toDataURL('image/png')
+      })
+      ergebnis.dataBild = img.naturalWidth > 0
+    } catch (e) { ergebnis.dataBild = `FEHLER: ${e.message}` }
+
+    // connect-src 'self' — jeder API-Aufruf der App laeuft darueber.
+    try {
+      const r = await fetch('/manifest.webmanifest', { cache: 'no-store' })
+      ergebnis.fetchSelf = r.ok
+    } catch (e) { ergebnis.fetchSelf = `FEHLER: ${e.message}` }
+
+    return ergebnis
+  })
+  for (const [name, wert] of Object.entries(erlaubnisse)) {
+    if (wert !== true) {
+      throw new Error(`Die CSP blockiert einen Pfad, den die App braucht — ${name}: ${wert}`)
+    }
+  }
+  step('blob:-Bild, data:-Bild und fetch(self) funktionieren unter der scharfen CSP')
+
   // ---- 4. Schriften und Stylesheets sind wirklich geladen ----
   // Haette font-src/style-src zu streng gegriffen, waere hier 0 zu sehen.
   const geladen = await page.evaluate(() => ({
