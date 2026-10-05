@@ -1,13 +1,20 @@
-<!-- ================= MISSIONS-ANKER (Totalprüfung v4) ================= -->
-> **Laufender Auftrag: Totalprüfung – Null bekannte Fehler + Verbesserungen.**
-> Vollauftrag: **`AUFTRAG.md`** (Repo-Root). Stand: **`docs/pruefbericht/STATUS.md`**.
-> Bei JEDER Unsicherheit: erst `STATUS.md`, dann `AUFTRAG.md` lesen – NICHT den Nutzer fragen,
-> NICHT raten, NICHT abbrechen.
+<!-- ================= LOOP-ANKER (Arbeits-Loop) ================= -->
+> **Laufender Arbeits-Loop.** Auftrag: **`AUFTRAG.md`** (Repo-Root).
+> Backlog: **`docs/pruefbericht/BACKLOG.md`**. Stand: **`docs/pruefbericht/STATUS.md`**.
+> Bei Unklarheit: `STATUS.md` → `BACKLOG.md` → `AUFTRAG.md` lesen, dann weiterarbeiten –
+> nicht fragen, nicht raten, nicht abbrechen.
 >
-> Kurzregeln: vollständig autonom · nichts Lösbares offen lassen (nur 3 Endzustände:
-> behoben / blockiert-extern / entscheidung-nötig) · **3 Gesamtzyklen** · Tests nie aufweichen ·
-> Merge nur grün · in Arbeitspaketen (10–20 Dateien) mit Subagenten arbeiten, Zustand in Dateien.
-<!-- =================================================================== -->
+> Kurzregeln: ein Backlog-Punkt pro Runde · nur 4 Zustände (offen / erledigt /
+> blockiert-extern / entscheidung-nötig) · Tests nie aufweichen oder skippen ·
+> Merge nach `main` nur bei grüner Suite · Festfahr-Schutz: nach 2 Fehlversuchen
+> `entscheidung-nötig` statt dritter Versuch · Lesearbeit an Subagenten, Zustand in Dateien.
+>
+> Vorrang bei Konflikten: 1. Datensicherheit & Nachvollziehbarkeit · 2. Korrektheit ·
+> 3. Vollständigkeit · 4. Tiefe · 5. Tempo/Token. Rang 1 oder 2 in Gefahr ⇒ anhalten und fragen.
+>
+> Der abgeschlossene Vorgänger-Auftrag (Totalprüfung v4) liegt in
+> `docs/pruefbericht/AUFTRAG-totalpruefung-v4.md`.
+<!-- ============================================================== -->
 
 ---
 
