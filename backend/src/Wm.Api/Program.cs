@@ -279,6 +279,27 @@ var authEmailPermit = builder.Configuration.GetValue<int?>("RateLimiting:AuthEma
 // P-03: eigenes, bewusst hohes Limit für den ICS-Feed — Kalender-Clients (Google/Outlook/Apple)
 // fragen regelmäßig ab; 60/min je IP bremst nur maschinelle Fluten, nie echte Abonnenten.
 var feedIpPermit = builder.Configuration.GetValue<int?>("RateLimiting:FeedIpPermitLimit") ?? 60;
+
+// MEHRINSTANZ-KORREKTUR (Blue-Green, deploy/compose.prod.yml): Der ASP.NET-Rate-Limiter
+// zählt IM PROZESS. Ab zwei Instanzen hinter dem Lastausgleich hätte jede ihr EIGENES
+// Kontingent — das Brute-Force-Limit auf /auth wäre in Summe doppelt so hoch wie
+// beabsichtigt, ohne dass es irgendwo auffiele. Für eine Sicherheitsschranke ist das
+// ein echter Defekt, kein Schönheitsfehler.
+//
+// Deshalb wird das konfigurierte Limit auf die Instanzen AUFGETEILT. Die Zusicherung
+// "höchstens N Versuche je Minute" gilt damit für den GESAMTEN Verbund:
+//   * verteilt der Lastausgleich gleichmässig (Caddy: least_conn), ergibt die Summe
+//     genau das beabsichtigte Limit;
+//   * trifft ein Angreifer nur EINE Instanz, bekommt er nur seinen Anteil — also
+//     STRENGER als beabsichtigt, nie großzügiger.
+// Bewusst KEIN gemeinsamer Zähler in der Datenbank: das legte einen Schreibvorgang in
+// den Auth-Pfad und schüfe eine neue Ausfallquelle, ohne die Zusicherung zu verbessern.
+var instanzen = Math.Max(1, builder.Configuration.GetValue<int?>("RateLimiting:Instances") ?? 1);
+static int ProInstanz(int gesamt, int instanzen) => Math.Max(1, gesamt / instanzen);
+authIpPermit = ProInstanz(authIpPermit, instanzen);
+authEmailPermit = ProInstanz(authEmailPermit, instanzen);
+feedIpPermit = ProInstanz(feedIpPermit, instanzen);
+var clientErrPermit = ProInstanz(30, instanzen);
 builder.Services.AddRateLimiter(limiter =>
 {
     limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -300,11 +321,13 @@ builder.Services.AddRateLimiter(limiter =>
                         PermitLimit = feedIpPermit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
                     })
                 // Client-Fehlermeldungen: enges Pro-IP-Fenster (Log-Flut-Schutz).
+                // Wie oben auf die Instanzen aufgeteilt — sonst wäre die Log-Flut-Grenze
+                // im Verbund ebenfalls doppelt so hoch wie angeschrieben.
                 : IsClientErrorPath(c)
                 ? RateLimitPartition.GetFixedWindowLimiter("clienterr-ip:" + ClientIp(c),
                     _ => new FixedWindowRateLimiterOptions
                     {
-                        PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
+                        PermitLimit = clientErrPermit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
                     })
                 : RateLimitPartition.GetNoLimiter("open")),
         // (2) eng pro Konto — nur wenn die Peek-Middleware eine E-Mail hinterlegt hat
@@ -333,6 +356,19 @@ builder.Services.AddCors(o => o.AddPolicy("app", p => p
     // hinter Caddy) ist unberührt, weshalb der Defekt in Web-Tests unsichtbar bleibt (Z2-8).
     .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
     .WithHeaders("Authorization", "Content-Type", "X-Auth-Transport", "X-Client-Version", "Idempotency-Key")));
+
+// --- Wartung ohne Ausfall: geordnetes Ausklingen beim rollierenden Deploy ---
+// MUSS nach dem Webserver registriert werden (der WebApplicationBuilder trägt Kestrel
+// als ersten HostedService ein). Der Host stoppt in UMGEKEHRTER Reihenfolge, also läuft
+// die Abklingzeit unten, WÄHREND Kestrel noch bedient — genau so ist es gewollt.
+builder.Services.AddSingleton(sp => new Wm.Api.Common.GracefulDrain(
+    Wm.Api.Common.GracefulDrain.DefaultDelay,
+    sp.GetRequiredService<ILogger<Wm.Api.Common.GracefulDrain>>()));
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Wm.Api.Common.GracefulDrain>());
+// Ausdrücklich statt auf den Vorgabewert zu vertrauen: das Zeitfenster zum Herunterfahren
+// MUSS grösser sein als die Abklingzeit, sonst schneidet der Host sie ab. Passt zu
+// stop_grace_period in deploy/compose.prod.yml.
+builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(30));
 
 var app = builder.Build();
 
@@ -439,17 +475,46 @@ if (jobsEnabled)
 // Stufe-1: Versions-/Kompatibilitäts-Handshake (UNVERSIONIERT, anonym, stabil).
 // Clients fragen hier ab, welche API-Version aktiv ist und ab welcher Client-
 // Version der Server sie noch bedient.
+// §15/§42 — Deployment-Identität. Ohne sie lässt sich beim Blue-Green-Wechsel gar
+// nicht FESTSTELLEN, welcher Stand gerade bedient: `docker ps` zeigt nur, dass etwas
+// läuft, nicht WAS. `build` und `instance` machen den Wechsel überprüfbar
+// (deploy/rollout.sh verifiziert damit nach dem Umschalten) und ein Rollback belegbar.
+// Bewusst OHNE Datenbankzugriff: der Endpunkt muss auch dann antworten, wenn die
+// Datenbank gerade nicht erreichbar ist — sonst verlöre man die Auskunft genau dann,
+// wenn man sie am dringendsten braucht.
+var startZeit = DateTimeOffset.UtcNow;
+var buildKennung = builder.Configuration["Build:Sha"]
+    ?? Environment.GetEnvironmentVariable("WM_BUILD_SHA")
+    ?? "unbekannt";
 app.MapGet("/api/version", (IConfiguration cfg) =>
-    Results.Ok(new { api = "v1", minClient = cfg["Client:MinVersion"] ?? "0.0.0" }));
+    Results.Ok(new
+    {
+        api = "v1",
+        minClient = cfg["Client:MinVersion"] ?? "0.0.0",
+        build = buildKennung,
+        // Container-Hostname = Container-Id. Unterscheidet blau von grün, ohne dass
+        // die Instanz ihre eigene Farbe kennen müsste (die steht im Compose, nicht im Code).
+        instance = Environment.MachineName,
+        startedAt = startZeit,
+    }));
 
 // Liveness: läuft der Prozess? (Docker-HEALTHCHECK, immer ok, kein DB-Zugriff).
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 // Readiness: ist die DB erreichbar? (Deploy-/Smoke-Gate, 503 wenn nicht).
-app.MapGet("/health/ready", async (Wm.Infrastructure.Persistence.WmDbContext db, CancellationToken ct) =>
-    await db.Database.CanConnectAsync(ct)
-        ? Results.Ok(new { status = "ready" })
-        : Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
-            title: "Nicht bereit", detail: "Datenbank nicht erreichbar."));
+// Zusätzlich das Ausklingen (GracefulDrain): Wer SIGTERM bekommen hat, meldet SOFORT
+// „nicht bereit", bedient aber noch weiter. So nimmt der Proxy diese Instanz aus dem
+// Lastausgleich, BEVOR sie Verbindungen ablehnt — der rollierende Deploy bleibt für
+// den Nutzer unsichtbar. Ohne diese Abmeldung schickt der Proxy bis zu einem
+// Prüfintervall lang Anfragen an einen bereits schliessenden Prozess.
+app.MapGet("/health/ready", async (Wm.Infrastructure.Persistence.WmDbContext db,
+    Wm.Api.Common.GracefulDrain drain, CancellationToken ct) =>
+    drain.IsDraining
+        ? Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+            title: "Wird beendet", detail: "Diese Instanz klingt aus (rollierender Deploy).")
+        : await db.Database.CanConnectAsync(ct)
+            ? Results.Ok(new { status = "ready" })
+            : Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Nicht bereit", detail: "Datenbank nicht erreichbar."));
 app.MapAuthEndpoints();
 app.MapMeEndpoints();
 app.MapUserEndpoints();

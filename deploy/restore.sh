@@ -19,7 +19,7 @@
 # (die sind global). Vor dem Restore müssen wm_app/wm_migrator existieren — im
 # Compose legt sie der migrate-Dienst an. Reihenfolge bei Disaster-Recovery:
 #   1) postgres hochfahren  2) migrate laufen lassen (Rollen + Passwörter)
-#   3) restore.sh           4) docker compose restart api
+#   3) restore.sh           4) docker compose restart api_blue api_green
 set -euo pipefail
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
@@ -55,5 +55,5 @@ else
 fi
 
 echo "✅ Restore fertig."
-echo "   Danach: 'docker compose -f deploy/compose.prod.yml restart api' (frische Pool-Verbindungen)"
+echo "   Danach: 'docker compose -f deploy/compose.prod.yml restart api_blue api_green' (frische Pool-Verbindungen)"
 echo "   und 'bash deploy/migrate.sh' erneut, falls das Backup vor neueren Migrationen liegt (idempotent)."

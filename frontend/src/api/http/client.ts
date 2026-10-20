@@ -72,6 +72,32 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
   return qs ? `${url}?${qs}` : url
 }
 
+/**
+ * Wartungsfenster überbrücken (deploy/rollout.sh): Während einer Datenbank-Wartung
+ * ist die API für einige Sekunden nicht bereit — der Proxy antwortet dann 502/503/504.
+ * Statt dem Nutzer sofort einen Fehler zu zeigen, wird kurz erneut versucht; aus
+ * seiner Sicht hängt die Seite eine Sekunde, statt kaputtzugehen.
+ *
+ * Bewusst ENG: Wiederholt wird nur, was nachweislich gefahrlos ist.
+ *  - Lesende Anfragen (GET/HEAD) sind seiteneffektfrei.
+ *  - Schreibende NUR mit Idempotency-Key — dann erkennt der Server die Wiederholung
+ *    und führt sie nicht zweimal aus.
+ * Ein POST ohne Idempotency-Key wird NIE wiederholt: der Server könnte ihn bereits
+ * ausgeführt haben (Antwort ging nur verloren), und ein zweiter Lauf erzeugte eine
+ * doppelte Rechnung oder einen doppelten Termin.
+ */
+const WIEDERHOLBARE_STATUS = new Set([502, 503, 504])
+const WIEDERHOLUNGEN = 3
+const WARTE_MS = [300, 900, 1800]
+
+function darfWiederholen(opts: RequestOptions): boolean {
+  const methode = (opts.method ?? 'GET').toUpperCase()
+  if (methode === 'GET' || methode === 'HEAD') return true
+  return Boolean(opts.idempotencyKey)
+}
+
+const schlafe = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
 export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -83,16 +109,27 @@ export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Prom
   if (opts.headers) Object.assign(headers, opts.headers)
 
   let res: Response
-  try {
-    res = await fetch(buildUrl(path, opts.query), {
-      method: opts.method ?? 'GET',
-      headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    })
-  } catch (netErr) {
-    // Netzwerk-/CORS-Fehler: einheitlich als ApiError, damit die UI EINEN Typ kennt.
-    throw new ApiError(0, 'Netzwerkfehler – Server nicht erreichbar.',
-      netErr instanceof Error ? netErr.message : undefined)
+  const maxVersuche = darfWiederholen(opts) ? WIEDERHOLUNGEN : 0
+  for (let versuch = 0; ; versuch++) {
+    try {
+      res = await fetch(buildUrl(path, opts.query), {
+        method: opts.method ?? 'GET',
+        headers,
+        body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      })
+    } catch (netErr) {
+      // Netzwerk-/CORS-Fehler: einheitlich als ApiError, damit die UI EINEN Typ kennt.
+      // Die Verbindung kam nicht zustande ⇒ die Anfrage wurde nicht ausgeführt ⇒
+      // ein erneuter Versuch ist für die oben zugelassenen Fälle unbedenklich.
+      if (versuch < maxVersuche) { await schlafe(WARTE_MS[versuch]); continue }
+      throw new ApiError(0, 'Netzwerkfehler – Server nicht erreichbar.',
+        netErr instanceof Error ? netErr.message : undefined)
+    }
+    if (versuch < maxVersuche && WIEDERHOLBARE_STATUS.has(res.status)) {
+      await schlafe(WARTE_MS[versuch])
+      continue
+    }
+    break
   }
 
   noteAuthStatus(res.status, path)

@@ -38,6 +38,12 @@ public sealed class ApiVersioningTests(PostgresFixture fx) : ApiTestBase(fx)
         var body = await resp.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("v1", body.GetProperty("api").GetString());
         Assert.Equal("0.0.0", body.GetProperty("minClient").GetString());
+        // §15/§42 Deployment-Identität: OHNE diese Felder liesse sich beim Blue-Green-
+        // Wechsel nicht feststellen, WELCHER Stand gerade bedient — `docker ps` zeigt nur,
+        // DASS etwas läuft. deploy/rollout.sh prüft damit nach dem Umschalten nach.
+        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("build").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("instance").GetString()));
+        Assert.True(body.GetProperty("startedAt").GetDateTimeOffset() <= DateTimeOffset.UtcNow);
     }
 
     [Fact]

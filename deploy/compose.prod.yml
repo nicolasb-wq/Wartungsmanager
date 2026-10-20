@@ -7,6 +7,54 @@
 
 name: wartungsmanager
 
+x-api-instanz: &api-instanz
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile.api
+  image: wartungsmanager/api:latest
+  restart: unless-stopped
+  # Kein Host-Port: nur Caddy spricht die API an (internes Netz).
+  # Muss über der Abklingzeit des Prozesses liegen (GracefulDrain: 8s) plus dem
+  # Zeitbedarf für laufende Anfragen. Zu knapp ⇒ Docker sendet SIGKILL mitten in
+  # einer Anfrage, und der Nutzer sieht doch einen Fehler.
+  stop_grace_period: 45s
+  depends_on:
+    postgres:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+  environment:
+    ASPNETCORE_ENVIRONMENT: Production
+    ASPNETCORE_URLS: http://+:8080
+    ConnectionStrings__App: "Host=postgres;Database=wartungsmanager;Username=wm_app;Password=${WM_APP_PASSWORD}"
+    ConnectionStrings__Migrator: "Host=postgres;Database=wartungsmanager;Username=wm_migrator;Password=${WM_MIGRATOR_PASSWORD}"
+    Auth__JwtSecret: ${WM_JWT_SECRET}
+    Feed__Secret: ${WM_FEED_SECRET}
+    # ADR-0049 (②b): öffentliche Basis-URL für den login-losen Verschiebe-Link in
+    # Erinnerungs-Mails (die aus dem Job ohne HTTP-Request stammen). Default = https
+    # auf die konfigurierte Domain; leer ⇒ die Mail enthält schlicht keinen Link.
+    App__PublicBaseUrl: ${WM_PUBLIC_BASE_URL:-https://${WM_DOMAIN}}
+    Jobs__Enabled: "true"
+    # MEHRINSTANZ: Der Rate-Limiter zählt IM PROZESS. Ohne diese Angabe hätte jede
+    # der beiden Instanzen ihr eigenes Kontingent und das Brute-Force-Limit auf /auth
+    # wäre in Summe doppelt so hoch wie angeschrieben. Muss zur Anzahl der
+    # api_*-Dienste passen (siehe Program.cs).
+    RateLimiting__Instances: "2"
+    # §15/§42 Deployment-Identität: macht über /api/version prüfbar, WELCHER Stand
+    # gerade bedient. deploy/rollout.sh setzt das aus `git rev-parse --short HEAD`.
+    WM_BUILD_SHA: ${WM_BUILD_SHA:-unbekannt}
+    # Mail: in PRODUKTION PFLICHT. Ist Mail__Host ODER Mail__FromEmail leer, bricht die API
+    # beim Start ab (kein stiller „nur geloggt, aber als verschickt verbucht"-Zustand). Da
+    # caddy von einer gesunden api abhängt, käme sonst die ganze Seite nicht hoch.
+    # Keys müssen exakt zu MailOptions passen (FromEmail, UseTls) — sonst still ignoriert.
+    Mail__Host: ${WM_MAIL_HOST:-}
+    Mail__Port: ${WM_MAIL_PORT:-587}
+    Mail__User: ${WM_MAIL_USER:-}
+    Mail__Password: ${WM_MAIL_PASSWORD:-}
+    Mail__FromEmail: ${WM_MAIL_FROM:-}
+    # Bei echtem Versand mit Zugangsdaten TLS erzwingen (Port 587 = STARTTLS).
+    Mail__UseTls: ${WM_MAIL_TLS:-true}
+
 services:
   postgres:
     image: postgres:16
@@ -65,41 +113,31 @@ services:
       - ./migrate.sh:/work/migrate.sh:ro
     entrypoint: ["bash", "/work/migrate.sh"]
 
-  api:
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile.api
-    image: wartungsmanager/api:latest
-    restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
-    environment:
-      ASPNETCORE_ENVIRONMENT: Production
-      ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__App: "Host=postgres;Database=wartungsmanager;Username=wm_app;Password=${WM_APP_PASSWORD}"
-      ConnectionStrings__Migrator: "Host=postgres;Database=wartungsmanager;Username=wm_migrator;Password=${WM_MIGRATOR_PASSWORD}"
-      Auth__JwtSecret: ${WM_JWT_SECRET}
-      Feed__Secret: ${WM_FEED_SECRET}
-      # ADR-0049 (②b): öffentliche Basis-URL für den login-losen Verschiebe-Link in
-      # Erinnerungs-Mails (die aus dem Job ohne HTTP-Request stammen). Default = https
-      # auf die konfigurierte Domain; leer ⇒ die Mail enthält schlicht keinen Link.
-      App__PublicBaseUrl: ${WM_PUBLIC_BASE_URL:-https://${WM_DOMAIN}}
-      Jobs__Enabled: "true"
-      # Mail: in PRODUKTION PFLICHT. Ist Mail__Host ODER Mail__FromEmail leer, bricht die API
-      # beim Start ab (kein stiller „nur geloggt, aber als verschickt verbucht"-Zustand). Da
-      # caddy von einer gesunden api abhängt, käme sonst die ganze Seite nicht hoch.
-      # Keys müssen exakt zu MailOptions passen (FromEmail, UseTls) — sonst still ignoriert.
-      Mail__Host: ${WM_MAIL_HOST:-}
-      Mail__Port: ${WM_MAIL_PORT:-587}
-      Mail__User: ${WM_MAIL_USER:-}
-      Mail__Password: ${WM_MAIL_PASSWORD:-}
-      Mail__FromEmail: ${WM_MAIL_FROM:-}
-      # Bei echtem Versand mit Zugangsdaten TLS erzwingen (Port 587 = STARTTLS).
-      Mail__UseTls: ${WM_MAIL_TLS:-true}
-    # Kein Host-Port: nur Caddy spricht die API an (internes Netz).
+  # WARTUNG OHNE AUSFALL — ZWEI API-Instanzen statt einer.
+  #
+  # Beide tragen den Netzwerk-Alias "api"; Docker-DNS liefert damit beide Adressen,
+  # und Caddy verteilt per `dynamic a` darauf (siehe Caddyfile). Beim Deployment
+  # ersetzt deploy/rollout.sh sie NACHEINANDER — die jeweils andere bedient weiter,
+  # also merkt der Nutzer nichts. Vorher gab es genau EINEN api-Container: den
+  # ersetzte `docker compose up -d --build`, und solange er neu startete (Start,
+  # DB-Verbindung, Chromium-Prüfung — zusammen leicht 20-60 Sekunden), lief Caddy
+  # ins Leere und jeder Nutzer sah 502.
+  #
+  # Hintergrundjobs laufen dadurch NICHT doppelt: Hangfire koordiniert die Instanzen
+  # über verteilte Sperren in der Datenbank, und die wiederkehrenden Jobs sind über
+  # feste Ids per AddOrUpdate registriert (Program.cs). Jede Ausführung übernimmt
+  # genau eine Instanz.
+  api_blue:
+    <<: *api-instanz
+    networks:
+      default:
+        aliases: [api]
+
+  api_green:
+    <<: *api-instanz
+    networks:
+      default:
+        aliases: [api]
 
   caddy:
     build:
@@ -108,9 +146,13 @@ services:
     image: wartungsmanager/frontend:latest
     restart: unless-stopped
     depends_on:
-      api:
-        # Caddy startet erst, wenn die API DB-bereit ist (Dockerfile-HEALTHCHECK
-        # auf /health/ready) — sonst liefe der Proxy kurz ins Leere.
+      # Caddy startet erst, wenn BEIDE API-Instanzen DB-bereit sind
+      # (Dockerfile-HEALTHCHECK auf /health/ready) — sonst liefe der Proxy kurz ins
+      # Leere. Beim rollierenden Deploy ist das ohne Belang: depends_on wirkt nur
+      # beim Hochfahren, nicht zur Laufzeit.
+      api_blue:
+        condition: service_healthy
+      api_green:
         condition: service_healthy
     environment:
       WM_DOMAIN: ${WM_DOMAIN}

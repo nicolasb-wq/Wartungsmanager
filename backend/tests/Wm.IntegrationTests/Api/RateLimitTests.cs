@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 
 namespace Wm.IntegrationTests.Api;
 
@@ -38,6 +40,36 @@ public sealed class RateLimitTests(PostgresFixture fx) : ApiTestBase(fx)
         // das enge Per-Konto-Limit hat vor dem großzügigen IP-Limit ausgelöst.
         var blocked = await client.PostAsJsonAsync(Login, new { email, password = "falsch-123456" });
         Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+    }
+
+    /// <summary>
+    /// MEHRINSTANZ (Blue-Green): Der ASP.NET-Rate-Limiter zählt IM PROZESS. Ab zwei
+    /// Instanzen hinter dem Lastausgleich hätte jede ihr EIGENES Kontingent — das
+    /// Brute-Force-Limit wäre in Summe doppelt so hoch wie angeschrieben, ohne dass es
+    /// irgendwo auffiele. Deshalb teilt Program.cs das konfigurierte Limit auf die
+    /// Instanzen auf: die Zusicherung „höchstens N je Minute" gilt für den VERBUND.
+    /// </summary>
+    [Fact]
+    public async Task Bei_zwei_Instanzen_gilt_das_halbe_Limit_je_Instanz()
+    {
+        using var factory = Factory.WithWebHostBuilder(b =>
+            b.ConfigureAppConfiguration((_, cfg) =>
+                cfg.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["RateLimiting:Instances"] = "2",
+                })));
+        var client = factory.CreateClient();
+        var email = $"brute-{Guid.NewGuid():N}@test.de";
+
+        // Konto-Limit 8 ⇒ bei zwei Instanzen 4 je Instanz. Vier Versuche gehen durch …
+        for (var i = 0; i < 4; i++)
+            Assert.Equal(HttpStatusCode.Unauthorized,
+                (await client.PostAsJsonAsync(Login, new { email, password = "falsch-123456" })).StatusCode);
+
+        // … der fünfte nicht mehr. Ohne die Aufteilung wären es hier noch 401 gewesen,
+        // und ein Angreifer bekäme über beide Instanzen zusammen 16 statt 8 Versuche.
+        Assert.Equal(HttpStatusCode.TooManyRequests,
+            (await client.PostAsJsonAsync(Login, new { email, password = "falsch-123456" })).StatusCode);
     }
 
     /// <summary>IP-Limit (30/min) fängt Credential-Stuffing über viele Konten hinweg.</summary>

@@ -36,6 +36,10 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env up -d --build
 docker compose -f deploy/compose.prod.yml logs -f migrate   # Migrationen grün?
 ```
 
+Das ist der ERSTE Start. Für jedes weitere Update `./deploy/rollout.sh` nehmen —
+das ersetzt die beiden API-Instanzen nacheinander, sodass der Betrieb durchgehend
+erreichbar bleibt (siehe deploy/README.md).
+
 `preflight.sh` prüft, dass alle Secrets/Domain gesetzt sind (keine `CHANGEME`-
 Platzhalter, Geheimnisse ≥ 32 Zeichen) — spart die kryptischen Container-Abbrüche,
 die ein vergessenes `WM_JWT_SECRET` sonst erst beim Boot auslöst. Caddy wartet dank
@@ -91,7 +95,7 @@ Daten-Onboarding des Pilotbetriebs:
 
 - Fester Kanal (z. B. wöchentlicher Anruf/Chat) + ein Notizdokument je Woche:
   „Was hat gefehlt / genervt / überrascht?".
-- Server-Logs im Blick: `docker compose -f deploy/compose.prod.yml logs -f api`
+- Server-Logs im Blick: `docker compose -f deploy/compose.prod.yml logs -f api_blue api_green`
   (Fehler, langsame PDFs, fehlgeschlagene Jobs).
 - Jeden bestätigten Mangel als eigenen Slice mit Test einplanen (Arbeitsprinzip:
   vertikale Scheiben, kein Sammel-Refactor).
@@ -126,7 +130,7 @@ docker compose -f deploy/compose.prod.yml exec backup backup.sh once
 
 # Zurückspielen (jüngstes Dump). ACHTUNG: überschreibt die DB.
 docker compose -f deploy/compose.prod.yml exec -e FORCE=1 backup restore.sh latest
-docker compose -f deploy/compose.prod.yml restart api      # frische Pool-Verbindungen
+docker compose -f deploy/compose.prod.yml restart api_blue api_green   # frische Pool-Verbindungen
 ```
 
 Reihenfolge bei **komplettem** Verlust (leerer Cluster): `postgres` hoch →
